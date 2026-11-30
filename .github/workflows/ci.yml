@@ -23,6 +23,13 @@ jobs:
           java-version: '17'
           cache: maven
       - run: mvn test
+      - name: Upload Maven test reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: canteen-backend/**/target/surefire-reports/*.xml
+          if-no-files-found: error
 
   frontend:
     runs-on: ubuntu-latest

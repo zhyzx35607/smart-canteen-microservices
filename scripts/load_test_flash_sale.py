@@ -17,17 +17,16 @@ class ApiError(Exception):
 
 
 class Client:
-    def __init__(self, base_url, token, concurrency):
+    def __init__(self, base_url, concurrency):
         self.base_url = base_url.rstrip("/")
-        self.token = token
         self.slots = asyncio.Semaphore(concurrency)
 
-    async def call(self, method, path, body=None, key=None):
+    async def call(self, token, method, path, body=None, key=None):
         async with self.slots:
-            return await asyncio.to_thread(self.request, method, path, body, key)
+            return await asyncio.to_thread(self.request, token, method, path, body, key)
 
-    def request(self, method, path, body, key):
-        headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
+    def request(self, token, method, path, body, key):
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
         if key:
             headers["Idempotency-Key"] = key
         if body is not None:
@@ -58,18 +57,19 @@ def require(condition, message):
 
 
 async def run(args):
-    client = Client(args.base_url, args.token, args.concurrency)
+    client = Client(args.base_url, args.concurrency)
     endpoint = f"/api/menu/dishes/{args.dish}/stock"
     orders = "/api/order/orders"
     body = {"merchantId": args.merchant, "items": [{"dishId": args.dish, "quantity": 1}]}
-    stock = (await client.call("GET", endpoint))["stockLeft"]
+    stock = (await client.call(args.tokens[0], "GET", endpoint))["stockLeft"]
     require(stock == args.stock, f"Expected {args.stock} initial units, received {stock}")
     prefix = uuid.uuid4().hex
 
     async def order(index):
+        token = args.tokens[index % len(args.tokens)]
         key = f"flash-{prefix}-{index}"
         try:
-            return key, await client.call("POST", orders, body, key)
+            return token, key, await client.call(token, "POST", orders, body, key)
         except ApiError as error:
             if error.code == 20001:
                 return None
@@ -77,42 +77,59 @@ async def run(args):
 
     attempts = await asyncio.gather(*(order(index) for index in range(args.attempts)))
     placed = [attempt for attempt in attempts if attempt is not None]
-    order_ids = {result["id"] for _, result in placed}
+    order_ids = {result["id"] for _, _, result in placed}
     require(len(placed) == stock, f"Expected {stock} successful orders, received {len(placed)}")
     require(len(order_ids) == stock, "Distinct successful orders reused an order ID")
-    require((await client.call("GET", endpoint))["stockLeft"] == 0, "Unexpected remaining stock")
+    require((await client.call(args.tokens[0], "GET", endpoint))["stockLeft"] == 0,
+            "Unexpected remaining stock")
 
-    async def verify(key, result):
+    async def verify(token, key, result):
         order_id = result["id"]
         replays = await asyncio.gather(
-            *(client.call("POST", orders, body, key) for _ in range(args.replays))
+            *(client.call(token, "POST", orders, body, key) for _ in range(args.replays))
         )
         require(all(response["id"] == order_id for response in replays), "Replay created another order")
         path = f"{orders}/{order_id}/pay"
-        payments = await asyncio.gather(*(client.call("PUT", path) for _ in range(args.replays)))
+        payments = await asyncio.gather(
+            *(client.call(token, "PUT", path) for _ in range(args.replays))
+        )
         paid = payments[0]
         require(paid["status"] == "PAID", f"Order {order_id} failed payment")
-        require(paid["paidCents"] > 0, f"Order {order_id} has no payment amount")
+        require(paid["paidCents"] == result["totalCents"] > 0 and paid["paidAt"],
+                f"Order {order_id} has an invalid payment record")
         for response in payments:
             require(
                 (response["id"], response["status"], response["paidCents"], response["paidAt"])
                 == (order_id, "PAID", paid["paidCents"], paid["paidAt"]),
                 f"Payment replay changed the recorded payment for order {order_id}",
             )
-        saved = await client.call("GET", f"{orders}/{order_id}")
+        saved = await client.call(token, "GET", f"{orders}/{order_id}")
         require(
-            (saved["paidCents"], saved["paidAt"]) == (paid["paidCents"], paid["paidAt"]),
+            (saved["id"], saved["status"], saved["paidCents"], saved["paidAt"])
+            == (order_id, "PAID", paid["paidCents"], paid["paidAt"]),
             f"Payment record diverged for order {order_id}",
         )
+        return saved["paidCents"]
 
-    await asyncio.gather(*(verify(key, result) for key, result in placed))
-    require((await client.call("GET", endpoint))["stockLeft"] == 0, "Replay changed stock")
+    charges = await asyncio.gather(*(verify(*attempt) for attempt in placed))
+    remaining = (await client.call(args.tokens[0], "GET", endpoint))["stockLeft"]
+    expected_cents = sum(result["totalCents"] for _, _, result in placed)
+    charged_cents = sum(charges)
+    require(remaining == 0, "Replay changed stock")
+    require(charged_cents == expected_cents,
+            f"Expected {expected_cents} charged cents, received {charged_cents}")
     print(json.dumps({
         "attempts": args.attempts,
+        "buyers": min(len(args.tokens), args.attempts),
         "initial_stock": stock,
         "sold": len(order_ids),
+        "remaining_stock": remaining,
         "stock_rejections": args.attempts - len(placed),
         "replays_per_operation": args.replays,
+        "payment_requests": len(placed) * args.replays,
+        "recorded_payments": len(charges),
+        "expected_cents": expected_cents,
+        "charged_cents": charged_cents,
         "oversold": 0,
         "duplicate_payments": 0,
     }, ensure_ascii=False, indent=2))
@@ -128,9 +145,10 @@ def main():
     parser.add_argument("--concurrency", type=int, default=24)
     parser.add_argument("--replays", type=int, default=3)
     args = parser.parse_args()
-    args.token = os.environ.get("CANTEEN_ACCESS_TOKEN")
-    if not args.token:
-        parser.error("Set CANTEEN_ACCESS_TOKEN to a customer access token")
+    token_list = os.environ.get("CANTEEN_ACCESS_TOKENS") or os.environ.get("CANTEEN_ACCESS_TOKEN", "")
+    args.tokens = list(dict.fromkeys(token.strip() for token in token_list.split(",") if token.strip()))
+    if not args.tokens:
+        parser.error("Set CANTEEN_ACCESS_TOKENS to comma-separated customer tokens")
     if not (args.merchant > 0 and args.dish > 0 and args.attempts > args.stock > 0
             and args.concurrency > 1 and args.replays > 1):
         parser.error("Use positive IDs, attempts > stock > 0, and concurrency/replays > 1")

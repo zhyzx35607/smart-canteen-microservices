@@ -50,7 +50,6 @@
 
         <!-- Testcontainers -->
         <testcontainers.version>1.21.4</testcontainers.version>
-        <testcontainers.disabledWithoutDocker>true</testcontainers.disabledWithoutDocker>
     </properties>
 
     <dependencyManagement>

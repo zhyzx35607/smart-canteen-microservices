@@ -25,6 +25,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -164,7 +165,7 @@ public class OrderService {
         }
         order.setStatus(status);
         order.setPaidCents(order.getTotalCents());
-        order.setPaidAt(LocalDateTime.now());
+        order.setPaidAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
         orderMapper.updateById(order);
         notifyPreparation(order);
         return toVO(order);

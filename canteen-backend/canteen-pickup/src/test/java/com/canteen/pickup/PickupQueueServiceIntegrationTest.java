@@ -32,11 +32,11 @@ import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 class PickupQueueServiceIntegrationTest {
 
     @Container
-    static GenericContainer<?> redis = new GenericContainer<>("public.ecr.aws/docker/library/redis:7-alpine")
+    static GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine")
             .withExposedPorts(6379);
 
     @DynamicPropertySource
@@ -49,11 +49,15 @@ class PickupQueueServiceIntegrationTest {
                         + "com.alibaba.cloud.sentinel.SentinelWebAutoConfiguration,"
                         + "org.springframework.cloud.stream.function.StreamFunctionAutoConfiguration,"
                         + "org.redisson.spring.starter.RedissonAutoConfigurationV2");
+        registry.add("jwt.secret", () -> "pickup-test-secret-key-must-be-at-least-256-bits-long-for-jjwt");
+        registry.add("jwt.access-token-expiration", () -> "900000");
+        registry.add("jwt.refresh-token-expiration", () -> "604800000");
         registry.add("spring.cloud.nacos.discovery.enabled", () -> "false");
         registry.add("spring.cloud.nacos.config.enabled", () -> "false");
         registry.add("spring.cloud.sentinel.enabled", () -> "false");
         registry.add("spring.cloud.stream.rocketmq.binder.name-server", () -> "localhost:19876");
         registry.add("internal.token", () -> "test-internal-token");
+        registry.add("jwt.secret", () -> "test-secret-key-must-be-at-least-256-bits-long-for-jjwt-token-provider");
     }
 
     @Autowired

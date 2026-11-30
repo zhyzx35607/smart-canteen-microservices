@@ -17,10 +17,10 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 class StockLuaIntegrationTest {
     @Container
-    static final GenericContainer<?> redis = new GenericContainer<>("public.ecr.aws/docker/library/redis:7-alpine").withExposedPorts(6379);
+    static final GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
     @Test
     void rejectsEntireReservationIfAnyDishIsShort() throws Exception {

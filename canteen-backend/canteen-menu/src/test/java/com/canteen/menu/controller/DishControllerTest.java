@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(DishController.class)
+@org.springframework.test.context.ContextConfiguration(classes = com.canteen.menu.MenuApplication.class)
 class DishControllerTest {
 
     @Autowired

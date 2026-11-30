@@ -12,9 +12,9 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:16379}
   cloud:
+    function:
+      definition: orderTimeout;orderTimeoutDeadLetter
     stream:
-      function:
-        definition: orderTimeout
       bindings:
         orderTimeout-out-0:
           destination: order-timeout
@@ -23,6 +23,16 @@ spring:
           destination: order-timeout
           content-type: application/json
           group: order-service
+          error-handler-definition: publishTimeoutDeadLetter
+          consumer:
+            max-attempts: 3
+        orderTimeoutDeadLetter-out-0:
+          destination: order-timeout-dead-letter
+          content-type: text/plain
+        orderTimeoutDeadLetter-in-0:
+          destination: order-timeout-dead-letter
+          content-type: text/plain
+          group: order-timeout-alerts
       rocketmq:
         binder:
           name-server: ${ROCKETMQ_NAMESRV:localhost:19876}
@@ -30,9 +40,9 @@ spring:
           orderTimeout-out-0:
             producer:
               sync: true
-          orderTimeout-in-0:
-            consumer:
-              delay-level-when-next-consume: -1
+          orderTimeoutDeadLetter-out-0:
+            producer:
+              sync: true
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
