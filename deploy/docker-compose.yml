@@ -52,7 +52,8 @@ services:
     image: apache/rocketmq:5.1.4
     command: sh mqbroker -n rocketmq-namesrv:9876 -c /home/rocketmq/rocketmq-5.1.4/conf/local-broker.conf
     depends_on:
-      - rocketmq-namesrv
+      rocketmq-namesrv:
+        condition: service_started
     environment:
       JAVA_OPT_EXT: "-Xms256m -Xmx512m -Xmn128m"
     ports:
