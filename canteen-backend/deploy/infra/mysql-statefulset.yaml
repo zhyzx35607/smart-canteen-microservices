@@ -212,7 +212,7 @@ data:
 
     USE `canteen_user`;
     INSERT INTO `user` (`id`, `phone`, `student_no`, `password_hash`, `nickname`, `status`) VALUES
-    (1, '13800000001', '2024001', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', '测试用户', 1);
+    (1, '13955550102', '2099002', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', '测试用户', 1);
 ---
 apiVersion: v1
 kind: Secret

@@ -365,12 +365,12 @@ export GW=http://<node-ip>:30080
 # 1. 注册
 curl -s -X POST $GW/api/user/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"phone":"13800138001","password":"Test1234","nickname":"测试用户"}' | jq .
+  -d '{"phone":"13955550103","password":"Test1234","nickname":"测试用户"}' | jq .
 
 # 2. 登录
 TOKEN=$(curl -s -X POST $GW/api/user/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"phone":"13800138001","loginType":"password","password":"Test1234"}' | jq -r '.data.accessToken')
+  -d '{"phone":"13955550103","loginType":"password","password":"Test1234"}' | jq -r '.data.accessToken')
 
 # 3. 查询菜品
 curl -s -H "Authorization: Bearer $TOKEN" $GW/api/menu/dishes | jq .

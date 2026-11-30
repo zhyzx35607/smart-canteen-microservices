@@ -169,7 +169,7 @@ class OrderServiceIntegrationTest {
         when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
         when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
         when(pickupServiceClient.enqueue(any())).thenReturn(Result.success());
-        when(pickupServiceClient.addPreparation(anyString(), anyString(), anyInt())).thenReturn(Result.success());
+        when(pickupServiceClient.addPreparation(anyString(), anyLong(), anyInt())).thenReturn(Result.success());
         when(streamBridge.send(any(), any())).thenReturn(true);
 
         OrderVO placed = orderService.placeOrder(1L, buildRequest(), "itg-flow-001");

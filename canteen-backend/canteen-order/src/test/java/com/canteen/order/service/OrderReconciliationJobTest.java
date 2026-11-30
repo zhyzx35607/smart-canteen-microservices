@@ -13,6 +13,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+
+import com.canteen.common.result.Result;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -26,8 +29,8 @@ class OrderReconciliationJobTest {
 
     @org.junit.jupiter.api.BeforeEach void defaults() {
         when(items.countReservedUnits(any(), any())).thenReturn(List.of());
-        when(menu.reconcile(any())).thenReturn(com.canteen.common.result.Result.success(
-                new MenuServiceClient.StockReconciliation(true, java.util.Map.of())));
+        when(menu.reconcile(any())).thenReturn(Result.success(
+                new MenuServiceClient.StockReconciliation(true, Map.of())));
     }
 
     @Test void returnsEmptyDaySnapshot() {
@@ -56,6 +59,22 @@ class OrderReconciliationJobTest {
         assertEquals(1000, result.netCents());
         assertEquals(2, result.orderCount());
         assertEquals(1, result.statusCounts().get(Order.STATUS_CANCELLED));
+    }
+
+    @Test void matchesOpenReservationsAndReportsDishDiscrepancies() {
+        var date = LocalDate.of(2026, 1, 1);
+        var pending = new Order();
+        pending.setStatus(Order.STATUS_CREATED);
+        when(mapper.selectList(any())).thenReturn(List.of(pending));
+        when(items.countReservedUnits(any(), any()))
+                .thenReturn(List.of(new OrderItemMapper.DishUsage(7, 3)));
+        when(menu.reconcile(any())).thenReturn(Result.success(
+                new MenuServiceClient.StockReconciliation(true, Map.of(7L, 3L))));
+        assertTrue(job.reconcile(date).balanced());
+
+        when(menu.reconcile(any())).thenReturn(Result.success(
+                new MenuServiceClient.StockReconciliation(true, Map.of(7L, 4L))));
+        assertEquals(Map.of(7L, 1L), job.reconcile(date).stockDifferences());
     }
 
     @Test void nullLegacyAmountsAreZero() {

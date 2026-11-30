@@ -381,13 +381,13 @@ mvn test -pl canteen-order -Dtest=OrderStateMachineTest#testAcceptTransition # �
 POST http://localhost:8080/api/user/auth/register
 Content-Type: application/json
 
-{"phone":"13900001111","studentNo":"2024999","password":"test123456","nickname":"测试"}
+{"phone":"13955550101","studentNo":"2099001","password":"test123456","nickname":"测试"}
 
 ### 登录
 POST http://localhost:8080/api/user/auth/login
 Content-Type: application/json
 
-{"phone":"13900001111","loginType":"password","password":"test123456"}
+{"phone":"13955550101","loginType":"password","password":"test123456"}
 
 ### 查菜品
 GET http://localhost:8080/api/menu/dishes?onShelf=1
@@ -400,7 +400,7 @@ Authorization: Bearer {{token}}
 |------|------|
 | 编译报 `cannot find symbol`（Lombok） | 未启用注解处理或未安装 Lombok 插件 |
 | 网关返回 503 | 下游服务还未注册到 Nacos，等待 30 秒后重试 |
-| WebSocket 连不上 | 应通过网关 `ws://localhost:8080/ws/screen/{counterId}`，不要直连 8084 |
+| WebSocket 连不上 | 应通过网关 `ws://localhost:8080/ws/screen`，不要直连 8084 |
 | `mvn test` 集成测试被跳过 | 未安装 Docker 或 Docker 不可达——单元测试仍可正常运行 |
 | MySQL 连接被拒绝 | 确认 Docker Compose 已启动，端口为 `13306` 而非默认 3306 |
 | RocketMQ 相关功能不可用 | `sendDefaultImpl call timeout` 表示 Broker 端口映射问题；不影响下单流程（已做异常容错） |
@@ -497,7 +497,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | GET | `/api/pickup/queues/{counterId}` | 大屏查询（当前叫号+等待队列+历史） |
 | POST | `/api/pickup/queues/{counterId}/call` | 叫号（弹出队首，WebSocket 推送） |
 | POST | `/api/pickup/pickups/verify` | 核销取餐码（标记 PICKED_UP） |
-| WS | `ws://localhost:8080/ws/screen/{counterId}` | WebSocket 实时推送（STOMP over SockJS） |
+| WS | `ws://localhost:8080/ws/screen` | STOMP 实时推送，订阅 `/topic/screen/{counterId}` 或 `/topic/eta/{counterId}` |
 
 ### 测试数据
 

@@ -38,7 +38,7 @@ public class OrderReconciliationJob {
                 .lt(Order::getPlacedAt, date.plusDays(1).atStartOfDay()));
         Map<String, Long> counts = new HashMap<>();
         Map<Long, Long> orderUnits = new TreeMap<>();
-        for (var item : orderItems.countPaidUnits(date.atStartOfDay(), date.plusDays(1).atStartOfDay())) {
+        for (var item : orderItems.countReservedUnits(date.atStartOfDay(), date.plusDays(1).atStartOfDay())) {
             orderUnits.merge(item.dishId(), item.units(), Long::sum);
         }
         long charged = 0;
@@ -59,7 +59,6 @@ public class OrderReconciliationJob {
                 financialMismatches++;
             }
         }
-        var expected = orderItems.countReservedUnits(date.atStartOfDay(), date.plusDays(1).atStartOfDay());
         var stockDifferences = new TreeMap<Long, Long>();
         boolean inventoryAvailable = false;
         try {

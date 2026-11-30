@@ -142,7 +142,8 @@ async function placeOrder() {
       method: "POST", headers: { "Idempotency-Key": key }, body
     });
     if (result.code !== 0) {
-      if (result.code === 401 || result.code === 409) sessionStorage.removeItem(storageKey);
+      if ([401, 409, 20001, 20002, 30005].includes(result.code)) sessionStorage.removeItem(storageKey);
+      if ([409, 20001, 20002].includes(result.code)) await loadDishes();
       toast(result.message, "er");
       return;
     }
@@ -170,6 +171,7 @@ async function loadOrders() {
   };
   activeOrders = result.data.records.filter(matchesFilter);
   renderOrders(activeOrders);
+  renderCountdowns();
   await loadEstimates();
 }
 
@@ -284,10 +286,6 @@ async function saveProfile() {
 Object.assign(window, {
   switchTab, onLoginSuccess, onMenuMerchantChange, addCart, placeOrder, filterOrders,
   orderOperation, showProfileEdit, hideProfileEdit, saveProfile,
-  onDemoUpdate() {
-    if (CT === "menu") loadDishes();
-    if (CT === "orders") loadOrders();
-  },
   onLogout() {
     ++menuVersion;
     ++ordersVersion;

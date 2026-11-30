@@ -49,11 +49,21 @@
         <jakarta.validation.version>3.0.2</jakarta.validation.version>
 
         <!-- Testcontainers -->
-        <testcontainers.version>1.19.6</testcontainers.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
+        <testcontainers.disabledWithoutDocker>true</testcontainers.disabledWithoutDocker>
     </properties>
 
     <dependencyManagement>
         <dependencies>
+            <!-- Testcontainers BOM -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
             <!-- Spring Boot BOM -->
             <dependency>
                 <groupId>org.springframework.boot</groupId>
@@ -147,14 +157,6 @@
                 <version>${mapstruct.version}</version>
             </dependency>
 
-            <!-- Testcontainers BOM -->
-            <dependency>
-                <groupId>org.testcontainers</groupId>
-                <artifactId>testcontainers-bom</artifactId>
-                <version>${testcontainers.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
         </dependencies>
     </dependencyManagement>
 

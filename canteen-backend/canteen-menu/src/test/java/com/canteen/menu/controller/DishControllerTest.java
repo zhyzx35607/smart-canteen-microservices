@@ -81,9 +81,18 @@ class DishControllerTest {
     }
 
     @Test
+    @DisplayName("分析端点拒绝访问其他档口")
+    void analysisRejectsOtherMerchant() throws Exception {
+        mockMvc.perform(get("/dishes/analysis/2").header("X-User-Role", "merchant")
+                        .header("X-Merchant-Id", "1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(50002));
+    }
+
+    @Test
     @DisplayName("PUT /dishes/{id}/on-shelf - 上下架切换")
     void testToggleShelf() throws Exception {
-        mockMvc.perform(put("/dishes/1/on-shelf"))
+        mockMvc.perform(put("/dishes/1/on-shelf").header("X-User-Role", "admin"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
     }

@@ -51,13 +51,13 @@ class AuthServiceTest {
     @BeforeEach
     void setUp() {
         registerRequest = new RegisterRequest();
-        registerRequest.setPhone("13800138000");
-        registerRequest.setStudentNo("2024001");
+        registerRequest.setPhone("13955550107");
+        registerRequest.setStudentNo("2099004");
         registerRequest.setPassword("password123");
         registerRequest.setNickname("测试用户");
 
         loginRequest = new LoginRequest();
-        loginRequest.setPhone("13800138000");
+        loginRequest.setPhone("13955550107");
         loginRequest.setLoginType("password");
         loginRequest.setPassword("password123");
 
@@ -104,7 +104,7 @@ class AuthServiceTest {
 
         User user = new User();
         user.setId(1L);
-        user.setPhone("13800138000");
+        user.setPhone("13955550107");
         user.setPasswordHash(realHash);
         user.setStatus(1);
 

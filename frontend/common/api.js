@@ -106,7 +106,11 @@ export async function api(url, opts = {}) {
       if (ACCESS_TOKEN) forceLogout();
       return { code: 401, message: "请重新登录" };
     }
-    return await response.json();
+    const payload = await response.json().catch(() => null);
+    if (payload && typeof payload.code === "number") return payload;
+    if (response.status === 403) return { code: 403, message: "当前账号无权执行此操作" };
+    if (response.status === 429) return { code: 429, message: "请求过于频繁，请稍后重试" };
+    return { code: -1, message: "服务暂不可用。请重试，或开启离线演示。" };
   } catch {
     return { code: -1, message: "服务暂不可用。请重试，或开启离线演示。" };
   }

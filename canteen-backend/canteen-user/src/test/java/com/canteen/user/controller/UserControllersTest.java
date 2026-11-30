@@ -62,7 +62,7 @@ class UserControllersTest {
         when(authService.register(any(RegisterRequest.class))).thenReturn(tokenResp);
 
         RegisterRequest req = new RegisterRequest();
-        req.setPhone("13800138000");
+        req.setPhone("13955550107");
         req.setPassword("password123");
 
         mockMvc.perform(post("/auth/register")
@@ -85,7 +85,7 @@ class UserControllersTest {
         when(authService.login(any(LoginRequest.class))).thenReturn(tokenResp);
 
         LoginRequest req = new LoginRequest();
-        req.setPhone("13800138000");
+        req.setPhone("13955550107");
         req.setLoginType("password");
         req.setPassword("password123");
 
@@ -101,13 +101,13 @@ class UserControllersTest {
     void testGetMe() throws Exception {
         UserVO vo = new UserVO();
         vo.setId(1L);
-        vo.setPhone("13800138000");
+        vo.setPhone("13955550107");
         vo.setNickname("测试用户");
         when(userProfileService.getMe(1L)).thenReturn(vo);
 
         mockMvc.perform(get("/users/me")
                         .header("X-User-Id", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.phone").value("13800138000"));
+                .andExpect(jsonPath("$.data.phone").value("13955550107"));
     }
 }

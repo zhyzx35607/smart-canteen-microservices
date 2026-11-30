@@ -11,7 +11,7 @@ echo ""
 echo "--- 1. 注册 ---"
 REGISTER_RESP=$(curl -s -X POST "$BASE_URL/api/user/auth/register" \
   -H "Content-Type: application/json" \
-  -d '{"phone":"13900001111","studentNo":"2024999","password":"test123456","nickname":"E2E测试"}')
+  -d '{"phone":"13955550101","studentNo":"2099001","password":"test123456","nickname":"E2E测试"}')
 echo "$REGISTER_RESP" | python3 -m json.tool 2>/dev/null || echo "$REGISTER_RESP"
 
 # 2. 登录
@@ -19,7 +19,7 @@ echo ""
 echo "--- 2. 登录 ---"
 LOGIN_RESP=$(curl -s -X POST "$BASE_URL/api/user/auth/login" \
   -H "Content-Type: application/json" \
-  -d '{"phone":"13900001111","password":"test123456","loginType":"password"}')
+  -d '{"phone":"13955550101","password":"test123456","loginType":"password"}')
 echo "$LOGIN_RESP" | python3 -m json.tool 2>/dev/null || echo "$LOGIN_RESP"
 
 TOKEN=$(echo "$LOGIN_RESP" | grep -o '"accessToken":"[^"]*"' | cut -d'"' -f4)

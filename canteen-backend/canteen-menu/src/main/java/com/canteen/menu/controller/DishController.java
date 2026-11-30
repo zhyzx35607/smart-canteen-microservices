@@ -1,15 +1,20 @@
 package com.canteen.menu.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.Result;
+import com.canteen.common.result.ResultCode;
 import com.canteen.menu.dto.DishCreateRequest;
 import com.canteen.menu.dto.DishVO;
 import com.canteen.menu.service.DishService;
+import com.canteen.menu.service.StockService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/dishes")
@@ -32,15 +37,37 @@ public class DishController {
         return Result.success(dishService.listDishes(scopedMerchantId, onShelf, page, size));
     }
 
+    @GetMapping("/analysis/{merchantId}")
+    public Result<StockService.MerchantStockAnalysis> analyzeMerchant(
+            @PathVariable long merchantId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId,
+            @RequestParam(required = false) LocalDate date) {
+        boolean ownsMerchant = "merchant".equalsIgnoreCase(role) && authenticatedMerchantId != null
+                && authenticatedMerchantId == merchantId;
+        if (!"admin".equalsIgnoreCase(role) && !ownsMerchant) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
+        return Result.success(dishService.analyzeMerchant(merchantId, date == null ? LocalDate.now() : date));
+    }
+
     @GetMapping("/{id}/stock")
-    public Result<com.canteen.menu.service.StockService.StockView> getStock(@PathVariable Long id) {
+    public Result<StockService.StockView> getStock(@PathVariable Long id) {
         return Result.success(dishService.getStockView(id));
     }
 
     @PutMapping("/{id}/stock")
-    public Result<com.canteen.menu.service.StockService.StockView> estimateStock(
+    public Result<StockService.StockView> estimateStock(
             @PathVariable Long id,
-            @RequestParam @Min(0) @Max(100000) int stockLeft) {
+            @RequestParam @Min(0) @Max(100000) int stockLeft,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId) {
+        if (!"admin".equalsIgnoreCase(role) && !"merchant".equalsIgnoreCase(role)) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
+        if ("merchant".equalsIgnoreCase(role) && !dishService.belongsToMerchant(id, authenticatedMerchantId)) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
         return Result.success(dishService.estimateStock(id, stockLeft));
     }
 

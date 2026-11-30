@@ -67,7 +67,7 @@
 - [x] 叫号接口(商家端)
 - [x] 核销接口(用户/窗口端)
 - [x] 大屏查询接口
-- [x] WebSocket 端点 `/ws/screen/{counterId}`
+- [x] WebSocket 端点 `/ws/screen`
 
 #### 3.5 网关服务 (2 天)
 - [x] 从 Nacos 动态加载路由

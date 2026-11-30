@@ -33,6 +33,18 @@ class DishServiceTest {
     private MerchantMapper merchantMapper;
 
     @Test
+    void merchantOwnershipRequiresMatchingDishAndMerchant() {
+        var dish = new com.canteen.menu.entity.Dish();
+        dish.setId(10L);
+        dish.setMerchantId(3L);
+        when(dishMapper.selectById(10L)).thenReturn(dish);
+        assertTrue(dishService.belongsToMerchant(10L, 3L));
+        assertFalse(dishService.belongsToMerchant(10L, 4L));
+        assertFalse(dishService.belongsToMerchant(99L, 3L));
+        assertFalse(dishService.belongsToMerchant(10L, null));
+    }
+
+    @Test
     @DisplayName("创建菜品成功")
     void testCreateDishSuccess() {
         Merchant merchant = new Merchant();

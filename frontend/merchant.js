@@ -1,4 +1,4 @@
-import { api, escapeHtml, initAuth, MERCHANTS, roleLabel, session, statusLabel, toast } from "./common/api.js";
+import { api, escapeHtml, initAuth, MERCHANTS, roleLabel, session, statusLabel, toast, updateUserBar } from "./common/api.js";
 import { demoMode } from "./common/runtime.js";
 import { initDemoControls } from "./common/demo.js";
 import { subscribeQueues } from "./common/realtime.js";
@@ -338,7 +338,6 @@ Object.assign(window, {
   onPublishMerchantChange, loadMenuDishSelect, publishDailyMenu, showProfileEdit,
   hideProfileEdit, saveProfile,
   onDemoUpdate() {
-    if (CT === "merchant") loadMerchantOrders();
     if (CT === "dishes-admin") loadDishesAdmin();
   },
   onLogout() {

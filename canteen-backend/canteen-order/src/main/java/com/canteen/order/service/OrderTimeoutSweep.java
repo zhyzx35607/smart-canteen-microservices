@@ -21,8 +21,9 @@ public class OrderTimeoutSweep {
     public void closeStaleOrders() {
         var cutoff = LocalDateTime.now().minus(OrderService.PAYMENT_WINDOW);
         var staleOrders = orderMapper.selectList(new LambdaQueryWrapper<Order>()
-                .eq(Order::getStatus, Order.STATUS_CREATED)
+                .in(Order::getStatus, Order.STATUS_CREATED, "PLACED")
                 .le(Order::getPlacedAt, cutoff)
+                .orderByAsc(Order::getPlacedAt, Order::getId)
                 .last("LIMIT 500"));
         for (var stale : staleOrders) {
             try {

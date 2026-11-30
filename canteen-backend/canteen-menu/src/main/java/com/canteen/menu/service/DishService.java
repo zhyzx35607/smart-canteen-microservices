@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -23,6 +25,13 @@ public class DishService {
     private final DishMapper dishMapper;
     private final MerchantMapper merchantMapper;
     private final StockService stockService;
+
+    public StockService.MerchantStockAnalysis analyzeMerchant(long merchantId, LocalDate date) {
+        if (merchantMapper.selectById(merchantId) == null) {
+            throw new BusinessException(ResultCode.MENU_MERCHANT_NOT_FOUND);
+        }
+        return stockService.analyzeMerchant(merchantId, date);
+    }
 
     public Page<DishVO> listDishes(Long merchantId, Integer onShelf, int page, int size) {
         Page<Dish> pageParam = new Page<>(page, size);
@@ -95,6 +104,11 @@ public class DishService {
 
     public StockService.StockView getStockView(Long id) {
         return stockService.getStockView(id);
+    }
+
+    public boolean belongsToMerchant(long dishId, Long merchantId) {
+        var dish = dishMapper.selectById(dishId);
+        return merchantId != null && dish != null && merchantId.equals(dish.getMerchantId());
     }
 
     public StockService.StockView estimateStock(Long id, int stockLeft) {

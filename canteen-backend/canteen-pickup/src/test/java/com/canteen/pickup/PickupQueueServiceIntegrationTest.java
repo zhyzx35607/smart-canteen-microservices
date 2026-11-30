@@ -28,7 +28,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
@@ -36,7 +36,7 @@ import static org.mockito.Mockito.doNothing;
 class PickupQueueServiceIntegrationTest {
 
     @Container
-    static GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine")
+    static GenericContainer<?> redis = new GenericContainer<>("public.ecr.aws/docker/library/redis:7-alpine")
             .withExposedPorts(6379);
 
     @DynamicPropertySource
@@ -81,7 +81,7 @@ class PickupQueueServiceIntegrationTest {
     @Test
     @DisplayName("集成: 入队 → 叫号 → 核销 完整流程")
     void fullQueueFlow() {
-        doNothing().when(orderServiceClient).markPickedUp(anyLong());
+        when(orderServiceClient.markPickedUp(anyLong())).thenReturn(Result.success());
 
         PickupEnqueueRequest enq = new PickupEnqueueRequest(100L, "C01000001", 1L, "C01");
         pickupQueueService.enqueue(enq);
