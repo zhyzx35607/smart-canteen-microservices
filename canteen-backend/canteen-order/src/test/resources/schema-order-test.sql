@@ -3,8 +3,13 @@ CREATE TABLE IF NOT EXISTS orders (
     user_id BIGINT NOT NULL,
     merchant_id BIGINT NOT NULL,
     counter_id VARCHAR(50) NOT NULL,
-    status VARCHAR(30) NOT NULL DEFAULT 'PLACED',
+    status VARCHAR(30) NOT NULL DEFAULT 'CREATED',
     total_cents INT NOT NULL,
+    paid_cents INT NOT NULL DEFAULT 0,
+    refunded_cents INT NOT NULL DEFAULT 0,
+    paid_at TIMESTAMP DEFAULT NULL,
+    idempotency_key CHAR(64) DEFAULT NULL,
+    request_fingerprint CHAR(64) DEFAULT NULL,
     pickup_code VARCHAR(20) DEFAULT NULL,
     placed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     accepted_at TIMESTAMP DEFAULT NULL,
@@ -14,7 +19,8 @@ CREATE TABLE IF NOT EXISTS orders (
     cancel_reason VARCHAR(200) DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMP DEFAULT NULL
+    deleted_at TIMESTAMP DEFAULT NULL,
+    UNIQUE (user_id, idempotency_key)
 );
 
 CREATE TABLE IF NOT EXISTS order_item (

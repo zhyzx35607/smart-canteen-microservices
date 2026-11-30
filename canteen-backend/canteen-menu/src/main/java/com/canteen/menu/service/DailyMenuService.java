@@ -16,8 +16,6 @@ import com.canteen.menu.mapper.DishMapper;
 import com.canteen.menu.mapper.MerchantMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,9 +31,6 @@ public class DailyMenuService {
     private final DailyMenuItemMapper dailyMenuItemMapper;
     private final DishMapper dishMapper;
     private final MerchantMapper merchantMapper;
-    private final StringRedisTemplate stringRedisTemplate;
-
-    private static final String STOCK_KEY_PREFIX = "stock:";
 
     @Transactional
     public DailyMenuVO publishMenu(DailyMenuPublishRequest req) {
@@ -60,10 +55,10 @@ public class DailyMenuService {
         menu.setSellEnd(req.getSellEnd());
         dailyMenuMapper.insert(menu);
 
-        // 写入菜单条目 + Redis 库存
+        // 菜单发布后，库存首次预扣减时由数据库载入 Redis。
         for (DailyMenuPublishRequest.MenuItem item : req.getItems()) {
             Dish dish = dishMapper.selectById(item.getDishId());
-            if (dish == null) {
+            if (dish == null || !req.getMerchantId().equals(dish.getMerchantId())) {
                 throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND, "dishId=" + item.getDishId());
             }
 
@@ -74,8 +69,6 @@ public class DailyMenuService {
             menuItem.setStockLeft(item.getStockInit());
             dailyMenuItemMapper.insert(menuItem);
 
-            // 初始化 Redis 库存
-            stringRedisTemplate.opsForValue().set(STOCK_KEY_PREFIX + item.getDishId(), String.valueOf(item.getStockInit()));
         }
 
         log.info("Daily menu published: menuId={}, merchantId={}, date={}", menu.getId(), req.getMerchantId(), req.getBizDate());

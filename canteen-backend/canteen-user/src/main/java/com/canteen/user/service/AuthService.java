@@ -38,14 +38,14 @@ public class AuthService {
 
     @Transactional
     public TokenResponse register(RegisterRequest req) {
-        // 检查手机号唯一�?
+        // 检查手机号唯一???
         Long phoneCount = userMapper.selectCount(
                 new LambdaQueryWrapper<User>().eq(User::getPhone, req.getPhone()));
         if (phoneCount > 0) {
             throw new BusinessException(ResultCode.USER_PHONE_EXISTS);
         }
 
-        // 检查学工号唯一�?
+        // 检查学工号唯一???
         if (StrUtil.isNotBlank(req.getStudentNo())) {
             Long studentNoCount = userMapper.selectCount(
                     new LambdaQueryWrapper<User>().eq(User::getStudentNo, req.getStudentNo()));
@@ -108,7 +108,7 @@ public class AuthService {
 
         Long userId = Long.valueOf(claims.getSubject());
 
-        // 检�?refresh_token 表中是否存在
+        // 检???refresh_token 表中是否存在
         Long count = refreshTokenMapper.selectCount(
                 new LambdaQueryWrapper<RefreshToken>()
                         .eq(RefreshToken::getUserId, userId)
@@ -122,7 +122,7 @@ public class AuthService {
             throw new BusinessException(ResultCode.USER_NOT_FOUND);
         }
 
-        // 删除�?refresh_token，颁发新�?
+        // 删除???refresh_token，颁发新???
         refreshTokenMapper.delete(
                 new LambdaQueryWrapper<RefreshToken>()
                         .eq(RefreshToken::getUserId, userId)
@@ -140,14 +140,17 @@ public class AuthService {
                 stringRedisTemplate.opsForValue().set(BLACKLIST_PREFIX + jti, "1", ttl, TimeUnit.MILLISECONDS);
             }
         }
-        // 删除所�?refresh_token
+        // 删除所???refresh_token
         refreshTokenMapper.delete(
                 new LambdaQueryWrapper<RefreshToken>().eq(RefreshToken::getUserId, userId));
         log.info("User logged out: id={}", userId);
     }
 
     private TokenResponse generateTokenPair(User user) {
-        String accessToken = jwtTokenProvider.generateAccessToken(user.getId(), user.getRole() != null ? user.getRole() : "user");
+        String accessToken = user.getMerchantId() == null
+                ? jwtTokenProvider.generateAccessToken(user.getId(), user.getRole() != null ? user.getRole() : "user")
+                : jwtTokenProvider.generateAccessToken(user.getId(),
+                        user.getRole() != null ? user.getRole() : "user", user.getMerchantId());
         String refreshToken = jwtTokenProvider.generateRefreshToken(user.getId());
 
         // 保存 refresh_token

@@ -37,14 +37,12 @@ public class RocketMQConfig {
                     .build();
 
             boolean sent = streamBridge.send("orderTimeout-out-0", message);
-            if (sent) {
-                log.info("Order timeout message sent: orderId={}", orderId);
-            } else {
+            if (!sent) {
                 log.error("Failed to send order timeout message: orderId={}", orderId);
             }
         } catch (Exception e) {
-            log.error("Failed to send order timeout message (exception): orderId={}, error={}",
-                    orderId, e.getMessage());
+            log.error("Failed to send order timeout message (exception): orderId={}", orderId, e);
+            // The scheduled reconciliation closes stale CREATED orders if broker delivery fails.
         }
     }
 }

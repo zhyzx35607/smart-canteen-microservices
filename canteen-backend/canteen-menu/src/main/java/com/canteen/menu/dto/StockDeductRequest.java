@@ -9,6 +9,8 @@ import java.util.List;
 @Data
 public class StockDeductRequest {
 
+    private Long orderId;
+    private String businessDate;
     private List<StockItem> items;
 
     @Data

@@ -1,7 +1,6 @@
 package com.canteen.order.service;
 
 import com.canteen.order.listener.OrderTimeoutListener;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -14,36 +13,71 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class OrderTimeoutListenerTest {
+    @InjectMocks OrderTimeoutListener listener;
+    @Mock OrderService orders;
 
-    @InjectMocks
-    private OrderTimeoutListener orderTimeoutListener;
-
-    @Mock
-    private OrderService orderService;
-
-    @Test
-    @DisplayName("RocketMQ: 收到超时消息 → 调用 timeoutCancel")
-    void testOrderTimeout() {
-        Consumer<String> consumer = orderTimeoutListener.orderTimeout();
-        consumer.accept("123");
-        verify(orderService).timeoutCancel(123L);
+    @Test void numericTimeoutMessageIsProcessed() {
+        listener.orderTimeout().accept("12");
+        verify(orders).timeoutCancel(12L);
     }
 
-    @Test
-    @DisplayName("RocketMQ: 无效 orderId → 不抛异常,不调用 timeoutCancel")
-    void testInvalidOrderId() {
-        Consumer<String> consumer = orderTimeoutListener.orderTimeout();
-        consumer.accept("invalid");
-        verify(orderService, never()).timeoutCancel(anyLong());
+    @Test void invalidTimeoutPayloadIsIgnored() {
+        listener.orderTimeout().accept("order-12");
+        verifyNoInteractions(orders);
     }
 
-    @Test
-    @DisplayName("RocketMQ: timeoutCancel 抛异常 → 被 catch 不向上传播")
-    void testTimeoutCancelThrowsException() {
-        doThrow(new RuntimeException("DB error")).when(orderService).timeoutCancel(1L);
-        Consumer<String> consumer = orderTimeoutListener.orderTimeout();
-        // 不应抛异常
+    @Test void emptyTimeoutPayloadIsIgnored() {
+        listener.orderTimeout().accept("");
+        verifyNoInteractions(orders);
+    }
+
+    @Test void nullTimeoutPayloadIsIgnored() {
+        listener.orderTimeout().accept(null);
+        verifyNoInteractions(orders);
+    }
+
+    @Test void timeoutProcessingFailureIsRetriedByMessageBroker() {
+        doThrow(new IllegalStateException()).when(orders).timeoutCancel(12L);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> listener.orderTimeout().accept("12"));
+        verify(orders).timeoutCancel(12L);
+    }
+
+    @Test void negativeNumericIdIsPassedToServiceForValidation() {
+        listener.orderTimeout().accept("-1");
+        verify(orders).timeoutCancel(-1L);
+    }
+
+    @Test void overflowPayloadIsIgnored() {
+        listener.orderTimeout().accept("999999999999999999999999");
+        verifyNoInteractions(orders);
+    }
+
+    @Test void whitespacePayloadIsIgnored() {
+        listener.orderTimeout().accept(" 12 ");
+        verifyNoInteractions(orders);
+    }
+
+    @Test void consumerCanProcessMultipleMessages() {
+        Consumer<String> consumer = listener.orderTimeout();
         consumer.accept("1");
-        verify(orderService).timeoutCancel(1L);
+        consumer.accept("2");
+        verify(orders).timeoutCancel(1L);
+        verify(orders).timeoutCancel(2L);
+    }
+
+    @Test void validZeroIdIsPassedToService() {
+        listener.orderTimeout().accept("0");
+        verify(orders).timeoutCancel(0L);
+    }
+
+    @Test void repeatedDeliveryIsSafeForServiceIdempotency() {
+        listener.orderTimeout().accept("7");
+        listener.orderTimeout().accept("7");
+        verify(orders, times(2)).timeoutCancel(7L);
+    }
+
+    @Test void timeoutListenerBeanReturnsConsumer() {
+        org.junit.jupiter.api.Assertions.assertNotNull(listener.orderTimeout());
     }
 }

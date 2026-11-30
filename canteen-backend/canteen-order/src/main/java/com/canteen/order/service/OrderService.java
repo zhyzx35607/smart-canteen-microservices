@@ -1,35 +1,41 @@
 package com.canteen.order.service;
 
 import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.crypto.digest.DigestUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.canteen.common.exception.BusinessException;
+import com.canteen.common.result.Result;
 import com.canteen.common.result.ResultCode;
+import com.canteen.order.config.RocketMQConfig;
 import com.canteen.order.dto.*;
 import com.canteen.order.entity.Order;
 import com.canteen.order.entity.OrderItem;
-import com.canteen.order.feign.MenuDishClient;
-import com.canteen.order.feign.MenuMerchantClient;
-import com.canteen.order.feign.MenuServiceClient;
-import com.canteen.order.feign.PickupServiceClient;
-import com.canteen.order.config.RocketMQConfig;
+import com.canteen.order.feign.*;
 import com.canteen.order.mapper.OrderItemMapper;
 import com.canteen.order.mapper.OrderMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
+import java.util.Objects;
+import java.util.TreeMap;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderService {
+
+    public static final Duration PAYMENT_WINDOW = Duration.ofMinutes(30);
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -41,217 +47,323 @@ public class OrderService {
     private final StringRedisTemplate stringRedisTemplate;
     private final RocketMQConfig rocketMQConfig;
 
-    private static final String IDEMPOTENT_PREFIX = "order:idem:";
-    private static final String PICKUP_CODE_PREFIX = "pickup:code:seq:";
-
     @Transactional
     public OrderVO placeOrder(Long userId, PlaceOrderRequest req, String idempotencyKey) {
-        // 幂等校验
-        if (idempotencyKey != null) {
-            Boolean setSuccess = stringRedisTemplate.opsForValue()
-                    .setIfAbsent(IDEMPOTENT_PREFIX + idempotencyKey, "1", 60, TimeUnit.SECONDS);
-            if (Boolean.FALSE.equals(setSuccess)) {
-                throw new BusinessException(ResultCode.ORDER_IDEMPOTENT_DUPLICATE);
-            }
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
+            throw new BusinessException(ResultCode.ORDER_IDEMPOTENT_DUPLICATE, "需要有效的 Idempotency-Key");
         }
 
-        // 计算总价 & 校验菜品
-        int totalCents = 0;
-        List<OrderItem> orderItems = new ArrayList<>();
-        List<StockDeductRequest.StockItem> stockItems = new ArrayList<>();
+        var quantities = new TreeMap<Long, Integer>();
+        for (var item : req.getItems()) {
+            quantities.merge(item.getDishId(), item.getQuantity(), Math::addExact);
+        }
+        String keyHash = DigestUtil.sha256Hex(userId + ":" + idempotencyKey);
+        String fingerprint = DigestUtil.sha256Hex(req.getMerchantId() + ":" + quantities);
+        var requestQuery = new LambdaQueryWrapper<Order>()
+                .eq(Order::getUserId, userId).eq(Order::getIdempotencyKey, keyHash);
+        Order existing = orderMapper.selectOne(requestQuery);
+        if (existing != null) {
+            return replay(existing, fingerprint);
+        }
 
-        for (PlaceOrderRequest.OrderItemDTO itemDTO : req.getItems()) {
-            var dishResult = menuDishClient.getDish(itemDTO.getDishId());
-            if (dishResult == null || dishResult.getData() == null) {
+        var merchant = requireData(menuMerchantClient.getMerchant(req.getMerchantId()), ResultCode.MENU_MERCHANT_NOT_FOUND);
+        int total = 0;
+        var items = new ArrayList<OrderItem>();
+        var stockItems = new ArrayList<StockDeductRequest.StockItem>();
+        for (var requested : quantities.entrySet()) {
+            var dish = requireData(menuDishClient.getDish(requested.getKey()), ResultCode.MENU_DISH_NOT_FOUND);
+            if (dish.getMerchantId() != null && !Objects.equals(dish.getMerchantId(), req.getMerchantId())) {
                 throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND);
             }
-            MenuDishClient.DishInfo dish = dishResult.getData();
-            if (dish.getOnShelf() != 1) {
+            if (!Integer.valueOf(1).equals(dish.getOnShelf())) {
                 throw new BusinessException(ResultCode.MENU_DISH_OFF_SHELF);
             }
-
-            OrderItem oi = new OrderItem();
-            oi.setDishId(dish.getId());
-            oi.setDishNameSnapshot(dish.getName());
-            oi.setUnitPrice(dish.getPriceCents());
-            oi.setQuantity(itemDTO.getQuantity());
-            orderItems.add(oi);
-
-            totalCents += dish.getPriceCents() * itemDTO.getQuantity();
-
-            stockItems.add(new StockDeductRequest.StockItem(dish.getId(), itemDTO.getQuantity()));
+            var item = new OrderItem();
+            item.setDishId(dish.getId());
+            item.setDishNameSnapshot(dish.getName());
+            item.setUnitPrice(dish.getPriceCents());
+            item.setQuantity(requested.getValue());
+            items.add(item);
+            stockItems.add(new StockDeductRequest.StockItem(dish.getId(), item.getQuantity()));
+            total = Math.addExact(total, Math.multiplyExact(item.getUnitPrice(), item.getQuantity()));
         }
 
-        // 扣减库存（InternalTokenInterceptor 自动注入 X-Internal-Token）
-        StockDeductRequest deductReq = new StockDeductRequest();
-        deductReq.setItems(stockItems);
-        var deductResult = menuServiceClient.deduct(deductReq);
-        if (deductResult == null || !Boolean.TRUE.equals(deductResult.getData())) {
-            throw new BusinessException(ResultCode.MENU_STOCK_INSUFFICIENT);
-        }
-
-        // 查询商户取餐窗口
-        var merchantResult = menuMerchantClient.getMerchant(req.getMerchantId());
-        if (merchantResult == null || merchantResult.getData() == null) {
-            throw new BusinessException(ResultCode.MENU_MERCHANT_NOT_FOUND);
-        }
-        String counterId = merchantResult.getData().getCounterId();
-
-        // 写订单
-        Order order = new Order();
+        var order = new Order();
         order.setUserId(userId);
         order.setMerchantId(req.getMerchantId());
-        order.setCounterId(counterId);
-        order.setStatus(Order.STATUS_PLACED);
-        order.setTotalCents(totalCents);
+        order.setCounterId(merchant.getCounterId());
+        order.setStatus(Order.STATUS_CREATED);
+        order.setTotalCents(total);
+        order.setPaidCents(0);
+        order.setRefundedCents(0);
         order.setPlacedAt(LocalDateTime.now());
-        orderMapper.insert(order);
-
-        // 写订单明细
-        for (OrderItem oi : orderItems) {
-            oi.setOrderId(order.getId());
-            orderItemMapper.insert(oi);
+        order.setIdempotencyKey(keyHash);
+        order.setRequestFingerprint(fingerprint);
+        try {
+            orderMapper.insert(order);
+        } catch (DuplicateKeyException duplicate) {
+            var committed = orderMapper.selectOne(requestQuery.last("FOR UPDATE"));
+            if (committed == null) {
+                throw duplicate;
+            }
+            return replay(committed, fingerprint);
         }
 
-        // 发送 RocketMQ 延时消息 order.timeout（30min 后消费）
-        rocketMQConfig.sendOrderTimeoutMessage(order.getId());
+        for (var item : items) {
+            item.setOrderId(order.getId());
+            orderItemMapper.insert(item);
+        }
+        var reservation = stockRequest(order, stockItems);
+        var synchronization = new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                rocketMQConfig.sendOrderTimeoutMessage(order.getId());
+            }
 
-        log.info("Order placed: id={}, userId={}, total={}", order.getId(), userId, totalCents);
-        return toVO(order, orderItems);
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    try {
+                        requireSuccess(menuServiceClient.restore(reservation));
+                    } catch (RuntimeException e) {
+                        log.error("Stock compensation failed for order {}", order.getId(), e);
+                    }
+                }
+            }
+        };
+        TransactionSynchronizationManager.registerSynchronization(synchronization);
+        Result<Boolean> deducted = menuServiceClient.deduct(reservation);
+        if (deducted == null || deducted.getCode() != 0) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+        }
+        if (!Boolean.TRUE.equals(deducted.getData())) {
+            throw new BusinessException(ResultCode.MENU_STOCK_INSUFFICIENT);
+        }
+        return toVO(order, items);
+    }
+
+    private OrderVO replay(Order existing, String fingerprint) {
+        if (!Objects.equals(existing.getRequestFingerprint(), fingerprint)) {
+            throw new BusinessException(ResultCode.ORDER_IDEMPOTENT_DUPLICATE, "幂等键对应不同的下单内容");
+        }
+        return toVO(existing, orderItems(existing.getId()));
     }
 
     @Transactional
-    public OrderVO acceptOrder(Long orderId) {
-        Order order = getOrderOrThrow(orderId);
-        String newStatus = orderStateMachine.transition(order.getStatus(), "accept");
-        order.setStatus(newStatus);
-        order.setAcceptedAt(LocalDateTime.now());
+    public OrderVO payOrder(Long orderId, Long userId) {
+        Order order = lockOrder(orderId);
+        if (!Objects.equals(order.getUserId(), userId)) {
+            throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
+        }
+        if (order.getPaidAt() != null) {
+            return toVO(order);
+        }
+        var status = orderStateMachine.transition(order.getStatus(), "pay");
+        if (isExpired(order)) {
+            throw new BusinessException(ResultCode.ORDER_EXPIRED);
+        }
+        order.setStatus(status);
+        order.setPaidCents(order.getTotalCents());
+        order.setPaidAt(LocalDateTime.now());
         orderMapper.updateById(order);
-
-        log.info("Order accepted: id={}", orderId);
+        notifyPreparation(order);
         return toVO(order);
     }
 
     @Transactional
-    public OrderVO startPreparing(Long orderId) {
-        Order order = getOrderOrThrow(orderId);
-        String newStatus = orderStateMachine.transition(order.getStatus(), "start");
-        order.setStatus(newStatus);
-        orderMapper.updateById(order);
+    public OrderVO acceptOrder(Long orderId) {
+        return prepare(orderId, "accept");
+    }
 
-        log.info("Order started preparing: id={}", orderId);
+    @Transactional
+    public OrderVO startPreparing(Long orderId) {
+        return prepare(orderId, "start");
+    }
+
+    public OrderVO acceptOrder(Long orderId, Long merchantId) {
+        return prepare(orderId, "accept", merchantId);
+    }
+
+    public OrderVO startPreparing(Long orderId, Long merchantId) {
+        return prepare(orderId, "start", merchantId);
+    }
+
+    private OrderVO prepare(Long orderId, String event) {
+        return prepare(orderId, event, null);
+    }
+
+    private OrderVO prepare(Long orderId, String event, Long merchantId) {
+        Order order = lockOrder(orderId);
+        requireMerchant(order, merchantId);
+        order.setStatus(orderStateMachine.transition(order.getStatus(), event));
+        order.setAcceptedAt(LocalDateTime.now());
+        orderMapper.updateById(order);
         return toVO(order);
     }
 
     @Transactional
     public OrderVO readyForPickup(Long orderId) {
-        Order order = getOrderOrThrow(orderId);
-        String newStatus = orderStateMachine.transition(order.getStatus(), "ready");
-        order.setStatus(newStatus);
+        return readyForPickup(orderId, null);
+    }
+
+    @Transactional
+    public OrderVO readyForPickup(Long orderId, Long merchantId) {
+        Order order = lockOrder(orderId);
+        requireMerchant(order, merchantId);
+        order.setStatus(orderStateMachine.transition(order.getStatus(), "ready"));
         order.setReadyAt(LocalDateTime.now());
 
-        // 生成取餐码
-        String pickupCode = generatePickupCode(order.getCounterId());
+        String seqKey = "pickup:code:seq:" + order.getCounterId();
+        Long seq = Objects.requireNonNull(stringRedisTemplate.opsForValue().increment(seqKey));
+        String pickupCode = String.format("%s%06d", order.getCounterId(), seq % 1000000);
         order.setPickupCode(pickupCode);
         orderMapper.updateById(order);
-
-        // 通知取餐服务入队（InternalTokenInterceptor 自动注入 token）
-        PickupEnqueueRequest enqueueReq = new PickupEnqueueRequest(
-                order.getId(), pickupCode, order.getUserId(), order.getCounterId());
-        pickupServiceClient.enqueue(enqueueReq);
-
-        log.info("Order ready for pickup: id={}, pickupCode={}", orderId, pickupCode);
+        requireSuccess(pickupServiceClient.enqueue(new PickupEnqueueRequest(
+                order.getId(), pickupCode, order.getUserId(), order.getCounterId())));
         return toVO(order);
     }
 
     @Transactional
     public OrderVO cancelOrder(Long orderId, String reason) {
-        Order order = getOrderOrThrow(orderId);
-        String newStatus = orderStateMachine.transition(order.getStatus(), "cancel");
-        order.setStatus(newStatus);
-        order.setCanceledAt(LocalDateTime.now());
-        order.setCancelReason(reason);
-        orderMapper.updateById(order);
+        return cancelOrder(orderId, reason, null);
+    }
 
-        // 回滚库存
-        rollbackStock(orderId);
-
-        log.info("Order canceled: id={}, reason={}", orderId, reason);
+    @Transactional
+    public OrderVO cancelOrder(Long orderId, String reason, Long userId) {
+        Order order = lockOrder(orderId);
+        if (userId != null && !Objects.equals(order.getUserId(), userId)) {
+            throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
+        }
+        if (Order.STATUS_CANCELLED.equals(order.getStatus()) || "CANCELED".equals(order.getStatus())) {
+            return toVO(order);
+        }
+        close(order, "cancel", reason);
         return toVO(order);
     }
 
     @Transactional
     public void markPickedUp(Long orderId) {
-        Order order = getOrderOrThrow(orderId);
-        String newStatus = orderStateMachine.transition(order.getStatus(), "pickup");
-        order.setStatus(newStatus);
+        Order order = lockOrder(orderId);
+        if (Order.STATUS_COMPLETED.equals(order.getStatus()) || "PICKED_UP".equals(order.getStatus())) {
+            return;
+        }
+        order.setStatus(orderStateMachine.transition(order.getStatus(), "pickup"));
         order.setPickedAt(LocalDateTime.now());
         orderMapper.updateById(order);
-        log.info("Order picked up: id={}", orderId);
     }
 
-    /**
-     * 超时取消（由延时消息触发）
-     */
     @Transactional
     public void timeoutCancel(Long orderId) {
-        Order order = orderMapper.selectById(orderId);
-        if (order == null) return;
-
-        if (Order.STATUS_PLACED.equals(order.getStatus()) || Order.STATUS_ACCEPTED.equals(order.getStatus())) {
-            order.setStatus(Order.STATUS_CANCELED);
-            order.setCanceledAt(LocalDateTime.now());
-            order.setCancelReason("超时自动取消");
-            orderMapper.updateById(order);
-
-            rollbackStock(orderId);
-            log.info("Order timeout canceled: id={}", orderId);
+        Order order = orderMapper.lockById(orderId);
+        if (order != null && isExpired(order)
+                && (Order.STATUS_CREATED.equals(order.getStatus()) || "PLACED".equals(order.getStatus()))) {
+            close(order, "timeout", "超时自动关闭");
         }
     }
 
-    public OrderVO getOrderDetail(Long orderId) {
-        Order order = getOrderOrThrow(orderId);
-        List<OrderItem> items = orderItemMapper.selectList(
-                new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, orderId));
-        return toVO(order, items);
+    private boolean isExpired(Order order) {
+        return !order.getPlacedAt().plus(PAYMENT_WINDOW).isAfter(LocalDateTime.now());
     }
 
-    public Page<OrderVO> listOrders(Long userId, int page, int size) {
-        Page<Order> pageParam = new Page<>(page, size);
-        LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<>();
-        if (userId != null) {
-            wrapper.eq(Order::getUserId, userId);
-        }
-        wrapper.orderByDesc(Order::getCreatedAt);
-
-        Page<Order> result = orderMapper.selectPage(pageParam, wrapper);
-        Page<OrderVO> voPage = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
-        voPage.setRecords(result.getRecords().stream().map(this::toVO).toList());
-        return voPage;
-    }
-
-    private void rollbackStock(Long orderId) {
-        List<OrderItem> items = orderItemMapper.selectList(
-                new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, orderId));
-        List<StockDeductRequest.StockItem> stockItems = items.stream()
-                .map(oi -> new StockDeductRequest.StockItem(oi.getDishId(), oi.getQuantity()))
+    private void close(Order order, String event, String reason) {
+        order.setStatus(orderStateMachine.transition(order.getStatus(), event));
+        order.setCanceledAt(LocalDateTime.now());
+        order.setCancelReason(reason);
+        order.setRefundedCents(order.getPaidCents());
+        List<StockDeductRequest.StockItem> stockItems = orderItems(order.getId()).stream()
+                .map(item -> new StockDeductRequest.StockItem(item.getDishId(), item.getQuantity()))
                 .toList();
-        StockDeductRequest restoreReq = new StockDeductRequest();
-        restoreReq.setItems(stockItems);
-        menuServiceClient.restore(restoreReq);
+        requireSuccess(menuServiceClient.restore(stockRequest(order, stockItems)));
+        orderMapper.updateById(order);
+        afterCommit(() -> requireSuccess(pickupServiceClient.removePreparation(order.getCounterId(), order.getId())));
     }
 
-    private Order getOrderOrThrow(Long orderId) {
-        Order order = orderMapper.selectById(orderId);
+    private StockDeductRequest stockRequest(Order order, List<StockDeductRequest.StockItem> items) {
+        var request = new StockDeductRequest();
+        request.setOrderId(order.getId());
+        request.setBusinessDate(order.getPlacedAt().toLocalDate().toString());
+        request.setItems(items);
+        return request;
+    }
+
+    private void notifyPreparation(Order order) {
+        var items = orderItems(order.getId());
+        afterCommit(() -> {
+            int workSeconds = 0;
+            for (var item : items) {
+                var result = menuDishClient.getDish(item.getDishId());
+                Integer estimate = result != null && result.getData() != null
+                        ? result.getData().getAveragePrepSeconds() : null;
+                workSeconds = Math.max(workSeconds, (estimate == null ? 120 : estimate) * item.getQuantity());
+            }
+            requireSuccess(pickupServiceClient.addPreparation(order.getCounterId(), order.getId(), Math.max(1, workSeconds)));
+        });
+    }
+
+    private void afterCommit(Runnable action) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    action.run();
+                } catch (RuntimeException e) {
+                    log.error("Pickup ETA update failed", e);
+                }
+            }
+        });
+    }
+
+    private Order lockOrder(Long orderId) {
+        return requireOrder(orderMapper.lockById(orderId));
+    }
+
+    private void requireMerchant(Order order, Long merchantId) {
+        if (merchantId != null && !Objects.equals(order.getMerchantId(), merchantId)) {
+            throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
+        }
+    }
+
+    private Order requireOrder(Order order) {
         if (order == null) {
             throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
         }
         return order;
     }
 
-    private String generatePickupCode(String counterId) {
-        Long seq = stringRedisTemplate.opsForValue().increment(PICKUP_CODE_PREFIX + counterId);
-        return String.format("%s%06d", counterId, seq % 1000000);
+    private List<OrderItem> orderItems(Long orderId) {
+        return orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, orderId));
+    }
+
+    private void requireSuccess(Result<?> result) {
+        if (result == null || result.getCode() != 0) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+        }
+    }
+
+    private <T> T requireData(Result<T> result, ResultCode error) {
+        if (result == null || result.getData() == null) {
+            throw new BusinessException(error);
+        }
+        return result.getData();
+    }
+
+    public OrderVO getOrderDetail(Long orderId) {
+        return toVO(requireOrder(orderMapper.selectById(orderId)), orderItems(orderId));
+    }
+
+    public Page<OrderVO> listOrders(Long userId, int page, int size) {
+        return listOrders(userId, null, page, size);
+    }
+
+    public Page<OrderVO> listOrders(Long userId, Long merchantId, int page, int size) {
+        var filters = new LambdaQueryWrapper<Order>()
+                .eq(userId != null, Order::getUserId, userId)
+                .eq(merchantId != null, Order::getMerchantId, merchantId)
+                .orderByDesc(Order::getCreatedAt);
+        Page<Order> result = orderMapper.selectPage(new Page<>(page, Math.min(size, 100)), filters);
+        Page<OrderVO> response = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
+        response.setRecords(result.getRecords().stream().map(order -> toVO(order, orderItems(order.getId()))).toList());
+        return response;
     }
 
     private OrderVO toVO(Order order) {
@@ -259,15 +371,23 @@ public class OrderService {
     }
 
     private OrderVO toVO(Order order, List<OrderItem> items) {
-        OrderVO vo = new OrderVO();
-        BeanUtil.copyProperties(order, vo);
+        var result = new OrderVO();
+        BeanUtil.copyProperties(order, result);
+        result.setStatus(switch (order.getStatus()) {
+            case "PLACED" -> Order.STATUS_CREATED;
+            case "ACCEPTED" -> Order.STATUS_PAID;
+            case "WAITING_PICKUP" -> Order.STATUS_READY_FOR_PICKUP;
+            case "PICKED_UP" -> Order.STATUS_COMPLETED;
+            case "CANCELED" -> Order.STATUS_CANCELLED;
+            default -> order.getStatus();
+        });
         if (items != null) {
-            vo.setItems(items.stream().map(oi -> {
-                OrderVO.OrderItemVO itemVO = new OrderVO.OrderItemVO();
-                BeanUtil.copyProperties(oi, itemVO);
+            result.setItems(items.stream().map(item -> {
+                var itemVO = new OrderVO.OrderItemVO();
+                BeanUtil.copyProperties(item, itemVO);
                 return itemVO;
             }).toList());
         }
-        return vo;
+        return result;
     }
 }

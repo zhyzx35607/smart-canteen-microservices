@@ -14,5 +14,9 @@ public class DishVO {
     private String imageUrl;
     private Integer onShelf;
     private Integer threshold;
+    private Integer averagePrepSeconds;
+
+    private Integer caloriesKcal;
+    private Integer proteinGrams;
     private LocalDateTime createdAt;
 }

@@ -22,6 +22,7 @@ public class DishService {
 
     private final DishMapper dishMapper;
     private final MerchantMapper merchantMapper;
+    private final StockService stockService;
 
     public Page<DishVO> listDishes(Long merchantId, Integer onShelf, int page, int size) {
         Page<Dish> pageParam = new Page<>(page, size);
@@ -67,6 +68,15 @@ public class DishService {
         if (req.getThreshold() != null) {
             dish.setThreshold(req.getThreshold());
         }
+        if (req.getAveragePrepSeconds() != null) {
+            dish.setAveragePrepSeconds(req.getAveragePrepSeconds());
+        }
+        if (req.getCaloriesKcal() != null) {
+            dish.setCaloriesKcal(req.getCaloriesKcal());
+        }
+        if (req.getProteinGrams() != null) {
+            dish.setProteinGrams(req.getProteinGrams());
+        }
         dishMapper.updateById(dish);
 
         log.info("Dish updated: id={}", id);
@@ -81,6 +91,14 @@ public class DishService {
         dish.setOnShelf(dish.getOnShelf() == 1 ? 0 : 1);
         dishMapper.updateById(dish);
         log.info("Dish shelf toggled: id={}, onShelf={}", id, dish.getOnShelf());
+    }
+
+    public StockService.StockView getStockView(Long id) {
+        return stockService.getStockView(id);
+    }
+
+    public StockService.StockView estimateStock(Long id, int stockLeft) {
+        return stockService.estimateStock(id, stockLeft);
     }
 
     public DishVO getDish(Long id) {

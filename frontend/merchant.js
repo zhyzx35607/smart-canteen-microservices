@@ -1,0 +1,362 @@
+import { api, escapeHtml, initAuth, MERCHANTS, roleLabel, session, statusLabel, toast } from "./common/api.js";
+import { demoMode } from "./common/runtime.js";
+import { initDemoControls } from "./common/demo.js";
+import { subscribeQueues } from "./common/realtime.js";
+
+// ===== 页面状态 =====
+var CT = "merchant";
+var MC = localStorage.getItem("_counter") || "C01"; // 当前窗口
+let MF = "PAID";
+let ordersVersion = 0;
+let menuVersion = 0;
+const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
+var DA_DISHES = []; // 菜品管理列表
+var MA_DISHES = []; // 菜单发布菜品列表
+
+// 初始化窗口选择器
+document.getElementById("counter-select").value = MC;
+
+// ===== 窗口切换 =====
+function onCounterChange() {
+  MC = document.getElementById("counter-select").value;
+  localStorage.setItem("_counter", MC);
+  updateCounterLabel();
+  if (CT === "merchant") loadMerchantOrders();
+}
+
+function updateCounterLabel() {
+  var labels = { C01: "C01 川味窗口", C02: "C02 粤式窗口", C03: "C03 面食窗口" };
+  var el = document.getElementById("current-counter-label");
+  if (el) el.textContent = labels[MC] || MC;
+}
+
+// ===== Tab 切换 =====
+function switchTab(t) {
+  CT = t;
+  document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
+  ["merchant", "dishes-admin", "menu-admin", "profile"].forEach(function (id) {
+    document.getElementById("tab-" + id).classList.toggle("hidden", id !== t);
+  });
+  if (t === "merchant") loadMerchantOrders();
+  if (t === "dishes-admin") loadDishesAdmin();
+  if (t === "menu-admin") loadMenuDishSelect();
+  if (t === "profile") renderProfile();
+}
+
+// ===== 登录成功回调 =====
+function onLoginSuccess() {
+  updateCounterLabel();
+  if (CT === "merchant") loadMerchantOrders();
+  if (CT === "dishes-admin") loadDishesAdmin();
+  if (CT === "menu-admin") loadMenuDishSelect();
+  if (CT === "profile") renderProfile();
+}
+
+// ===== 商家 - 订单管理 =====
+async function loadMerchantOrders() {
+  const request = ++ordersVersion;
+  if (!session.user && !demoMode()) {
+    document.getElementById("merchant-order-list").innerHTML = '<p class="em">请先登录</p>';
+    return;
+  }
+  const merchantId = Object.keys(MERCHANTS).find(id => MERCHANTS[id].counter === MC);
+  const result = await api(`/api/order/orders?page=1&size=100&merchantId=${merchantId}`);
+  if (request !== ordersVersion || (!session.user && !demoMode()) || CT !== "merchant") return;
+  if (result.code !== 0) {
+    document.getElementById("merchant-order-list").textContent = result.message;
+    return;
+  }
+  const acceptedStatuses = MF === "CLOSED" ? ["CANCELLED", "TIMEOUT_CLOSED"] : [MF];
+  renderMerchantOrders(result.data.records.filter(order => order.counterId === MC && acceptedStatuses.includes(order.status)));
+}
+
+function filterMerchant(status) {
+  MF = status;
+  const filters = ["PAID", "PREPARING", "READY_FOR_PICKUP", "COMPLETED", "CLOSED"];
+  document.querySelectorAll("#msf button").forEach((button, index) => button.classList.toggle("ac", filters[index] === status));
+  loadMerchantOrders();
+}
+
+function renderOrderItems(o) {
+  if (!o.items || o.items.length === 0) return "";
+  return '<div class="oitems">' + o.items.map(function (it) { return escapeHtml(it.dishNameSnapshot) + " × " + it.quantity; }).join("、") + '</div>';
+}
+
+function renderMerchantOrders(os) {
+  var div = document.getElementById("merchant-order-list");
+  if (os.length === 0) { div.innerHTML = '<div class="em"><div class="ic">📦</div><p>暂无此类订单</p></div>'; return; }
+  div.innerHTML = os.map(function (o) {
+    var html = '<div class="oc"><div class="oh"><span><span class="oi">#' + Number(o.id) + '</span> <span class="os s-' + escapeHtml(o.status) + '">' + escapeHtml(statusLabel(o.status)) + '</span></span><span style="font-weight:700;color:var(--p)">¥' + (o.totalCents / 100).toFixed(2) + '</span></div>';
+    html += '<div class="od">用户 #' + escapeHtml(o.userId || "?") + " | 窗口 " + escapeHtml(o.counterId || "—");
+    if (o.pickupCode) html += ' | <span class="pc">' + escapeHtml(o.pickupCode) + '</span>';
+    html += '</div>';
+    html += renderOrderItems(o);
+    html += '<div class="ab">' + merchantActions(o) + '</div></div>';
+    return html;
+  }).join("");
+}
+
+function merchantActions(order) {
+  const id = Number(order.id);
+  if (order.status === "PAID") return `<button class="bt bt-i bt-sm" onclick="merchantOp(this,${id},'accept')">接单</button>`;
+  if (order.status === "PREPARING") return `<button class="bt bt-s bt-sm" onclick="merchantOp(this,${id},'ready')">制作完成</button>`;
+  return "";
+}
+
+async function merchantOp(button, id, action) {
+  button.disabled = true;
+  try {
+    const result = await api(`/api/order/orders/${id}/${action}`, { method: "PUT" });
+    if (result.code !== 0) { toast(result.message, "er"); return; }
+    toast(statusLabel(result.data.status));
+    await loadMerchantOrders();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function callPickup(button) {
+  if (!session.user && !demoMode()) { window.showLogin(); return; }
+  button.disabled = true;
+  const counter = MC;
+  try {
+    const result = await api(`/api/pickup/queues/${encodeURIComponent(counter)}/call`, { method: "POST" });
+    if (result.code !== 0) { toast(result.message || "等待队列为空", "er"); return; }
+    toast(`请 ${result.data.pickupCode} 到 ${counter} 窗口取餐`);
+    await loadMerchantOrders();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function verifyPickup(event) {
+  event.preventDefault();
+  if (!session.user && !demoMode()) { window.showLogin(); return; }
+  const input = document.getElementById("pickup-code");
+  const button = event.submitter || event.currentTarget.querySelector("button");
+  const pickupCode = input.value.trim();
+  if (!pickupCode || button.disabled) return;
+  button.disabled = true;
+  try {
+    const result = await api("/api/pickup/pickups/verify", {
+      method: "POST", body: JSON.stringify({ pickupCode, counterId: MC })
+    });
+    if (result.code !== 0) { toast(result.message, "er"); return; }
+    input.value = "";
+    toast("取餐核销成功");
+    await loadMerchantOrders();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// ===== 菜品管理 =====
+async function loadDishesAdmin() {
+  const request = ++menuVersion;
+  if (!session.user && !demoMode()) { toast("请先登录", "er"); window.showLogin(); return; }
+  var mid = document.getElementById("da-merchant").value;
+  var url = mid ? "/api/menu/dishes?merchantId=" + mid + "&size=50" : "/api/menu/dishes?size=50";
+  var d = await api(url);
+  if (request !== menuVersion) return;
+  if (d.code !== 0) { document.getElementById("dish-admin-list").innerHTML = '<div class="em"><p>加载失败：' + escapeHtml(d.message || "") + '</p></div>'; return; }
+  const dishes = d.data.records || d.data || [];
+  const stock = await Promise.all(dishes.map(dish => api(`/api/menu/dishes/${Number(dish.id)}/stock`)));
+  if (request !== menuVersion || (!session.user && !demoMode())) return;
+  DA_DISHES = dishes.map((dish, index) => ({ ...dish, inventory: stock[index]?.data }));
+  renderDishesAdmin();
+}
+
+function renderDishesAdmin() {
+  var div = document.getElementById("dish-admin-list");
+  if (DA_DISHES.length === 0) { div.innerHTML = '<div class="em"><div class="ic">🍲</div><p>暂无菜品，请先添加</p></div>'; return; }
+  div.innerHTML = DA_DISHES.map(dish => {
+    const onShelf = dish.onShelf === 1;
+    const id = Number(dish.id);
+    const name = escapeHtml(dish.name);
+    const merchant = escapeHtml(MERCHANTS[dish.merchantId]?.name);
+    const inventory = dish.inventory;
+    const stock = inventory ? `
+      <form class="pickup-form" onsubmit="updateStock(event,${id})">
+        <label for="stock-${id}">可售库存</label>
+        <input id="stock-${id}" name="stockLeft" value="${Number(inventory.stockLeft)}" type="number" min="0" max="100000" step="1" required>
+        <button class="bt bt-i bt-sm" type="submit">更新估清库存</button>
+        ${inventory.replenishmentSuggested ? '<strong class="stock-warning">建议补货</strong>' : ""}
+      </form>` : '<p class="od">当前没有库存数据</p>';
+    return `<article class="oc">
+      <div class="oh"><strong>${name} <small>${merchant}</small></strong><strong>¥${(dish.priceCents / 100).toFixed(2)}</strong></div>
+      <p class="od">${onShelf ? "上架中" : "已下架"} · 库存预警阈值 ${Number(dish.threshold ?? 5)}</p>
+      ${stock}
+      <div class="ab">
+        <button class="bt bt-i bt-sm" onclick="editDish(${id})">编辑</button>
+        <button class="bt bt-g bt-sm" onclick="toggleShelf(${id},${onShelf ? 0 : 1})">${onShelf ? "下架" : "上架"}</button>
+      </div>
+    </article>`;
+  }).join("");
+}
+
+async function updateStock(event, id) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button");
+  const stockLeft = form.elements.stockLeft.valueAsNumber;
+  if (button.disabled || !Number.isSafeInteger(stockLeft) || stockLeft < 0) return;
+  button.disabled = true;
+  try {
+    const result = await api(`/api/menu/dishes/${id}/stock?stockLeft=${stockLeft}`, { method: "PUT" });
+    if (result.code !== 0) { toast(result.message, "er"); return; }
+    toast("可售库存已更新");
+    await loadDishesAdmin();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function showDishForm() {
+  document.getElementById("dish-form-title").textContent = "新增菜品";
+  document.getElementById("df-id").value = "";
+  document.getElementById("df-name").value = "";
+  document.getElementById("df-price").value = "";
+  document.getElementById("df-merchant").value = "1";
+  document.getElementById("df-threshold").value = "5";
+  document.getElementById("dish-form-modal").classList.remove("hidden");
+}
+
+function hideDishForm() { document.getElementById("dish-form-modal").classList.add("hidden"); }
+
+function editDish(id) {
+  var di = DA_DISHES.find(function (d) { return d.id === id; });
+  if (!di) { toast("菜品不存在", "er"); return; }
+  document.getElementById("dish-form-title").textContent = "编辑菜品";
+  document.getElementById("df-id").value = di.id;
+  document.getElementById("df-name").value = di.name;
+  document.getElementById("df-price").value = di.priceCents;
+  document.getElementById("df-merchant").value = di.merchantId;
+  document.getElementById("df-threshold").value = di.threshold || 5;
+  document.getElementById("dish-form-modal").classList.remove("hidden");
+}
+
+async function saveDish() {
+  var id = document.getElementById("df-id").value;
+  var body = {
+    merchantId: parseInt(document.getElementById("df-merchant").value),
+    name: document.getElementById("df-name").value.trim(),
+    priceCents: parseInt(document.getElementById("df-price").value),
+    threshold: parseInt(document.getElementById("df-threshold").value) || 5
+  };
+  if (!body.name || !body.priceCents) { toast("请填写菜品名称和价格", "er"); return; }
+  var d;
+  if (id) {
+    d = await api("/api/menu/dishes/" + id, { method: "PUT", body: JSON.stringify(body) });
+  } else {
+    d = await api("/api/menu/dishes", { method: "POST", body: JSON.stringify(body) });
+  }
+  if (d.code !== 0) { toast(d.message, "er"); return; }
+  toast(id ? "菜品已更新" : "菜品已创建", "ok");
+  hideDishForm();
+  loadDishesAdmin();
+}
+
+async function toggleShelf(id, onShelf) {
+  var d = await api("/api/menu/dishes/" + id + "/on-shelf", { method: "PUT" });
+  if (d.code !== 0) { toast(d.message, "er"); return; }
+  toast(onShelf ? "菜品已上架" : "菜品已下架", "ok");
+  loadDishesAdmin();
+}
+
+// ===== 菜单发布 =====
+function onPublishMerchantChange() { loadMenuDishSelect(); }
+
+async function loadMenuDishSelect() {
+  if (!session.user && !demoMode()) { toast("请先登录", "er"); window.showLogin(); return; }
+  document.getElementById("ma-date").value = new Date().toISOString().split("T")[0];
+  var d = await api("/api/menu/dishes?onShelf=1&size=100");
+  if (d.code !== 0) { document.getElementById("menu-dish-select").innerHTML = '<div class="em"><p>加载失败：' + escapeHtml(d.message || "") + '</p></div>'; return; }
+  MA_DISHES = (d.data.records || d.data || []);
+  renderMenuDishSelect();
+}
+
+function renderMenuDishSelect() {
+  var mid = parseInt(document.getElementById("ma-merchant").value);
+  var filtered = MA_DISHES.filter(function (di) { return di.merchantId === mid; });
+  var div = document.getElementById("menu-dish-select");
+  if (filtered.length === 0) { div.innerHTML = '<div class="em"><p>该商户暂无上架菜品，请先在菜品管理中添加并上架</p></div>'; return; }
+  div.innerHTML = '<table style="width:100%;border-collapse:collapse"><thead><tr style="text-align:left;border-bottom:2px solid var(--b)"><th style="padding:8px">菜品</th><th style="padding:8px">价格</th><th style="padding:8px">初始库存</th></tr></thead><tbody>' +
+    filtered.map(function (di) {
+      return '<tr style="border-bottom:1px solid var(--b)"><td style="padding:8px"><strong>' + escapeHtml(di.name) + '</strong></td><td style="padding:8px;color:var(--p);font-weight:600">¥' + (di.priceCents / 100).toFixed(2) + '</td><td style="padding:8px"><input type="number" id="ms-' + Number(di.id) + '" value="50" min="0" style="width:80px;padding:6px;border:2px solid var(--b);border-radius:8px"></td></tr>';
+    }).join("") + '</tbody></table>';
+}
+
+async function publishDailyMenu() {
+  var mid = parseInt(document.getElementById("ma-merchant").value);
+  var bizDate = document.getElementById("ma-date").value;
+  var mid_filtered = MA_DISHES.filter(function (di) { return di.merchantId === mid; });
+  var items = [];
+  mid_filtered.forEach(function (di) {
+    var el = document.getElementById("ms-" + di.id);
+    var stock = parseInt(el ? el.value : 0) || 0;
+    if (stock > 0) items.push({ dishId: di.id, stockInit: stock });
+  });
+  if (items.length === 0) { toast("请至少选择一个菜品并设置库存", "er"); return; }
+  var d = await api("/api/menu/daily", {
+    method: "POST", body: JSON.stringify({ merchantId: mid, bizDate: bizDate, sellStart: "06:00", sellEnd: "22:00", items: items })
+  });
+  if (d.code !== 0) { toast(d.message, "er"); return; }
+  toast("菜单发布成功！共 " + items.length + " 个菜品", "ok");
+}
+
+// ===== 个人中心 =====
+function renderProfile() {
+  if (!session.user && !demoMode()) return;
+  document.getElementById("pf-name").textContent = session.user.nickname || session.user.phone || "未知";
+  document.getElementById("pf-phone").textContent = session.user.phone || "";
+  document.getElementById("pf-role").textContent = "角色：" + roleLabel(session.user.role);
+  document.getElementById("pf-nick").value = session.user.nickname || "";
+  document.getElementById("pf-avatar").value = session.user.avatar || "";
+  hideProfileEdit();
+}
+
+function showProfileEdit() { document.getElementById("profile-edit-form").classList.remove("hidden"); }
+function hideProfileEdit() { document.getElementById("profile-edit-form").classList.add("hidden"); }
+
+async function saveProfile() {
+  var body = {};
+  var nick = document.getElementById("pf-nick").value.trim();
+  var avatar = document.getElementById("pf-avatar").value.trim();
+  if (nick) body.nickname = nick;
+  if (avatar) body.avatar = avatar;
+  var d = await api("/api/user/users/me", { method: "PUT", body: JSON.stringify(body) });
+  if (d.code !== 0) { toast(d.message, "er"); return; }
+  session.user = d.data;
+  updateUserBar();
+  renderProfile();
+  toast("资料已更新", "ok");
+}
+
+Object.assign(window, {
+  onCounterChange, switchTab, onLoginSuccess, filterMerchant, loadMerchantOrders, merchantOp,
+  loadDishesAdmin, showDishForm, hideDishForm, editDish, saveDish, toggleShelf, updateStock,
+  onPublishMerchantChange, loadMenuDishSelect, publishDailyMenu, showProfileEdit,
+  hideProfileEdit, saveProfile,
+  onDemoUpdate() {
+    if (CT === "merchant") loadMerchantOrders();
+    if (CT === "dishes-admin") loadDishesAdmin();
+  },
+  onLogout() {
+    ++ordersVersion;
+    ++menuVersion;
+    DA_DISHES = [];
+    MA_DISHES = [];
+    switchTab("merchant");
+  }
+});
+
+initDemoControls();
+document.getElementById("call-next").addEventListener("click", event => callPickup(event.currentTarget));
+document.getElementById("pickup-form").addEventListener("submit", verifyPickup);
+const topics = counters.flatMap(counter => [`/topic/screen/${counter}`, `/topic/eta/${counter}`]);
+subscribeQueues(topics, topic => {
+  if (CT === "merchant" && (!topic || topic.endsWith("/" + MC))) loadMerchantOrders();
+});
+setInterval(() => { if (CT === "merchant") loadMerchantOrders(); }, 8000);
+updateCounterLabel();
+initAuth().then(() => { if (!session.user) loadMerchantOrders(); });

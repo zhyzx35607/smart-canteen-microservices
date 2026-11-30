@@ -22,12 +22,15 @@
 </div>
 
 <div class="landing">
-  <p class="sub">请选择您的入口</p>
+  <div class="demo-controls">
+    <button class="bt bt-p" id="demo-mode" type="button"></button>
+    <button class="bt bt-o" id="demo-rush" type="button" hidden></button>
+  </div>
   <div class="cards">
     <a href="user.html" class="card user">
       <span class="ic">🍜</span>
       <h3>用户端</h3>
-      <p>浏览今日菜单、在线点餐、查看订单状态、取餐核销</p>
+      <p>浏览今日菜单、在线点餐、查看订单状态与取餐码</p>
     </a>
     <a href="merchant.html" class="card merchant">
       <span class="ic">👨‍🍳</span>
@@ -37,35 +40,19 @@
     <a href="screen.html" class="card screen">
       <span class="ic">📺</span>
       <h3>食堂大屏</h3>
-      <p>取餐队列实时展示、叫号广播、排队状态一目了然</p>
+      <p>取餐队列实时展示、查看预计等待时间与叫号历史</p>
     </a>
   </div>
-  <div id="login-hint" style="margin-top:32px;color:var(--tl);font-size:.9em"></div>
 </div>
 
-<script src="common/api.js"></script>
-<script>
-"use strict";
-
-// 检查登录状态，显示欢迎信息
-(function () {
-  var hint = document.getElementById("login-hint");
-  if (ACCESS_TOKEN) {
-    // 尝试获取用户信息
-    api("/api/user/users/me").then(function (d) {
-      if (d.code === 0 && d.data) {
-        CURRENT_USER = d.data;
-        hint.innerHTML = '👋 欢迎回来，<strong>' + (d.data.nickname || d.data.phone) + '</strong>！';
-      } else {
-        forceLogout();
-      }
-    }).catch(function () {
-      hint.textContent = "后端服务未连接，请先启动服务";
-    });
-  } else {
-    hint.textContent = "请在用户端或商家端登录后使用";
-  }
-})();
+<script type="module">
+import { initDemoControls } from "./common/demo.js";
+import { api } from "./common/api.js";
+initDemoControls();
+const mode = document.getElementById("demo-mode");
+api("/api/user/users/me").then(result => {
+  if (result.code !== 0) mode?.setAttribute("title", "未连接服务时，开启离线演示即可体验全流程");
+});
 </script>
 </body>
 </html>

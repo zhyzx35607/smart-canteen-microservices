@@ -6,9 +6,17 @@ import com.canteen.order.dto.StockDeductRequest;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.util.Map;
+
 @FeignClient(name = "menu-service", contextId = "menuStockClient",
         path = "/internal/stock", configuration = InternalTokenInterceptor.class)
 public interface MenuServiceClient {
+
+    record StockReconciliation(boolean balanced, Map<Long, Long> unitsUsedByDish) {}
+
+    @GetMapping("/reconciliation")
+    Result<StockReconciliation> reconcile(@RequestParam("date") LocalDate date);
 
     @PostMapping("/deduct")
     Result<Boolean> deduct(@RequestBody StockDeductRequest req);

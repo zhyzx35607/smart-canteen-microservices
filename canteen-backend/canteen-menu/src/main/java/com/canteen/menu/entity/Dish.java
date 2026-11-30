@@ -24,6 +24,11 @@ public class Dish {
 
     private Integer threshold;
 
+    private Integer averagePrepSeconds;
+
+    private Integer caloriesKcal;
+    private Integer proteinGrams;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 

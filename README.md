@@ -33,7 +33,7 @@
 - **核心能力**：
   - JWT 双 Token 鉴权（Access 15min / Refresh 7d），Redis 黑名单实现 Token 实时吊销
   - Redis Lua 脚本原子库存扣减，Redis ↔ MySQL 双写持久化
-  - 订单状态机（PLACED → ACCEPTED → PREPARING → WAITING_PICKUP → PICKED_UP），RocketMQ 延时 30 分钟超时自动取消
+  - 订单状态机（PAID → PREPARING → PREPARING → READY_FOR_PICKUP → PICKED_UP），RocketMQ 延时 30 分钟超时自动取消
   - Redis List FIFO 取餐队列，STOMP WebSocket 实时推送大屏
   - 网关层：JWT 校验与黑名单、IP/用户级 Redis 计数限流、Sentinel 路由级限流、WebSocket 代理
 - **工程实践**：幂等键、TraceId 全链路追踪、统一响应体与异常处理、服务间内部 Token 认证、MyBatis-Plus 软删除
@@ -97,8 +97,12 @@
 ```
 .
 ├── README.md
-├── 开发计划.md
+├── LICENSE
+├── deploy/docker-compose.yml
+├── scripts/load_test_flash_sale.py
 ├── docs/                              # 设计文档
+│   ├── roadmap.md
+│   ├── 部署与压测.md
 │   ├── 架构设计文档.md
 │   ├── K3S部署方案说明.md
 │   ├── 需求规格说明书.md
@@ -106,11 +110,13 @@
 │   ├── 详细设计说明书.md
 │   ├── 测试用例.md
 │   └── 测试报告.md
+├── .github/workflows/ci.yml
 ├── frontend/                          # 前端（三端独立 H5）
 │   ├── index.html                     # 入口导航页
 │   ├── user.html                      # 用户端：点餐+订单+个人中心
 │   ├── merchant.html                  # 商家端：订单管理+菜品管理+菜单发布
 │   ├── screen.html                    # 大屏端：取餐队列实时显示
+│   ├── package.json                  # Vite + Vitest
 │   └── common/
 │       ├── style.css                  # 共享样式
 │       └── api.js                     # 共享 JS（API客户端+Token刷新）
@@ -137,6 +143,8 @@
 
 ## 前端
 
+基于 Vite 构建，保留三个独立页面并支持离线演示模式。
+
 系统提供三个独立的前端页面，按角色分离：
 
 | 页面 | 说明 | 功能 | 需登录 |
@@ -147,7 +155,7 @@
 
 打开方式：直接在浏览器中打开对应 HTML 文件，或通过 `frontend/index.html` 入口页面导航。
 
-> 前端采用纯静态 HTML/CSS/JS 实现，无需 Node.js 或构建工具。共享的 API 客户端和样式位于 `common/` 目录。
+> 共享的 API 客户端、演示模拟器与样式位于 `common/` 目录。
 
 ---
 
@@ -164,6 +172,9 @@
 
 ```bash
 cd canteen-backend
+export MYSQL_PASSWORD="$(openssl rand -hex 24)"
+export JWT_SECRET="$(openssl rand -base64 48)"
+export INTERNAL_TOKEN="$(openssl rand -hex 32)"
 docker compose -f scripts/docker-compose.yaml up -d
 ```
 
@@ -190,8 +201,8 @@ docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 # Nacos（账号密码均为 nacos）
 curl -s http://localhost:18848/nacos/v1/console/health/readiness
 
-# MySQL（root / root123），确认三个数据库已创建
-docker exec canteen-mysql mysql -uroot -proot123 -e "SHOW DATABASES;"
+# MySQL（需设置环境变量 `MYSQL_PASSWORD`），确认三个数据库已创建
+docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot -e "SHOW DATABASES;"
 
 # Redis
 docker exec canteen-redis redis-cli -p 6379 PING
@@ -199,6 +210,18 @@ docker exec canteen-redis redis-cli -p 6379 PING
 # RocketMQ NameServer
 docker logs canteen-rocketmq-namesrv --tail 5
 ```
+
+### 完整可观测栈
+
+设置 `MYSQL_PASSWORD` 与 `GRAFANA_PASSWORD` 后，从仓库根目录启动完整基础设施、Prometheus 和 Grafana：
+
+```bash
+export MYSQL_PASSWORD="$(openssl rand -hex 24)"
+export GRAFANA_PASSWORD="$(openssl rand -hex 24)"
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+Prometheus targets are available at `http://localhost:9090/targets`. Grafana provisions a Smart Canteen dashboard at `http://localhost:3000`. Backend processes should listen on ports 8080–8084 for host-based metric collection.
 
 ### 2. Nacos 配置
 
@@ -233,12 +256,12 @@ mybatis-plus:
       logic-not-delete-value: "NULL"
 
 jwt:
-  secret: ${JWT_SECRET:dev-only-jwt-secret-please-override-in-nacos-or-env-256bits}
+  secret: ${JWT_SECRET}
   access-token-expiration: 900000
   refresh-token-expiration: 604800000
 
 internal:
-  token: ${INTERNAL_TOKEN:dev-only-internal-token-please-override}
+  token: ${INTERNAL_TOKEN}
 
 rocketmq:
   name-server: ${NAMESRV_ADDR:localhost:19876}
@@ -264,7 +287,7 @@ management:
       application: ${spring.application.name}
 ```
 
-> 各服务 `application.yaml` 已内置 `dev-only-*` 兜底默认值，本地开发跳过此步骤也能运行。但正式部署时务必通过 Nacos 或环境变量覆盖 JWT secret 和 internal token。
+> 各服务通过环境变量或 Nacos 读取 JWT 签名密钥与服务间认证令牌。启动应用前请设置 `JWT_SECRET` 与 `INTERNAL_TOKEN`。
 
 ### 3. 编译
 
@@ -388,6 +411,17 @@ Authorization: Bearer {{token}}
 
 完整步骤详见 [`docs/K3S部署方案说明.md`](docs/K3S部署方案说明.md)。概要命令：
 
+静态前端可在 GitHub Pages 以演示模式预览，访问对应的用户端、商家端或大屏页面即可自动启用本地模拟数据。启动本地前端测试与构建：
+
+```bash
+cd frontend
+npm ci
+npm test
+npm run build
+```
+
+部署与并发验证步骤详见 [`docs/部署与压测.md`](docs/部署与压测.md)。概要命令：
+
 ```bash
 # 1. 替换 deploy/apps/secrets.yaml 中的所有 REPLACE_ME_* 占位符
 #    推荐用 openssl rand -base64 48 生成 JWT secret
@@ -451,9 +485,9 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | POST | `/api/order/orders` | 下单（Header 带 `Idempotency-Key` 防重复） |
 | GET | `/api/order/orders` | 我的订单列表（分页） |
 | GET | `/api/order/orders/{id}` | 订单详情 |
-| PUT | `/api/order/orders/{id}/accept` | 商家接单（PLACED → ACCEPTED） |
-| PUT | `/api/order/orders/{id}/start` | 开始制作（ACCEPTED → PREPARING） |
-| PUT | `/api/order/orders/{id}/ready` | 制作完成，生成取餐码并入队（PREPARING → WAITING_PICKUP） |
+| PUT | `/api/order/orders/{id}/accept` | 商家接单（PAID → PREPARING） |
+| PUT | `/api/order/orders/{id}/start` | 开始制作（PREPARING → PREPARING） |
+| PUT | `/api/order/orders/{id}/ready` | 制作完成，生成取餐码并入队（PREPARING → READY_FOR_PICKUP） |
 | PUT | `/api/order/orders/{id}/cancel?reason=...` | 取消订单（库存回滚） |
 
 ### 取餐排队服务
@@ -471,9 +505,9 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 
 | 类型 | 数据 |
 |------|------|
-| 用户 | 手机号 `13800000001`，学工号 `2024001`，密码 `password123` |
-| 商户 | 川味窗口 (C01)、粤式窗口 (C02)、面食窗口 (C03) |
-| 菜品 | 麻婆豆腐 (1200分)、回锅肉 (1800分)、水煮鱼 (2500分)、白切鸡 (2200分)、煲仔饭 (1500分)、牛肉面 (1600分)、炸酱面 (1200分) |
+| 用户 | 合成演示账号，启动时由本地初始化数据提供 |
+| 商户 | 星云园区第一餐厅 (C01)、云杉餐厅 (C02)、晨曦餐厅 (C03) |
+| 菜品 | 香菇青菜饭 (1200分)、番茄牛腩 (1800分)、清蒸鲈鱼 (2500分)、香煎鸡排 (2200分)、菌菇拌饭 (1500分)、牛肉米线 (1600分)、杂酱面 (1200分) |
 
 ---
 
@@ -483,7 +517,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 
 | 类型 | 范围 | 命令 |
 |------|------|------|
-| 单元测试 | 55 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `mvn test` |
+| 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `mvn test` |
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 
@@ -542,6 +576,10 @@ openssl rand -hex 32                    # internal token
 
 | 文档 | 路径 |
 |------|------|
+| 开发路线 | [`docs/roadmap.md`](docs/roadmap.md) |
+| 部署与压测 | [`docs/部署与压测.md`](docs/部署与压测.md) |
+| 开发路线 | [`docs/roadmap.md`](docs/roadmap.md) |
+| 部署与压测 | [`docs/部署与压测.md`](docs/部署与压测.md) |
 | 架构设计文档 | [`docs/架构设计文档.md`](docs/架构设计文档.md) |
 | K3S 部署方案 | [`docs/K3S部署方案说明.md`](docs/K3S部署方案说明.md) |
 | 需求规格说明书 | [`docs/需求规格说明书.md`](docs/需求规格说明书.md) |

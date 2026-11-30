@@ -10,6 +10,7 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
@@ -17,7 +18,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
-import java.util.concurrent.TimeUnit;
+import reactor.core.scheduler.Schedulers;
 
 @Slf4j
 @Component
@@ -34,17 +35,28 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        ServerHttpRequest request = exchange.getRequest();
+        String traceId = exchange.getRequest().getHeaders().getFirst(TraceIdGlobalFilter.TRACE_ID_HEADER);
+        return Mono.fromCallable(() -> TraceIdGlobalFilter.withTrace(traceId, () -> authenticate(exchange)))
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(request -> {
+                    if (request.isEmpty()) return exchange.getResponse().setComplete();
+                    ServerWebExchange forwarded = exchange.mutate().request(request.get()).build();
+                    return Mono.defer(() -> TraceIdGlobalFilter.withTrace(traceId, () -> chain.filter(forwarded)));
+                });
+    }
+
+    private java.util.Optional<ServerHttpRequest> authenticate(ServerWebExchange exchange) {
+        ServerHttpRequest request = exchange.getRequest().mutate().headers(headers -> {
+            headers.remove("X-User-Id");
+            headers.remove("X-User-Role");
+            headers.remove("X-Merchant-Id");
+        }).build();
         String path = request.getURI().getPath();
+        HttpMethod method = request.getMethod();
+        boolean merchantAction = requiresMerchant(path, method);
 
-        // 白名单放行
-        if (isWhitelisted(path)) {
-            return chain.filter(exchange);
-        }
-
-        // WebSocket 握手特殊处理
-        if (path.startsWith("/ws/")) {
-            return chain.filter(exchange);
+        if (!merchantAction && isWhitelisted(path)) {
+            return java.util.Optional.of(request);
         }
 
         // 提取 Token
@@ -52,7 +64,7 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             log.warn("Missing or invalid Authorization header, path={}", path);
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-            return exchange.getResponse().setComplete();
+            return java.util.Optional.empty();
         }
 
         String token = authHeader.substring(7);
@@ -61,7 +73,7 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
         if (!jwtTokenProvider.validate(token)) {
             log.warn("Invalid JWT token, path={}", path);
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-            return exchange.getResponse().setComplete();
+            return java.util.Optional.empty();
         }
 
         // 检查黑名单
@@ -73,32 +85,52 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
                 if (Boolean.TRUE.equals(blacklisted)) {
                     log.warn("Token is blacklisted, jti={}", jti);
                     exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-                    return exchange.getResponse().setComplete();
+                    return java.util.Optional.empty();
                 }
             }
 
             // 将用户信息传递到下游
             Long userId = Long.valueOf(claims.getSubject());
             String role = claims.get("role", String.class);
+            Long merchantId = claims.get("merchantId", Long.class);
+
+            if (merchantAction && ((!"merchant".equalsIgnoreCase(role) && !"admin".equalsIgnoreCase(role))
+                    || ("merchant".equalsIgnoreCase(role) && merchantId == null))) {
+                exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
+                return java.util.Optional.empty();
+            }
 
             ServerHttpRequest mutatedRequest = request.mutate()
                     .header("X-User-Id", String.valueOf(userId))
                     .header("X-User-Role", role != null ? role : "")
+                    .headers(headers -> {
+                        if (merchantId != null) headers.set("X-Merchant-Id", String.valueOf(merchantId));
+                    })
                     .build();
 
-            return chain.filter(exchange.mutate().request(mutatedRequest).build());
+            return java.util.Optional.of(mutatedRequest);
         } catch (Exception e) {
             log.error("JWT parsing error: {}", e.getMessage());
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-            return exchange.getResponse().setComplete();
+            return java.util.Optional.empty();
         }
+    }
+
+    private boolean requiresMerchant(String path, HttpMethod method) {
+        if (HttpMethod.GET.equals(method) || HttpMethod.HEAD.equals(method)) return false;
+        return (path.startsWith("/api/menu/")
+                    && !path.equals("/api/menu/auth/login")
+                    && !path.equals("/api/menu/auth/register"))
+                || path.matches("/api/pickup/queues/[^/]+/call/?")
+                || (path.startsWith("/api/order/orders/") && path.matches(".+/(accept|start|ready)/?"));
     }
 
     private boolean isWhitelisted(String path) {
         if (whitelist == null) return false;
         return whitelist.stream().anyMatch(pattern -> {
             if (pattern.endsWith("/**")) {
-                return path.startsWith(pattern.substring(0, pattern.length() - 3));
+                String base = pattern.substring(0, pattern.length() - 3);
+                return path.equals(base) || path.startsWith(base + "/");
             }
             return path.equals(pattern);
         });

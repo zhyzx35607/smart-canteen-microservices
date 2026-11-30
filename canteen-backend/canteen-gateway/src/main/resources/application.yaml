@@ -1,14 +1,17 @@
-﻿server:
+server:
   port: 8080
 
 
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:16379}
   cloud:
     gateway:
       discovery:
         locator:
-          enabled: true
-          lower-case-service-id: true
+          enabled: false
       routes:
         - id: user
           uri: lb://user-service
@@ -47,7 +50,7 @@ spring:
             allowCredentials: true
 
 jwt:
-  secret: ${JWT_SECRET:dev-only-jwt-secret-please-override-in-nacos-or-env-256bits}
+  secret: ${JWT_SECRET:}
   access-token-expiration: 900000
   refresh-token-expiration: 604800000
 
@@ -55,7 +58,6 @@ gateway:
   auth:
     whitelist:
       - /api/menu/**
-      - /api/order/orders
       - /api/user/auth/**
       - /ws/screen/**
       - /actuator/**
@@ -64,3 +66,9 @@ gateway:
 logging:
   pattern:
     console: "%d{ISO8601} %-5level [%X{traceId}] %logger - %msg%n"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

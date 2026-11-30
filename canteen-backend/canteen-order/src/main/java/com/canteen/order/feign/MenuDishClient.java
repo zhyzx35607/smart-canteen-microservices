@@ -14,6 +14,8 @@ public interface MenuDishClient {
     @lombok.Data
     class DishInfo {
         private Long id;
+        private Long merchantId;
+        private Integer averagePrepSeconds;
         private String name;
         private Integer priceCents;
         private Integer onShelf;

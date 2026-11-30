@@ -1,3 +1,6 @@
+import { demoMode } from "./runtime.js";
+import { localApi } from "./demo.js";
+
 /**
  * 智慧食堂 - 共享 JS 库
  * 提供：API 客户端（含 Token 自动刷新）、Toast 通知、登录/登出、工具函数
@@ -5,21 +8,21 @@
 "use strict";
 
 // ===== 配置 =====
-var API_BASE = "http://localhost:8080";
-var ACCESS_TOKEN = localStorage.getItem("_tk") || "";
-var REFRESH_TOKEN = localStorage.getItem("_rtk") || "";
-var CURRENT_USER = null;
+export const API_BASE = (import.meta.env.VITE_API_BASE || "http://localhost:8080").replace(/\/$/, "");
+let ACCESS_TOKEN = localStorage.getItem("_tk") || "";
+let REFRESH_TOKEN = localStorage.getItem("_rtk") || "";
+export const session = { user: null };
 
 // ===== 商户/状态映射 =====
-var MERCHANTS = {
+export const MERCHANTS = {
   1: { name: "川味窗口", counter: "C01" },
   2: { name: "粤式窗口", counter: "C02" },
   3: { name: "面食窗口", counter: "C03" }
 };
 
 var STATUS_LABELS = {
-  PLACED: "已下单", ACCEPTED: "已接单", PREPARING: "制作中",
-  WAITING_PICKUP: "待取餐", PICKED_UP: "已取餐", CANCELED: "已取消"
+  CREATED: "待支付", PAID: "已支付", PREPARING: "制作中",
+  READY_FOR_PICKUP: "待取餐", COMPLETED: "已取餐", CANCELLED: "已取消", TIMEOUT_CLOSED: "已超时"
 };
 
 var ROLE_LABELS = {
@@ -56,8 +59,7 @@ function toast(msg, type) {
 }
 
 // ===== Token 刷新（防并发） =====
-var _isRefreshing = false;
-var _refreshQueue = [];
+let pendingRefresh;
 
 async function refreshToken() {
   if (!REFRESH_TOKEN) return false;
@@ -82,57 +84,31 @@ async function refreshToken() {
 }
 
 // ===== API 客户端（含自动刷新） =====
-async function api(url, opts) {
-  opts = opts || {};
-  var headers = opts.headers || { "Content-Type": "application/json" };
-  if (ACCESS_TOKEN) {
-    headers["Authorization"] = "Bearer " + ACCESS_TOKEN;
-  }
-  opts.headers = headers;
-
+export async function api(url, opts = {}) {
+  if (demoMode()) return localApi(url, opts);
+  const headers = new Headers(opts.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const send = () => {
+    if (ACCESS_TOKEN) headers.set("Authorization", "Bearer " + ACCESS_TOKEN);
+    return fetch(API_BASE + url, { ...opts, headers });
+  };
   try {
-    var r = await fetch(API_BASE + url, opts);
-
-    // 401: 尝试刷新 token
-    if (r.status === 401 && REFRESH_TOKEN) {
-      // 防止并发刷新
-      if (!_isRefreshing) {
-        _isRefreshing = true;
-        var ok = await refreshToken();
-        _isRefreshing = false;
-        if (ok) {
-          // 重试原请求
-          opts.headers["Authorization"] = "Bearer " + ACCESS_TOKEN;
-          r = await fetch(API_BASE + url, opts);
-        } else {
-          // 刷新失败，清除状态
-          forceLogout();
-          return { code: 401, message: "登录已过期，请重新登录" };
-        }
-      } else {
-        // 等待他人刷新完成
-        await new Promise(function (res) { return setTimeout(res, 300); });
-        if (ACCESS_TOKEN) {
-          opts.headers["Authorization"] = "Bearer " + ACCESS_TOKEN;
-          r = await fetch(API_BASE + url, opts);
-        } else {
-          forceLogout();
-          return { code: 401, message: "登录已过期，请重新登录" };
-        }
+    const originalToken = ACCESS_TOKEN;
+    let response = await send();
+    if (response.status === 401 && REFRESH_TOKEN && !url.includes("/auth/")) {
+      if (ACCESS_TOKEN === originalToken) {
+        pendingRefresh ??= refreshToken().finally(() => { pendingRefresh = undefined; });
+        await pendingRefresh;
       }
+      if (ACCESS_TOKEN !== originalToken) response = await send();
     }
-
-    // 再次检查 401（刷新后仍失败）
-    if (r.status === 401) {
-      forceLogout();
-      return { code: 401, message: "登录已过期，请重新登录" };
+    if (response.status === 401 && !url.includes("/auth/")) {
+      if (ACCESS_TOKEN) forceLogout();
+      return { code: 401, message: "请重新登录" };
     }
-
-    var j = await r.json();
-    return j;
-  } catch (e) {
-    toast("网络错误：" + e.message, "er");
-    return { code: -1, message: e.message };
+    return await response.json();
+  } catch {
+    return { code: -1, message: "服务暂不可用。请重试，或开启离线演示。" };
   }
 }
 
@@ -144,12 +120,14 @@ function updateUserBar() {
   var btnEl = document.getElementById("btn-login-out");
   if (!unameEl || !btnEl) return;
 
-  if (CURRENT_USER) {
-    unameEl.textContent = CURRENT_USER.nickname || CURRENT_USER.phone || "用户";
+  if (session.user) {
+    unameEl.textContent = session.user.nickname || session.user.phone || "用户";
+    btnEl.hidden = demoMode();
     btnEl.textContent = "退出";
     btnEl.onclick = logout;
   } else {
-    unameEl.textContent = "未登录";
+    btnEl.hidden = demoMode();
+    unameEl.textContent = demoMode() ? "演示顾客" : "未登录";
     btnEl.textContent = "登录";
     btnEl.onclick = showLogin;
   }
@@ -160,9 +138,10 @@ function forceLogout() {
   REFRESH_TOKEN = "";
   localStorage.removeItem("_tk");
   localStorage.removeItem("_rtk");
-  CURRENT_USER = null;
+  session.user = null;
   updateUserBar();
   toast("登录已过期，请重新登录", "er");
+  window.onLogout?.();
 }
 
 async function logout() {
@@ -176,9 +155,10 @@ async function logout() {
   REFRESH_TOKEN = "";
   localStorage.removeItem("_tk");
   localStorage.removeItem("_rtk");
-  CURRENT_USER = null;
+  session.user = null;
   updateUserBar();
   toast("已退出登录");
+  window.onLogout?.();
 }
 
 // ===== 登录/注册弹窗 =====
@@ -229,7 +209,7 @@ async function doLogin() {
   localStorage.setItem("_tk", ACCESS_TOKEN);
   localStorage.setItem("_rtk", REFRESH_TOKEN);
 
-  CURRENT_USER = { phone: phone };
+  session.user = { phone: phone };
   updateUserBar();
   hideLogin();
   toast("登录成功！欢迎回来", "ok");
@@ -237,11 +217,11 @@ async function doLogin() {
   // 获取用户完整信息
   try {
     var ud = await api("/api/user/users/me");
-    if (ud.code === 0 && ud.data) { CURRENT_USER = ud.data; updateUserBar(); }
+    if (ud.code === 0 && ud.data) { session.user = ud.data; updateUserBar(); }
   } catch (e) { /* ignore */ }
 
   // 通知页面登录成功（页面可自定义此函数）
-  if (typeof onLoginSuccess === "function") onLoginSuccess();
+  window.onLoginSuccess?.();
 }
 
 async function doRegister() {
@@ -265,13 +245,19 @@ async function doRegister() {
 
 // ===== 初始化 =====
 async function initAuth() {
+  if (demoMode()) {
+    session.user = (await api("/api/user/users/me")).data;
+    updateUserBar();
+    window.onLoginSuccess?.();
+    return;
+  }
   if (ACCESS_TOKEN) {
     try {
       var ud = await api("/api/user/users/me");
       if (ud.code === 0 && ud.data) {
-        CURRENT_USER = ud.data;
+        session.user = ud.data;
         updateUserBar();
-        if (typeof onLoginSuccess === "function") onLoginSuccess();
+        window.onLoginSuccess?.();
         return;
       }
     } catch (e) { /* ignore */ }
@@ -280,3 +266,10 @@ async function initAuth() {
   }
   updateUserBar();
 }
+
+
+export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+
+Object.assign(window, { showLogin, hideLogin, switchLoginTab, doLogin, doRegister });
+export { initAuth, roleLabel, statusLabel, toast, updateUserBar };

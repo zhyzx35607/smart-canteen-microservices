@@ -24,13 +24,19 @@ public class OrderTimeoutListener {
     public Consumer<String> orderTimeout() {
         return orderIdStr -> {
             try {
+                if (orderIdStr == null || !orderIdStr.equals(orderIdStr.trim())) {
+                    log.error("Invalid orderId in timeout message: {}", orderIdStr);
+                    return;
+                }
                 Long orderId = Long.valueOf(orderIdStr);
                 log.info("Received order timeout message: orderId={}", orderId);
                 orderService.timeoutCancel(orderId);
             } catch (NumberFormatException e) {
                 log.error("Invalid orderId in timeout message: {}", orderIdStr, e);
             } catch (Exception e) {
-                log.error("Failed to process order timeout: orderId={}", orderIdStr, e);
+                log.error("Failed to process order timeout. Message requires dead-letter review. orderId={}",
+                        orderIdStr, e);
+                throw e;
             }
         };
     }

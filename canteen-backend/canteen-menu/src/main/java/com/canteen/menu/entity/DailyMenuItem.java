@@ -20,6 +20,8 @@ public class DailyMenuItem {
 
     private Integer stockLeft;
 
+    private Integer stockAdjustment;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 

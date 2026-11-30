@@ -18,7 +18,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/ws/screen")
+        registry.addEndpoint("/ws/screen", "/ws/screen-native")
+                .setAllowedOriginPatterns("*");
+        registry.addEndpoint("/ws/screen-sockjs")
                 .setAllowedOriginPatterns("*")
                 .withSockJS();
     }

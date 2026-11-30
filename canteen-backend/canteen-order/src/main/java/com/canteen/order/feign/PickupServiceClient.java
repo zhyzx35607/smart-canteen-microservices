@@ -11,4 +11,11 @@ public interface PickupServiceClient {
 
     @PostMapping("/enqueue")
     Result<Void> enqueue(@RequestBody PickupEnqueueRequest req);
+
+    @PostMapping("/preparation")
+    Result<Void> addPreparation(@RequestParam String counterId, @RequestParam Long orderId,
+                                @RequestParam int workSeconds);
+
+    @DeleteMapping("/preparation")
+    Result<Void> removePreparation(@RequestParam String counterId, @RequestParam Long orderId);
 }

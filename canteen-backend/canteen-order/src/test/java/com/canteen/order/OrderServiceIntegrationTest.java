@@ -130,13 +130,13 @@ class OrderServiceIntegrationTest {
         OrderVO result = orderService.placeOrder(1L, buildRequest(), "itg-test-001");
 
         assertThat(result).isNotNull();
-        assertThat(result.getStatus()).isEqualTo(Order.STATUS_PLACED);
+        assertThat(result.getStatus()).isEqualTo(Order.STATUS_CREATED);
         assertThat(result.getTotalCents()).isEqualTo(2400);
         assertThat(result.getUserId()).isEqualTo(1L);
 
         Order dbOrder = orderMapper.selectById(result.getId());
         assertThat(dbOrder).isNotNull();
-        assertThat(dbOrder.getStatus()).isEqualTo(Order.STATUS_PLACED);
+        assertThat(dbOrder.getStatus()).isEqualTo(Order.STATUS_CREATED);
     }
 
     @Test
@@ -152,14 +152,9 @@ class OrderServiceIntegrationTest {
         when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
         when(streamBridge.send(any(), any())).thenReturn(true);
 
-        orderService.placeOrder(1L, buildRequest(), "itg-dup-001");
-
-        // Override mock: same idempotency key now returns false (duplicate)
-        when(valueOperations.setIfAbsent(eq("order:idem:itg-dup-001"), anyString(), anyLong(), any()))
-                .thenReturn(false);
-
-        assertThrows(com.canteen.common.exception.BusinessException.class, () ->
-                orderService.placeOrder(1L, buildRequest(), "itg-dup-001"));
+        OrderVO original = orderService.placeOrder(1L, buildRequest(), "itg-dup-001");
+        OrderVO replay = orderService.placeOrder(1L, buildRequest(), "itg-dup-001");
+        assertThat(replay.getId()).isEqualTo(original.getId());
     }
 
     @Test
@@ -173,13 +168,15 @@ class OrderServiceIntegrationTest {
         when(menuDishClient.getDish(1L)).thenReturn(Result.success(dish));
         when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
         when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
+        when(pickupServiceClient.enqueue(any())).thenReturn(Result.success());
+        when(pickupServiceClient.addPreparation(anyString(), anyString(), anyInt())).thenReturn(Result.success());
         when(streamBridge.send(any(), any())).thenReturn(true);
 
         OrderVO placed = orderService.placeOrder(1L, buildRequest(), "itg-flow-001");
-        assertThat(placed.getStatus()).isEqualTo(Order.STATUS_PLACED);
+        assertThat(placed.getStatus()).isEqualTo(Order.STATUS_CREATED);
 
-        OrderVO accepted = orderService.acceptOrder(placed.getId());
-        assertThat(accepted.getStatus()).isEqualTo(Order.STATUS_ACCEPTED);
+        OrderVO paid = orderService.payOrder(placed.getId(), 1L);
+        assertThat(paid.getStatus()).isEqualTo(Order.STATUS_PAID);
 
         OrderVO preparing = orderService.startPreparing(placed.getId());
         assertThat(preparing.getStatus()).isEqualTo(Order.STATUS_PREPARING);
@@ -245,7 +242,8 @@ class OrderServiceIntegrationTest {
         when(streamBridge.send(any(), any())).thenReturn(true);
 
         OrderVO placed = orderService.placeOrder(1L, buildRequest(), "itg-nocancel-001");
-        orderService.acceptOrder(placed.getId());
+        orderService.payOrder(placed.getId(), 1L);
+        orderService.payOrder(placed.getId(), 1L);
         orderService.startPreparing(placed.getId());
 
         assertThrows(com.canteen.common.exception.BusinessException.class, () ->

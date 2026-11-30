@@ -1,0 +1,313 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  advanceRush, createDemo, demoRequest, estimateQueue
+} from "../common/demo.js";
+import { demoMode } from "../common/runtime.js";
+import { etaDeadline, formatEta, formatQueueEta } from "../common/queue.js";
+
+const orderBody = { merchantId: 1, items: [{ dishId: 1, quantity: 2 }] };
+const post = (path, body, key = "request-1") =>
+  demoRequest(state, path, {
+    method: "POST", headers: { "Idempotency-Key": key }, body
+  }, 1000);
+let state;
+const storage = new Map();
+globalThis.localStorage = {
+  getItem: key => storage.get(key) ?? null,
+  setItem: (key, value) => storage.set(key, String(value)),
+  removeItem: key => storage.delete(key)
+};
+
+beforeEach(() => { state = createDemo(1000); storage.clear(); });
+
+describe("menu inventory", () => {
+  it("shows published dishes and current stock", () => {
+    const result = demoRequest(state, "/api/menu/daily?merchantId=1");
+    expect(result.data.items.map(dish => dish.stockLeft)).toEqual([32, 24]);
+  });
+
+  it("filters menu by merchant", () => {
+    expect(demoRequest(state, "/api/menu/daily?merchantId=2").data.items)
+      .toHaveLength(2);
+  });
+
+  it("lists only requested merchant dishes", () => {
+    expect(demoRequest(state, "/api/menu/dishes?merchantId=3").data.records)
+      .toHaveLength(2);
+  });
+
+  it("filters listed dishes by shelf status", () => {
+    state.dishes[0].onShelf = 0;
+    expect(demoRequest(state, "/api/menu/dishes?onShelf=1").data.records)
+      .toHaveLength(5);
+  });
+
+  it("updates the number of dishes in a published daily menu", () => {
+    demoRequest(state, "/api/menu/daily", {
+      method: "POST",
+      body: { merchantId: 1, items: [{ dishId: 1, stockInit: 9 }] }
+    });
+    expect(state.dishes[0].stock).toBe(9);
+  });
+
+  it("creates a dish for merchant maintenance", () => {
+    const created = demoRequest(state, "/api/menu/dishes", {
+      method: "POST", body: { name: "极光饭", merchantId: 1, priceCents: 1000 }
+    });
+    expect(created.data.id).toBe(7);
+  });
+
+  it("changes shelf availability", () => {
+    demoRequest(state, "/api/menu/dishes/1/on-shelf", { method: "PUT" });
+    expect(state.dishes[0].onShelf).toBe(0);
+  });
+
+  it("reports threshold-triggered replenishment", () => {
+    state.dishes[0].stock = 3;
+    expect(demoRequest(state, "/api/menu/dishes/1/stock").data.replenishmentSuggested).toBe(true);
+  });
+
+  it("updates estimated saleable stock", () => {
+    const result = demoRequest(state, "/api/menu/dishes/1/stock?stockLeft=7", {
+      method: "PUT"
+    });
+    expect(result.data.stockLeft).toBe(7);
+  });
+
+  it("rejects negative stock updates", () => {
+    expect(demoRequest(state, "/api/menu/dishes/1/stock?stockLeft=-2", {
+      method: "PUT"
+    }).code).not.toBe(0);
+  });
+});
+
+describe("idempotent checkout and inventory", () => {
+  it("requires an idempotency key", () => {
+    expect(demoRequest(state, "/api/order/orders", { method: "POST", body: orderBody }).code).not.toBe(0);
+  });
+
+  it("creates an unpaid order with an idempotency key", () => {
+    expect(post("/api/order/orders", orderBody).data.status).toBe("CREATED");
+  });
+
+  it("returns the existing order for the same request key", () => {
+    const first = post("/api/order/orders", orderBody).data;
+    const second = post("/api/order/orders", orderBody).data;
+    expect(second.id).toBe(first.id);
+    expect(state.orders).toHaveLength(1);
+  });
+
+  it("rejects reuse of a request key with different items", () => {
+    post("/api/order/orders", orderBody);
+    expect(post("/api/order/orders", { merchantId: 1, items: [{ dishId: 2, quantity: 1 }] }).code).toBe(409);
+  });
+
+  it("checks stock before accepting the order", () => {
+    expect(post("/api/order/orders", {
+      merchantId: 1, items: [{ dishId: 1, quantity: 100 }]
+    }).code).toBe(409);
+    expect(state.orders).toHaveLength(0);
+  });
+
+  it("validates a positive whole quantity", () => {
+    expect(post("/api/order/orders", {
+      merchantId: 1, items: [{ dishId: 1, quantity: 1.5 }]
+    }).code).not.toBe(0);
+  });
+
+  it("reserves available stock when order is created", () => {
+    post("/api/order/orders", orderBody);
+    expect(state.dishes[0].stock).toBe(30);
+  });
+
+  it("restores inventory on cancellation", () => {
+    const order = post("/api/order/orders", orderBody).data;
+    demoRequest(state, `/api/order/orders/${order.id}/cancel`, { method: "PUT" });
+    expect(state.dishes[0].stock).toBe(32);
+  });
+
+  it("prevents cancelling an order twice", () => {
+    const order = post("/api/order/orders", orderBody).data;
+    demoRequest(state, `/api/order/orders/${order.id}/cancel`, { method: "PUT" });
+    expect(demoRequest(state, `/api/order/orders/${order.id}/cancel`, { method: "PUT" }).code).toBe(409);
+    expect(state.dishes[0].stock).toBe(32);
+  });
+
+  it("rejects an order for another merchant's dish", () => {
+    expect(post("/api/order/orders", {
+      merchantId: 1, items: [{ dishId: 3, quantity: 1 }]
+    }).code).not.toBe(0);
+  });
+
+  it("isolates customer orders from the merchant order view", () => {
+    post("/api/order/orders", orderBody);
+    expect(demoRequest(state, "/api/order/orders?page=1", {}, 1000, true).data.records).toHaveLength(1);
+  });
+
+  it("updates the demo customer's profile", () => {
+    demoRequest(state, "/api/user/users/me", { method: "PUT", body: { nickname: "访客甲" } });
+    expect(demoRequest(state, "/api/user/users/me").data.nickname).toBe("访客甲");
+  });
+});
+
+describe("order state machine and pickup queue", () => {
+  function readyOrder(now = 1000) {
+    const result = demoRequest(state, "/api/order/orders", {
+      method: "POST", headers: { "Idempotency-Key": `key-${now}` }, body: orderBody
+    }, now);
+    const id = result.data.id;
+    demoRequest(state, `/api/order/orders/${id}/pay`, { method: "PUT" }, now + 1);
+    demoRequest(state, `/api/order/orders/${id}/accept`, { method: "PUT" }, now + 2);
+    demoRequest(state, `/api/order/orders/${id}/ready`, { method: "PUT" }, now + 4);
+    return state.orders.find(order => order.id === id);
+  }
+
+  it("rejects paying a cancelled order", () => {
+    const order = post("/api/order/orders", orderBody).data;
+    demoRequest(state, `/api/order/orders/${order.id}/cancel`, { method: "PUT" });
+    expect(demoRequest(state, `/api/order/orders/${order.id}/pay`, { method: "PUT" }).code).toBe(409);
+  });
+
+  it("makes payment idempotent", () => {
+    const order = post("/api/order/orders", orderBody).data;
+    demoRequest(state, `/api/order/orders/${order.id}/pay`, { method: "PUT" }, 123);
+    demoRequest(state, `/api/order/orders/${order.id}/pay`, { method: "PUT" }, 456);
+    expect(order.paidAt).toBe(123);
+  });
+
+  it("accepts a paid order and starts preparation in one step", () => {
+    const order = post("/api/order/orders", orderBody).data;
+    demoRequest(state, `/api/order/orders/${order.id}/pay`, { method: "PUT" });
+    demoRequest(state, `/api/order/orders/${order.id}/accept`, { method: "PUT" });
+    expect(order.status).toBe("PREPARING");
+  });
+
+  it("rejects completion before preparation", () => {
+    const order = post("/api/order/orders", orderBody).data;
+    expect(demoRequest(state, `/api/order/orders/${order.id}/ready`, { method: "PUT" }).code).toBe(409);
+  });
+
+  it("assigns a pickup code when preparation completes", () => {
+    expect(readyOrder().pickupCode).toBe("01-001");
+  });
+
+  it("lists ready orders in the waiting queue", () => {
+    const order = readyOrder();
+    expect(demoRequest(state, "/api/pickup/queues/C01").data.waitingList[0].orderId).toBe(order.id);
+  });
+
+  it("calls the next ready order in queue", () => {
+    readyOrder();
+    expect(demoRequest(state, "/api/pickup/queues/C01/call", { method: "POST" }).data.pickupCode).toBe("01-001");
+  });
+
+  it("repeats the current call until it is verified", () => {
+    readyOrder();
+    const first = demoRequest(state, "/api/pickup/queues/C01/call", { method: "POST" }).data;
+    const second = demoRequest(state, "/api/pickup/queues/C01/call", { method: "POST" }).data;
+    expect(second.pickupCode).toBe(first.pickupCode);
+  });
+
+  it("returns an empty-queue error when there are no ready orders", () => {
+    expect(demoRequest(state, "/api/pickup/queues/C01/call", { method: "POST" }).code).toBe(40003);
+  });
+
+  it("moves a verified pickup to completion", () => {
+    const order = readyOrder();
+    const result = demoRequest(state, "/api/pickup/pickups/verify", {
+      method: "POST", body: { pickupCode: order.pickupCode, counterId: "C01" }
+    });
+    expect(result.data.status).toBe("COMPLETED");
+  });
+
+  it("rejects repeated pickup verification", () => {
+    const order = readyOrder();
+    const request = { method: "POST", body: { pickupCode: order.pickupCode, counterId: "C01" } };
+    demoRequest(state, "/api/pickup/pickups/verify", request);
+    expect(demoRequest(state, "/api/pickup/pickups/verify", request).code).not.toBe(0);
+  });
+
+  it("filters order listing by merchant", () => {
+    readyOrder();
+    expect(demoRequest(state, "/api/order/orders?merchantId=2", {}, 1000, true).data.records).toHaveLength(0);
+  });
+
+  it("calculates positions and estimated wait per order", () => {
+    const first = post("/api/order/orders", orderBody, "eta-1").data;
+    const second = post("/api/order/orders", orderBody, "eta-2").data;
+    for (const order of [first, second]) demoRequest(state, `/api/order/orders/${order.id}/pay`, { method: "PUT" });
+    const result = estimateQueue(state, "C01", 2000);
+    expect(result.map(row => row.position)).toEqual([1, 2]);
+    expect(result[1].etaSeconds).toBeGreaterThan(result[0].etaSeconds);
+  });
+
+  it("does not include completed orders in queue ETA", () => {
+    const order = readyOrder();
+    order.status = "COMPLETED";
+    expect(estimateQueue(state, "C01", 1000)).toEqual([]);
+  });
+});
+
+describe("rush simulation, presentation helpers and mode", () => {
+  it("does nothing when rush mode is disabled", () => {
+    expect(advanceRush(state, 5000)).toBe(false);
+    expect(state.orders).toHaveLength(0);
+  });
+
+  it("waits for the next simulation tick", () => {
+    state.rush = true;
+    expect(advanceRush(state, 2000)).toBe(false);
+  });
+
+  it("produces paid simulated customers during the rush", () => {
+    state.rush = true;
+    expect(advanceRush(state, 4000, () => 0)).toBe(true);
+    expect(state.orders[0].status).toBe("PAID");
+  });
+
+  it("moves simulated orders through the preparation lifecycle", () => {
+    state.rush = true;
+    advanceRush(state, 4000, () => 0);
+    advanceRush(state, 8000, () => 0);
+    advanceRush(state, 12000, () => 0);
+    expect(state.orders[0].status).toBe("PREPARING");
+  });
+
+  it("returns a distinct deterministic initial state", () => {
+    expect(createDemo(1000).orders).toEqual([]);
+    expect(createDemo(1000).nextOrderId).toBe(1);
+  });
+
+  it("uses an ETA timestamp when it is available", () => {
+    expect(etaDeadline({ estimatedReadyAt: "1970-01-01T00:00:12Z", etaSeconds: 50 }, 1000)).toBe(12000);
+  });
+
+  it("uses remaining ETA seconds when no timestamp exists", () => {
+    expect(etaDeadline({ etaSeconds: 10 }, 1000)).toBe(11000);
+  });
+
+  it("formats a countdown with minutes and seconds", () => {
+    expect(formatEta(125000, 0)).toBe("2 分 5 秒");
+  });
+
+  it("clamps an expired countdown to zero", () => {
+    expect(formatEta(500, 1000)).toBe("即将出餐");
+  });
+
+  it("formats the queue ETA as its last position estimate", () => {
+    expect(formatQueueEta([{ etaSeconds: 10 }, { etaSeconds: 55 }], 0)).toBe("55 秒");
+  });
+
+  it("shows an empty estimate when no orders are queued", () => {
+    expect(formatQueueEta([], 0)).toBe("—");
+  });
+
+  it("starts in standard network mode by default", () => {
+    expect(demoMode()).toBe(false);
+  });
+
+  it("enables local demonstration mode explicitly", () => {
+    localStorage.setItem("canteen-demo-mode", "on");
+    expect(demoMode()).toBe(true);
+  });
+});

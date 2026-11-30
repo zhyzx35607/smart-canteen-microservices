@@ -56,6 +56,7 @@ class OrderControllerTest {
         OrderVO vo = new OrderVO();
         vo.setId(1L);
         vo.setStatus("PLACED");
+        vo.setUserId(1L);
         vo.setTotalCents(2400);
         when(orderService.placeOrder(anyLong(), any(PlaceOrderRequest.class), any())).thenReturn(vo);
 
@@ -81,10 +82,11 @@ class OrderControllerTest {
     void testGetOrder() throws Exception {
         OrderVO vo = new OrderVO();
         vo.setId(1L);
-        vo.setStatus("PLACED");
+        vo.setStatus("CREATED");
+        vo.setUserId(1L);
         when(orderService.getOrderDetail(1L)).thenReturn(vo);
 
-        mockMvc.perform(get("/orders/1"))
+        mockMvc.perform(get("/orders/1").header("X-User-Id", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.id").value(1));
@@ -95,12 +97,12 @@ class OrderControllerTest {
     void testAcceptOrder() throws Exception {
         OrderVO vo = new OrderVO();
         vo.setId(1L);
-        vo.setStatus("ACCEPTED");
-        when(orderService.acceptOrder(1L)).thenReturn(vo);
+        vo.setStatus("PREPARING");
+        when(orderService.acceptOrder(1L, 1L)).thenReturn(vo);
 
-        mockMvc.perform(put("/orders/1/accept"))
+        mockMvc.perform(put("/orders/1/accept").header("X-User-Role", "merchant").header("X-Merchant-Id", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("ACCEPTED"));
+                .andExpect(jsonPath("$.data.status").value("PREPARING"));
     }
 
     @Test
@@ -109,10 +111,10 @@ class OrderControllerTest {
         OrderVO vo = new OrderVO();
         vo.setId(1L);
         vo.setStatus("CANCELED");
-        when(orderService.cancelOrder(eq(1L), anyString())).thenReturn(vo);
+        when(orderService.cancelOrder(eq(1L), anyString(), eq(1L))).thenReturn(vo);
 
         mockMvc.perform(put("/orders/1/cancel")
-                        .param("reason", "不想要了"))
+                        .header("X-User-Id", "1").param("reason", "不想要了"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CANCELED"));
     }
@@ -122,7 +124,7 @@ class OrderControllerTest {
     void testListOrders() throws Exception {
         Page<OrderVO> page = new Page<>(1, 20, 1);
         page.setRecords(List.of());
-        when(orderService.listOrders(any(), anyInt(), anyInt())).thenReturn(page);
+        when(orderService.listOrders(any(), any(), anyInt(), anyInt())).thenReturn(page);
 
         mockMvc.perform(get("/orders")
                         .header("X-User-Id", "1")

@@ -270,3 +270,28 @@ body{
 .landing .card.user:hover{border-color:var(--i)}
 .landing .card.merchant:hover{border-color:var(--a)}
 .landing .card.screen:hover{border-color:var(--p)}
+
+.demo-controls{display:flex;justify-content:center;gap:.75rem;margin:1.25rem 0;flex-wrap:wrap}
+.hd .ur{flex-wrap:wrap;row-gap:.5rem}
+.btn-o{text-decoration:none}
+button[hidden]{display:none}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #e6a237;outline-offset:3px}
+
+.pickup-form{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:.75rem}
+.pickup-form input,#dish-search{border:1px solid var(--b);border-radius:8px;padding:8px;color:var(--t);background:#fff}
+.pickup-form input[type=number]{width:8rem}
+.stock-warning{color:#9b4400}
+.qa button:disabled,.bt:disabled{opacity:.45;cursor:not-allowed}
+
+/* High-density queue and menu layouts remain usable on phones and kiosk displays. */
+#tab-menu .cd{margin-bottom:1rem}
+#dish-search{min-width:min(16rem,100%)}
+@media(min-width:1200px){
+  .wq{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:640px){
+  .hd .ur{justify-content:center}
+  .cc-select button{flex:1 1 9rem;padding:10px 12px}
+  .cart{position:static}
+  .pickup-form label{flex-basis:100%}
+}

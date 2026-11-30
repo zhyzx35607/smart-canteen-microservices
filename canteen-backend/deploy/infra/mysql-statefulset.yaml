@@ -221,4 +221,4 @@ metadata:
   namespace: canteen-infra
 type: Opaque
 stringData:
-  root-password: "root123"
+  root-password: "REPLACE_ME_DB_PASSWORD"

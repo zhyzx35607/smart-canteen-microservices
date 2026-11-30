@@ -14,6 +14,9 @@ public class OrderVO {
     private String counterId;
     private String status;
     private Integer totalCents;
+    private Integer paidCents;
+    private Integer refundedCents;
+    private LocalDateTime paidAt;
     private String pickupCode;
     private LocalDateTime placedAt;
     private LocalDateTime acceptedAt;

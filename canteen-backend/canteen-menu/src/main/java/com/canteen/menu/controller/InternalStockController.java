@@ -17,11 +17,28 @@ public class InternalStockController {
     @Value("${internal.token}")
     private String internalToken;
 
+    @GetMapping("/reconciliation")
+    public Result<StockService.DailyStockReconciliation> reconcile(
+            @RequestHeader("X-Internal-Token") String token,
+            @RequestParam(required = false) java.time.LocalDate date) {
+        validateInternalToken(token);
+        return Result.success(stockService.reconcileStock(date == null ? java.time.LocalDate.now() : date));
+    }
+
+    @GetMapping("/analysis/{merchantId}")
+    public Result<StockService.MerchantStockAnalysis> analyze(
+            @RequestHeader("X-Internal-Token") String token, @PathVariable Long merchantId,
+            @RequestParam(required = false) java.time.LocalDate date) {
+        validateInternalToken(token);
+        return Result.success(stockService.analyzeMerchant(merchantId,
+                date == null ? java.time.LocalDate.now() : date));
+    }
+
     @PostMapping("/deduct")
     public Result<Boolean> deduct(@RequestHeader("X-Internal-Token") String token,
                                   @RequestBody StockDeductRequest req) {
         validateInternalToken(token);
-        boolean success = stockService.deduct(req.getItems());
+        boolean success = stockService.deduct(req);
         return Result.success(success);
     }
 
@@ -29,7 +46,7 @@ public class InternalStockController {
     public Result<Void> restore(@RequestHeader("X-Internal-Token") String token,
                                 @RequestBody StockDeductRequest req) {
         validateInternalToken(token);
-        stockService.restore(req.getItems());
+        stockService.restore(req);
         return Result.success();
     }
 

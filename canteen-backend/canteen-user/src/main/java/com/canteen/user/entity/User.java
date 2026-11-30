@@ -22,6 +22,9 @@ public class User {
 
     private String role;
 
+    @TableField("merchant_id")
+    private Long merchantId;
+
     private String avatar;
 
     private Integer status;

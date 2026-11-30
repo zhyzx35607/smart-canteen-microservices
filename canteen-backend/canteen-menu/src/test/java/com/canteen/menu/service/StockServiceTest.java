@@ -1,19 +1,22 @@
 package com.canteen.menu.service;
 
+import com.canteen.common.exception.BusinessException;
 import com.canteen.menu.dto.StockDeductRequest;
 import com.canteen.menu.entity.DailyMenuItem;
 import com.canteen.menu.entity.Dish;
 import com.canteen.menu.mapper.DailyMenuItemMapper;
 import com.canteen.menu.mapper.DishMapper;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
+import com.canteen.menu.mapper.StockReservationMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.*;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -22,105 +25,138 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class StockServiceTest {
+    @InjectMocks StockService service;
+    @Mock StringRedisTemplate redis;
+    @Mock DishMapper dishes;
+    @Mock DailyMenuItemMapper menuItems;
+    @Mock StockReservationMapper reservations;
 
-    @InjectMocks
-    private StockService stockService;
-
-    @Mock
-    private StringRedisTemplate stringRedisTemplate;
-
-    @Mock
-    private DishMapper dishMapper;
-
-    @Mock
-    private DailyMenuItemMapper dailyMenuItemMapper;
-
-    @Test
-    @DisplayName("库存扣减: 空列表直接返回 true")
-    void testDeductEmptyList() {
-        assertTrue(stockService.deduct(List.of()));
-        assertTrue(stockService.deduct(null));
+    private StockDeductRequest request(long order, int quantity) {
+        var request = new StockDeductRequest();
+        request.setOrderId(order);
+        request.setBusinessDate(LocalDate.now().toString());
+        request.setItems(List.of(new StockDeductRequest.StockItem(1L, quantity)));
+        return request;
     }
 
-    @Test
-    @DisplayName("库存扣减: 成功返回 true")
-    void testDeductSuccess() {
-        when(stringRedisTemplate.execute(
-                any(DefaultRedisScript.class),
-                anyList(),
-                any(String[].class)
-        )).thenReturn(1L);
+    private DailyMenuItem stock(int amount) {
+        var row = new DailyMenuItem();
+        row.setId(1L);
+        row.setDishId(1L);
+        row.setStockLeft(amount);
+        row.setStockInit(20);
+        row.setStockAdjustment(0);
+        return row;
+    }
 
-        Dish dish = new Dish();
+    @Test void deductReturnsFalseWhenMenuEntryIsMissing() {
+        when(reservations.lock(1)).thenReturn(null);
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(null);
+        assertFalse(service.deduct(request(1, 1)));
+    }
+
+    @Test void deductReturnsFalseWhenRedisRejectsReservation() {
+        when(reservations.lock(1)).thenReturn(null);
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(3));
+        when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(0L);
+        assertFalse(service.deduct(request(1, 4)));
+        verify(menuItems, never()).adjustStock(anyLong(), anyInt());
+    }
+
+    @Test void deductCreatesReservationAndAdjustsDatabase() {
+        when(reservations.lock(2)).thenReturn(null);
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(10));
+        when(menuItems.adjustStock(eq(1L), eq(-3))).thenReturn(1);
+        when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(1L);
+        assertTrue(service.deduct(request(2, 3)));
+        verify(menuItems).adjustStock(1, -3);
+        verify(reservations).reserve(eq(2L), any(), contains("1=3"));
+    }
+
+    @Test void deductExistingReservationIsIdempotent() {
+        when(reservations.lock(3)).thenReturn(new StockReservationMapper.Reservation(
+                3, LocalDate.now(), "{1=3}", "RESERVED"));
+        assertTrue(service.deduct(request(3, 3)));
+        verifyNoInteractions(redis);
+        verify(menuItems, never()).adjustStock(anyLong(), anyInt());
+    }
+
+    @Test void restoredReservationCannotBeDeductedAgain() {
+        when(reservations.lock(3)).thenReturn(new StockReservationMapper.Reservation(
+                3, LocalDate.now(), "{1=3}", "RESTORED"));
+        assertFalse(service.deduct(request(3, 3)));
+    }
+
+    @Test void reservationCannotBeReusedWithDifferentQuantities() {
+        when(reservations.lock(3)).thenReturn(new StockReservationMapper.Reservation(
+                3, LocalDate.now(), "{1=3}", "RESERVED"));
+        assertThrows(BusinessException.class, () -> service.deduct(request(3, 4)));
+    }
+
+    @Test void restoreMissingReservationIsNoop() {
+        when(reservations.lock(4)).thenReturn(null);
+        service.restore(request(4, 3));
+        verifyNoInteractions(redis);
+    }
+
+    @Test void restoreExistingReservationIncreasesBalancesOnce() {
+        when(reservations.lock(5)).thenReturn(new StockReservationMapper.Reservation(
+                5, LocalDate.now(), "{1=3}", "RESERVED"));
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(7));
+        when(menuItems.adjustStock(eq(1L), eq(3))).thenReturn(1);
+        when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(1L);
+        service.restore(request(5, 3));
+        verify(menuItems).adjustStock(1, 3);
+        verify(reservations).restore(5);
+    }
+
+    @Test void repeatedRestoreIsIdempotent() {
+        when(reservations.lock(5)).thenReturn(new StockReservationMapper.Reservation(
+                5, LocalDate.now(), "{1=3}", "RESTORED"));
+        service.restore(request(5, 3));
+        verifyNoInteractions(redis);
+        verify(menuItems, never()).adjustStock(anyLong(), anyInt());
+    }
+
+    @Test void restoreDoesNotTouchRedisWhenRestoreScriptRejects() {
+        when(reservations.lock(5)).thenReturn(new StockReservationMapper.Reservation(
+                5, LocalDate.now(), "{1=3}", "RESERVED"));
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(7));
+        when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(0L);
+        assertThrows(BusinessException.class, () -> service.restore(request(5, 3)));
+        verify(menuItems, never()).adjustStock(anyLong(), anyInt());
+    }
+
+    @Test void getStockViewIncludesRestockThreshold() {
+        var dish = new Dish();
         dish.setId(1L);
         dish.setThreshold(5);
-        when(dishMapper.selectById(1L)).thenReturn(dish);
-        when(stringRedisTemplate.opsForValue()).thenReturn(mock(org.springframework.data.redis.core.ValueOperations.class));
-        // Mock getStock 返回足够库存
-        when(stringRedisTemplate.opsForValue().get("stock:1")).thenReturn("50");
-
-        StockDeductRequest.StockItem item = new StockDeductRequest.StockItem(1L, 2);
-        boolean result = stockService.deduct(List.of(item));
-
-        assertTrue(result);
+        when(dishes.selectById(1L)).thenReturn(dish);
+        when(menuItems.findStock(eq(1L), any())).thenReturn(stock(4));
+        assertTrue(service.getStockView(1).replenishmentSuggested());
+        assertEquals(4, service.getStockView(1).stockLeft());
     }
 
-    @Test
-    @DisplayName("库存扣减: 库存不足返回 false")
-    void testDeductInsufficientStock() {
-        when(stringRedisTemplate.execute(
-                any(DefaultRedisScript.class),
-                anyList(),
-                any(String[].class)
-        )).thenReturn(0L);
-
-        StockDeductRequest.StockItem item = new StockDeductRequest.StockItem(1L, 999);
-        boolean result = stockService.deduct(List.of(item));
-
-        assertFalse(result);
+    @Test void estimateStockUpdatesProjectionAndDatabase() {
+        var row = stock(4);
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(row);
+        when(menuItems.recordEstimate(1, 10, 6)).thenReturn(1);
+        var operations = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(operations);
+        when(dishes.selectById(1L)).thenReturn(new Dish());
+        when(menuItems.findStock(eq(1L), any())).thenReturn(stock(10));
+        assertEquals(10, service.estimateStock(1, 10).stockLeft());
+        verify(menuItems).recordEstimate(1, 10, 6);
+        verify(operations).set(startsWith("stock:"), eq("10"), any(java.time.Duration.class));
     }
 
-    @Test
-    @DisplayName("库存回滚: 调用 Redis INCRBY + DB 更新")
-    void testRestore() {
-        var valueOps = mock(org.springframework.data.redis.core.ValueOperations.class);
-        when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
-
-        StockDeductRequest.StockItem item = new StockDeductRequest.StockItem(1L, 3);
-        stockService.restore(List.of(item));
-
-        verify(valueOps).increment("stock:1", 3);
-        verify(dailyMenuItemMapper).addStockLeft(1L, 3);
+    @Test void estimateUnknownMenuDishFails() {
+        when(menuItems.lockStock(eq(9L), any())).thenReturn(null);
+        assertThrows(BusinessException.class, () -> service.estimateStock(9, 10));
     }
 
-    @Test
-    @DisplayName("库存回滚: 空列表不操作")
-    void testRestoreEmptyList() {
-        stockService.restore(List.of());
-        stockService.restore(null);
-        verifyNoInteractions(stringRedisTemplate);
-        verifyNoInteractions(dailyMenuItemMapper);
-    }
-
-    @Test
-    @DisplayName("getStock: Redis 返回非数字 → 返回 0 不抛异常")
-    void testGetStockInvalidNumber() {
-        var valueOps = mock(org.springframework.data.redis.core.ValueOperations.class);
-        when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
-        when(valueOps.get("stock:1")).thenReturn("INVALID_NAN");
-
-        int stock = stockService.getStock(1L);
-        assertEquals(0, stock);
-    }
-
-    @Test
-    @DisplayName("getStock: 不存在 key → 返回 0")
-    void testGetStockNull() {
-        var valueOps = mock(org.springframework.data.redis.core.ValueOperations.class);
-        when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
-        when(valueOps.get("stock:999")).thenReturn(null);
-
-        int stock = stockService.getStock(999L);
-        assertEquals(0, stock);
+    @Test void invalidQuantityFailsBeforeDatabaseChanges() {
+        assertThrows(IllegalArgumentException.class, () -> service.deduct(request(7, 0)));
+        verifyNoInteractions(menuItems, redis);
     }
 }

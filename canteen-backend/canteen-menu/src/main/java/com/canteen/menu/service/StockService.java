@@ -4,125 +4,309 @@ import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.ResultCode;
 import com.canteen.menu.dto.StockDeductRequest;
 import com.canteen.menu.entity.DailyMenuItem;
-import com.canteen.menu.entity.Dish;
 import com.canteen.menu.mapper.DailyMenuItemMapper;
 import com.canteen.menu.mapper.DishMapper;
+import com.canteen.menu.mapper.StockReservationMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.Collections;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class StockService {
 
-    private final StringRedisTemplate stringRedisTemplate;
+    private static final Duration CACHE_LIFETIME = Duration.ofDays(7);
+    private static final DefaultRedisScript<Long> RESERVE = script("reserve-stock.lua");
+    private static final DefaultRedisScript<Long> RESTORE = script("restore-stock.lua");
+
+    private final StringRedisTemplate redis;
     private final DishMapper dishMapper;
-    private final DailyMenuItemMapper dailyMenuItemMapper;
+    private final DailyMenuItemMapper menuItems;
+    private final StockReservationMapper reservations;
 
-    private static final String STOCK_KEY_PREFIX = "stock:";
-
-    /**
-     * Lua 脚本：原子扣减库存
-     * KEYS[i] = stock:{dishId}
-     * ARGV[i] = quantity
-     * 返回 1=成功, 0=库存不足
-     */
-    private static final String DEDUCT_LUA =
-            "for i = 1, #KEYS do " +
-            "  local left = tonumber(redis.call('GET', KEYS[i])) " +
-            "  if not left or left < tonumber(ARGV[i]) then return 0 end " +
-            "end " +
-            "for i = 1, #KEYS do " +
-            "  redis.call('DECRBY', KEYS[i], ARGV[i]) " +
-            "end " +
-            "return 1";
-
-    /**
-     * 原子批量扣减库存：先用 Lua 在 Redis 中原子扣减；成功后异步落库 daily_menu_item.stock_left。
-     * Redis 是请求时的事实数据源，DB 作为持久化备份；二者通过 deduct/restore 双写保持一致。
-     */
-    public boolean deduct(List<StockDeductRequest.StockItem> items) {
-        if (items == null || items.isEmpty()) return true;
-
-        List<String> keys = items.stream()
-                .map(item -> STOCK_KEY_PREFIX + item.getDishId())
-                .toList();
-        List<String> args = items.stream()
-                .map(item -> String.valueOf(item.getQuantity()))
-                .toList();
-
-        DefaultRedisScript<Long> script = new DefaultRedisScript<>(DEDUCT_LUA, Long.class);
-        Long result = stringRedisTemplate.execute(script, keys, args.toArray(new String[0]));
-
-        if (result == null || result == 0L) {
-            log.warn("Stock deduct failed: insufficient stock for items={}", items);
+    @Transactional
+    public boolean deduct(StockDeductRequest request) {
+        var quantities = quantities(request);
+        var date = LocalDate.parse(request.getBusinessDate());
+        var existing = reservations.lock(request.getOrderId());
+        if (existing != null) {
+            verifyReservation(existing, date, quantities);
+            return "RESERVED".equals(existing.state());
+        }
+        List<DailyMenuItem> rows = lockStocks(quantities, date);
+        if (rows.size() != quantities.size()) {
             return false;
         }
-
-        // 同步落库：保持 Redis 与 daily_menu_item.stock_left 一致
-        for (StockDeductRequest.StockItem item : items) {
-            int updated = dailyMenuItemMapper.deductStockLeft(item.getDishId(), item.getQuantity());
-            if (updated == 0) {
-                log.warn("DB stock_left deduct affected 0 rows: dishId={}, quantity={}",
-                        item.getDishId(), item.getQuantity());
-            }
+        var keys = stockKeys(request, date, rows);
+        var args = stockArguments(quantities, rows);
+        Long result;
+        try {
+            result = redis.execute(RESERVE, keys, args.toArray(String[]::new));
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Redis stock reservation failed", failure);
         }
-
-        // 扣减后检查低库存预警
-        for (StockDeductRequest.StockItem item : items) {
-            String stockStr = stringRedisTemplate.opsForValue().get(STOCK_KEY_PREFIX + item.getDishId());
-            if (stockStr != null) {
-                int left;
-                try {
-                    left = Integer.parseInt(stockStr);
-                } catch (NumberFormatException e) {
-                    log.warn("Invalid stock value in Redis: dishId={}, value={}", item.getDishId(), stockStr);
-                    continue;
-                }
-                Dish dish = dishMapper.selectById(item.getDishId());
-                int threshold = (dish != null && dish.getThreshold() != null) ? dish.getThreshold() : 5;
-                if (left < threshold) {
-                    log.warn("Low stock alert: dishId={}, dishName={}, left={}, threshold={}",
-                            item.getDishId(), dish != null ? dish.getName() : "", left, threshold);
-                }
-            }
+        if (result == null) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
         }
-
-        log.info("Stock deducted successfully: items={}", items);
+        if (result == 0) {
+            return false;
+        }
+        clearCacheAfterRollback(keys);
+        for (var row : rows) {
+            change(row, -quantities.get(row.getDishId()));
+        }
+        reservations.reserve(request.getOrderId(), date, quantities.toString());
         return true;
     }
 
-    /**
-     * 回滚库存：Redis 与 DB 双写。
-     */
-    public void restore(List<StockDeductRequest.StockItem> items) {
-        if (items == null || items.isEmpty()) return;
-
-        for (StockDeductRequest.StockItem item : items) {
-            stringRedisTemplate.opsForValue().increment(STOCK_KEY_PREFIX + item.getDishId(), item.getQuantity());
-            dailyMenuItemMapper.addStockLeft(item.getDishId(), item.getQuantity());
+    @Transactional
+    public void restore(StockDeductRequest request) {
+        var quantities = quantities(request);
+        var date = LocalDate.parse(request.getBusinessDate());
+        var reservation = reservations.lock(request.getOrderId());
+        if (reservation == null) {
+            return;
         }
-
-        log.info("Stock restored: items={}", items);
+        verifyReservation(reservation, date, quantities);
+        if ("RESTORED".equals(reservation.state())) {
+            return;
+        }
+        List<DailyMenuItem> rows = lockStocks(quantities, date);
+        if (rows.size() != quantities.size()) {
+            throw new IllegalStateException("Reserved menu item missing for order " + request.getOrderId());
+        }
+        var keys = stockKeys(request, date, rows);
+        var args = stockArguments(quantities, rows);
+        args.add("PERSISTED");
+        Long result = redis.execute(RESTORE, keys, args.toArray(String[]::new));
+        if (result == null || result == 0) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+        }
+        clearCacheAfterRollback(keys);
+        for (var row : rows) {
+            change(row, quantities.get(row.getDishId()));
+        }
+        reservations.restore(request.getOrderId());
     }
 
-    /**
-     * 获取当前库存
-     */
-    public int getStock(Long dishId) {
-        String stockStr = stringRedisTemplate.opsForValue().get(STOCK_KEY_PREFIX + dishId);
-        if (stockStr == null) return 0;
-        try {
-            return Integer.parseInt(stockStr);
-        } catch (NumberFormatException e) {
-            log.warn("Invalid stock value in Redis: dishId={}, value={}", dishId, stockStr);
-            return 0;
+    public record StockView(long dishId, int stockLeft, int threshold, boolean replenishmentSuggested) {}
+
+    public record MerchantStockAnalysis(long merchantId, long stockLeft, long estimatedSold,
+                                        long replenishmentSuggested, long knownCaloriesKcal,
+                                        long knownProteinGrams, long unitsWithoutFullNutrition,
+                                        List<DishAnalysis> dishes) {}
+    public record DishAnalysis(long dishId, int stockLeft, long estimatedSold, int threshold,
+                               long replenishUnits, Integer caloriesKcal, Integer proteinGrams) {}
+    public record DailyStockReconciliation(LocalDate businessDate, long menuItems, long databaseStock,
+                                          long initialStock, long stockAdjustments,
+                                          boolean balanced, Map<Long, Long> unitsUsedByDish) {}
+
+    @Scheduled(cron = "${STOCK_RECONCILIATION_CRON:0 30 0 * * *}")
+    public void reconcilePreviousDay() {
+        var report = reconcileStock(LocalDate.now().minusDays(1));
+        if (!report.balanced()) {
+            log.error("Daily stock reconciliation mismatch date={} byDish={}",
+                    report.businessDate(), report.unitsUsedByDish());
         }
+    }
+
+    public DailyStockReconciliation reconcileStock(LocalDate date) {
+        var rows = menuItems.findDailyStocks(date);
+        long current = 0;
+        long initial = 0;
+        long adjustments = 0;
+        var used = new TreeMap<Long, Long>();
+        for (var row : rows) {
+            int adjustment = row.getStockAdjustment() == null ? 0 : row.getStockAdjustment();
+            int stockInit = row.getStockInit() == null ? 0 : row.getStockInit();
+            int stockLeft = row.getStockLeft() == null ? 0 : row.getStockLeft();
+            used.merge(row.getDishId(), (long) stockInit + adjustment - stockLeft, Long::sum);
+            current += stockLeft;
+            initial += stockInit;
+            adjustments += adjustment;
+        }
+        return new DailyStockReconciliation(date, rows.size(), current, initial, adjustments,
+                used.values().stream().allMatch(units -> units >= 0), Map.copyOf(used));
+    }
+
+    public MerchantStockAnalysis analyzeMerchant(long merchantId, LocalDate date) {
+        long left = 0;
+        long sold = 0;
+        long restock = 0;
+        long calories = 0;
+        long protein = 0;
+        long unitsWithoutFullNutrition = 0;
+        List<DishAnalysis> details = new ArrayList<>();
+        for (var row : menuItems.findMerchantStocks(merchantId, date)) {
+            left += row.getStockLeft();
+            long soldUnits = Math.max(0, (long) row.getStockInit() + row.getStockAdjustment() - row.getStockLeft());
+            sold += soldUnits;
+            var dish = dishMapper.selectById(row.getDishId());
+            int threshold = dish == null || dish.getThreshold() == null ? 5 : dish.getThreshold();
+            long replenishUnits = row.getStockLeft() <= threshold
+                    ? Math.max(0, (long) row.getStockInit() - row.getStockLeft()) : 0;
+            restock += replenishUnits;
+            Integer dishCalories = dish == null ? null : dish.getCaloriesKcal();
+            Integer dishProtein = dish == null ? null : dish.getProteinGrams();
+            calories += dishCalories == null ? 0 : soldUnits * dishCalories;
+            protein += dishProtein == null ? 0 : soldUnits * dishProtein;
+            if (dishCalories == null || dishProtein == null) {
+                unitsWithoutFullNutrition += soldUnits;
+            }
+            details.add(new DishAnalysis(row.getDishId(), row.getStockLeft(), soldUnits, threshold,
+                    replenishUnits, dishCalories, dishProtein));
+        }
+        return new MerchantStockAnalysis(merchantId, left, sold, restock, calories, protein,
+                unitsWithoutFullNutrition, List.copyOf(details));
+    }
+
+    public StockView getStockView(long dishId) {
+        var dish = dishMapper.selectById(dishId);
+        if (dish == null) {
+            throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND);
+        }
+        var row = menuItems.findStock(dishId, LocalDate.now());
+        int available = row == null ? 0 : row.getStockLeft();
+        int threshold = dish.getThreshold() == null ? 5 : dish.getThreshold();
+        return new StockView(dishId, available, threshold, available <= threshold);
+    }
+
+    @Transactional
+    public StockView estimateStock(long dishId, int stockLeft) {
+        if (stockLeft < 0 || stockLeft > 100000) {
+            throw new IllegalArgumentException("stockLeft must be between 0 and 100000");
+        }
+        var date = LocalDate.now();
+        var row = menuItems.lockStock(dishId, date);
+        if (row == null) {
+            throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND, "菜品未列入今日菜单");
+        }
+        int priorAdjustment = row.getStockAdjustment() == null ? 0 : row.getStockAdjustment();
+        menuItems.recordEstimate(row.getId(), stockLeft, priorAdjustment + stockLeft - row.getStockLeft());
+        String key = cacheKey(date, dishId);
+        var priorCache = redis.opsForValue().get(key);
+        redis.opsForValue().set(key, String.valueOf(stockLeft), CACHE_LIFETIME);
+        restoreCacheAfterRollback(key, priorCache);
+        return getStockView(dishId);
+    }
+
+    private static void verifyReservation(StockReservationMapper.Reservation reservation,
+                                          LocalDate date, TreeMap<Long, Integer> quantities) {
+        if (!date.equals(reservation.businessDate()) || !quantities.toString().equals(reservation.quantities())) {
+            throw new BusinessException(ResultCode.ORDER_IDEMPOTENT_DUPLICATE, "订单库存明细不一致");
+        }
+    }
+
+    private List<DailyMenuItem> lockStocks(TreeMap<Long, Integer> quantities, LocalDate date) {
+        return quantities.keySet().stream()
+                .map(dishId -> menuItems.lockStock(dishId, date))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private void change(DailyMenuItem row, int delta) {
+        if (menuItems.adjustStock(row.getId(), delta) != 1) {
+            throw new IllegalStateException("Could not update stock for dish " + row.getDishId());
+        }
+    }
+
+    private static TreeMap<Long, Integer> quantities(StockDeductRequest request) {
+        var quantities = new TreeMap<Long, Integer>();
+        if (request.getItems() == null || request.getItems().isEmpty()) {
+            throw new IllegalArgumentException("库存明细不能为空");
+        }
+        for (var item : request.getItems()) {
+            if (item.getDishId() == null || item.getDishId() <= 0 || item.getQuantity() == null
+                    || item.getQuantity() <= 0) {
+                throw new IllegalArgumentException("库存明细必须包含有效菜品与正数数量");
+            }
+            quantities.merge(item.getDishId(), item.getQuantity(), Math::addExact);
+        }
+        return quantities;
+    }
+
+    private static List<String> stockKeys(StockDeductRequest request, LocalDate date, List<DailyMenuItem> rows) {
+        var keys = new ArrayList<String>();
+        keys.add("stock:{" + date + "}:order:" + request.getOrderId());
+        for (var row : rows) {
+            keys.add(cacheKey(date, row.getDishId()));
+        }
+        return keys;
+    }
+
+    private static List<String> stockArguments(TreeMap<Long, Integer> quantities, List<DailyMenuItem> rows) {
+        var args = new ArrayList<String>();
+        for (var row : rows) {
+            args.add(String.valueOf(quantities.get(row.getDishId())));
+            args.add(String.valueOf(row.getStockLeft()));
+        }
+        return args;
+    }
+
+    private void restoreCacheAfterRollback(String key, String priorValue) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    try {
+                        if (priorValue == null) {
+                            redis.delete(key);
+                        } else {
+                            redis.opsForValue().set(key, priorValue, CACHE_LIFETIME);
+                        }
+                    } catch (RuntimeException e) {
+                        log.error("Unable to restore stock cache after transaction rollback", e);
+                    }
+                }
+            }
+        });
+    }
+
+    private void clearCacheAfterRollback(List<String> keys) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    try {
+                        redis.delete(keys);
+                    } catch (RuntimeException e) {
+                        log.error("Unable to clear stock cache after transaction rollback", e);
+                    }
+                }
+            }
+        });
+    }
+
+    private static String cacheKey(LocalDate date, long dishId) {
+        return "stock:{" + date + "}:dish:" + dishId;
+    }
+
+    private static DefaultRedisScript<Long> script(String name) {
+        var script = new DefaultRedisScript<Long>();
+        script.setLocation(new ClassPathResource("lua/" + name));
+        script.setResultType(Long.class);
+        return script;
     }
 }

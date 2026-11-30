@@ -1,0 +1,298 @@
+import { demoMode, setDemoMode } from "./runtime.js";
+const STATE_KEY = "canteen-demo-v2";
+const MODE_KEY = "canteen-demo-mode";
+const windows = ["C01", "C02", "C03"];
+
+const seedDishes = [
+  [1, 1, "晨星椒香鸡饭", 1580, 32, 65],
+  [2, 1, "彗星菌菇饭", 1280, 24, 48],
+  [3, 2, "月湾豉汁蒸鱼", 1680, 24, 72],
+  [4, 2, "云港南瓜盅", 880, 16, 42],
+  [5, 3, "星河番茄牛肉面", 1680, 32, 55],
+  [6, 3, "极光青菜素面", 1180, 20, 40]
+];
+
+export function createDemo(now = Date.now()) {
+  const dishes = seedDishes.map(([id, merchantId, name, priceCents, stock, prepSeconds]) =>
+    ({ id, merchantId, name, priceCents, stock, prepSeconds, threshold: 5, onShelf: 1 }));
+  return {
+    dishes, orders: [], nextOrderId: 1, nextDishId: dishes.length + 1, requests: {},
+    profile: { id: 1, nickname: "星云访客", role: "user" },
+    rush: false, lastTick: now
+  };
+}
+
+const success = data => ({ code: 0, data });
+const failure = (message, code = 40000) => ({ code, message });
+const page = records => success({ records, total: records.length });
+
+export function estimateQueue(state, counterId, now) {
+  let backlog = 0;
+  return state.orders
+    .filter(order => order.counterId === counterId && ["PAID", "PREPARING"].includes(order.status))
+    .sort((a, b) => a.id - b.id)
+    .map((order, index) => {
+      backlog += order.status === "PREPARING"
+        ? Math.max(0, order.prepSeconds - Math.floor((now - order.startedAt) / 1000))
+        : order.prepSeconds;
+      return { orderId: order.id, position: index + 1, etaSeconds: backlog, estimatedReadyAt: new Date(now + backlog * 1000).toISOString() };
+    });
+}
+
+function queueSnapshot(state, counterId) {
+  const entries = state.orders.filter(order => order.counterId === counterId && order.pickupCode);
+  const toEntry = ({ id, pickupCode }) => ({ orderId: id, pickupCode });
+  const called = entries.filter(order => order.calledAt).sort((a, b) => a.calledAt - b.calledAt);
+  const current = called.findLast(order => order.status === "READY_FOR_PICKUP");
+  return {
+    waitingList: entries.filter(order => order.status === "READY_FOR_PICKUP" && !order.calledAt).map(toEntry),
+    currentCalling: current ? toEntry(current) : null,
+    historyList: called.filter(order => order.status === "COMPLETED").slice(-20).map(toEntry)
+  };
+}
+
+function place(state, data, key, now, simulated = false) {
+  if (!key) return failure("缺少幂等令牌");
+  const fingerprint = JSON.stringify(data);
+  if (Object.hasOwn(state.requests, key)) {
+    const previous = state.requests[key];
+    return previous.fingerprint === fingerprint
+      ? success(state.orders.find(order => order.id === previous.id))
+      : failure("此幂等令牌已用于其他订单", 409);
+  }
+  const counterId = windows[data.merchantId - 1];
+  if (!counterId || !Array.isArray(data.items) || !data.items.length) return failure("请选择菜品");
+  const quantities = new Map();
+  for (const { dishId, quantity } of data.items) {
+    if (!Number.isSafeInteger(quantity) || quantity < 1) return failure("菜品数量无效");
+    quantities.set(dishId, (quantities.get(dishId) ?? 0) + quantity);
+  }
+  const selection = [...quantities].map(([dishId, quantity]) =>
+    [state.dishes.find(dish => dish.id === dishId && dish.merchantId === data.merchantId && dish.onShelf), quantity]);
+  if (selection.some(([dish, quantity]) => !dish || dish.stock < quantity)) return failure("菜品库存不足", 409);
+  for (const [dish, quantity] of selection) dish.stock -= quantity;
+  const order = {
+    id: state.nextOrderId++, counterId, merchantId: data.merchantId, userId: simulated ? 2 : 1,
+    status: "CREATED", createdAt: now,
+    totalCents: selection.reduce((total, [dish, quantity]) => total + dish.priceCents * quantity, 0),
+    prepSeconds: Math.max(...selection.map(([dish]) => dish.prepSeconds)),
+    items: selection.map(([dish, quantity]) => ({ dishId: dish.id, dishNameSnapshot: dish.name, quantity }))
+  };
+  state.orders.push(order);
+  Object.defineProperty(state.requests, key, { value: { id: order.id, fingerprint }, enumerable: true });
+  return success(order);
+}
+
+function transition(state, order, action, now) {
+  if (!order) return failure("订单不存在", 404);
+  if (action === "pay" && order.paidAt != null) return success(order);
+  if (order.status === "CREATED" && action === "pay") {
+    order.paidAt = now;
+    order.status = "PAID";
+  } else if (["CREATED", "PAID"].includes(order.status) && action === "cancel") {
+    order.status = "CANCELLED";
+    for (const item of order.items) state.dishes.find(dish => dish.id === item.dishId).stock += item.quantity;
+  } else if (order.status === "PAID" && ["accept", "start"].includes(action)) {
+    order.startedAt = now;
+    order.status = "PREPARING";
+  } else if (order.status === "PREPARING" && action === "ready") {
+    order.status = "READY_FOR_PICKUP";
+    order.pickupCode = `${order.counterId.slice(1)}-${String(order.id).padStart(3, "0")}`;
+  } else {
+    return failure("该状态下无法执行此操作", 409);
+  }
+  return success(order);
+}
+
+function callNext(state, counterId, now) {
+  const current = state.orders.find(order =>
+    order.counterId === counterId && order.status === "READY_FOR_PICKUP" && order.calledAt && !order.verifiedAt);
+  if (current) return success(current);
+  const next = state.orders.find(order =>
+    order.counterId === counterId && order.status === "READY_FOR_PICKUP" && !order.calledAt);
+  if (!next) return failure("等待队列为空", 40003);
+  next.calledAt = now;
+  return success(next);
+}
+
+export function demoRequest(state, path, { method = "GET", body, headers = {} } = {}, now = Date.now(), merchant = false) {
+  const url = new URL(path, "https://demo.invalid");
+  const [service, resource, id, action] = url.pathname.slice(5).split("/");
+  const params = url.searchParams;
+  const data = typeof body === "string" ? JSON.parse(body) : body || {};
+  const merchantId = Number(params.get("merchantId"));
+  const order = state.orders.find(entry => entry.id === Number(id));
+  if (service === "user" && resource === "users" && id === "me") {
+    if (method === "PUT") Object.assign(state.profile, data);
+    return success(state.profile);
+  }
+  if (service === "order" && resource === "orders") {
+    if (method === "POST") return place(state, data, new Headers(headers).get("Idempotency-Key"), now);
+    if (method === "PUT") return transition(state, order, action, now);
+    if (id) return order ? success(order) : failure("订单不存在", 404);
+    return page(state.orders.filter(entry =>
+      (merchant || entry.userId === 1) && (!merchantId || entry.merchantId === merchantId)).reverse());
+  }
+  if (service === "pickup" && resource === "queues") {
+    if (!windows.includes(id)) return failure("窗口不存在", 404);
+    if (action === "call" && method === "POST") return callNext(state, id, now);
+    if (action === "eta") return success(estimateQueue(state, id, now));
+    return success(queueSnapshot(state, id));
+  }
+  if (service === "pickup" && resource === "pickups" && id === "verify") {
+    const entry = state.orders.find(candidate =>
+      candidate.pickupCode === data.pickupCode && candidate.counterId === data.counterId);
+    if (entry?.status !== "READY_FOR_PICKUP") return failure("取餐码无效或已核销");
+    entry.verifiedAt = now;
+    entry.status = "COMPLETED";
+    return success(entry);
+  }
+  if (service === "menu") {
+    const dish = state.dishes.find(entry => entry.id === Number(id));
+    if (resource === "dishes") {
+      if (action === "stock") {
+        if (!dish) return failure("菜品不存在", 404);
+        if (method === "PUT") {
+          const stockLeft = params.has("stockLeft") ? Number(params.get("stockLeft")) : NaN;
+          if (!Number.isSafeInteger(stockLeft) || stockLeft < 0 || stockLeft > 100000) return failure("库存无效");
+          dish.stock = stockLeft;
+        }
+        return success({
+          dishId: dish.id, stockLeft: dish.stock, threshold: dish.threshold,
+          replenishmentSuggested: dish.stock <= dish.threshold
+        });
+      }
+      if (method === "POST") {
+        const entry = { onShelf: 1, prepSeconds: 50, stock: 0, ...data, id: state.nextDishId++ };
+        state.dishes.push(entry);
+        return success(entry);
+      }
+      if (method === "PUT" && dish) {
+        if (action === "on-shelf") dish.onShelf = 1 - dish.onShelf;
+        else Object.assign(dish, data);
+        return success(dish);
+      }
+      if (id) return dish ? success(dish) : failure("菜品不存在", 404);
+      return page(state.dishes.filter(entry => (!merchantId || entry.merchantId === merchantId)
+        && (!params.has("onShelf") || entry.onShelf === Number(params.get("onShelf")))));
+    }
+    if (resource === "daily") {
+      if (method === "POST") {
+        for (const item of data.items) {
+          const entry = state.dishes.find(candidate => candidate.id === item.dishId && candidate.merchantId === data.merchantId);
+          if (entry) entry.stock = item.stockInit;
+        }
+        return success(data);
+      }
+      return success({
+        bizDate: new Date(now).toLocaleDateString("sv-SE"),
+        items: state.dishes.filter(entry => entry.merchantId === merchantId && entry.onShelf)
+          .map(({ id: dishId, name: dishName, stock: stockLeft, priceCents }) => ({ dishId, dishName, stockLeft, priceCents }))
+      });
+    }
+  }
+  return failure("演示接口不可用", 404);
+}
+
+export function advanceRush(state, now, random = Math.random) {
+  if (!state.rush || now - state.lastTick < 3000) return false;
+  state.lastTick = now;
+  for (const [index, counter] of windows.entries()) {
+    const dishes = state.dishes.filter(dish => dish.merchantId === index + 1 && dish.onShelf && dish.stock > 0);
+    const pending = state.orders.filter(order => order.counterId === counter && order.userId === 2);
+    const created = dishes[Math.floor(random() * dishes.length)];
+    if (created && pending.filter(order => ["PAID", "PREPARING"].includes(order.status)).length < 5) {
+      const result = place(state, { merchantId: index + 1, items: [{ dishId: created.id, quantity: 1 }] }, `rush-${state.nextOrderId}`, now, true);
+      if (!result.code) {
+        result.data.prepSeconds = 9;
+        transition(state, result.data, "pay", now);
+      }
+    }
+    for (const order of pending) {
+      if (order.status === "PAID" && now - order.paidAt >= 4000) transition(state, order, "accept", now);
+      if (order.status === "PREPARING" && now - order.startedAt >= 9000) transition(state, order, "ready", now);
+      if (order.status === "READY_FOR_PICKUP" && order.calledAt && now - order.calledAt >= 9000) {
+        order.verifiedAt = now;
+        order.status = "COMPLETED";
+      }
+    }
+    if (!pending.some(order => order.status === "READY_FOR_PICKUP" && order.calledAt && !order.verifiedAt)
+      && pending.some(order => order.status === "READY_FOR_PICKUP" && !order.calledAt)) callNext(state, counter, now);
+  }
+  return true;
+}
+
+const listeners = new Set();
+
+function announce() {
+  for (const listener of listeners) listener();
+}
+
+function read() {
+  return JSON.parse(localStorage.getItem(STATE_KEY) || "null") ?? createDemo();
+}
+
+const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("canteen-demo");
+channel?.addEventListener("message", announce);
+
+function mutate(callback) {
+  const transaction = () => {
+    const state = read();
+    const result = callback(state);
+    if (result === false) return result;
+    localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    announce();
+    channel?.postMessage({ type: "state-updated" });
+    return result;
+  };
+  return navigator.locks ? navigator.locks.request(STATE_KEY, transaction) : Promise.resolve(transaction());
+}
+
+export function listenDemo(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function localApi(url, options) {
+  const merchant = location.pathname.endsWith("/merchant.html");
+  if (localStorage.getItem(STATE_KEY) === null) localStorage.setItem(STATE_KEY, JSON.stringify(createDemo()));
+  const method = options?.method ?? "GET";
+  if (method === "GET") {
+    const state = read();
+    return Promise.resolve(demoRequest(state, url, options, Date.now(), merchant));
+  }
+  return mutate(state => demoRequest(state, url, options, Date.now(), merchant));
+}
+
+export function initDemoControls() {
+  const mode = document.querySelector("#demo-mode");
+  const rush = document.querySelector("#demo-rush");
+  if (!mode || !rush) return;
+  mode.textContent = demoMode() ? "退出离线演示" : "开启离线演示";
+  mode.addEventListener("click", () => {
+    setDemoMode(!demoMode());
+    location.reload();
+  });
+  rush.hidden = !demoMode();
+  window.addEventListener("storage", event => {
+    if (event.key === MODE_KEY) location.reload();
+    if (!channel && event.key === STATE_KEY && demoMode()) announce();
+  });
+  if (!demoMode()) return;
+  const syncStatus = () => {
+    const on = read().rush;
+    rush.textContent = on ? "暂停高峰模拟" : "开始高峰模拟";
+    rush.setAttribute("aria-pressed", String(on));
+  };
+  syncStatus();
+  listenDemo(syncStatus);
+  listenDemo(() => window.onDemoUpdate?.());
+  rush.addEventListener("click", () => mutate(state => {
+    state.rush = !state.rush;
+    state.lastTick = Date.now() - 3000;
+    advanceRush(state, Date.now());
+  }));
+  setInterval(() => {
+    if (read().rush) mutate(state => advanceRush(state, Date.now()));
+  }, 3000);
+}

@@ -2,6 +2,7 @@ package com.canteen.gateway.filter;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
@@ -10,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.concurrent.TimeUnit;
 
@@ -24,7 +26,7 @@ import java.util.concurrent.TimeUnit;
  *     • 通用 IP 级 / 已登录用户 级 兜底限流
  *   这些规则与具体业务耦合，比 Sentinel 单纯按路由限流更精准。
  *
- * 执行顺序：order = -60，先于 JwtAuthGlobalFilter (-50)，限流不消耗鉴权成本。
+ * 执行顺序：JWT 校验后执行，限流仅使用已验证的用户身份。
  */
 @Slf4j
 @Component
@@ -35,12 +37,14 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
     // IP 级限流：每个 IP 每分钟最多 100 次
     private static final String IP_LIMIT_PREFIX = "ratelimit:ip:";
-    private static final int IP_LIMIT_MAX = 100;
+    @Value("${gateway.limits.ip-per-minute:100}")
+    private int ipLimitMax = 100;
     private static final int IP_LIMIT_WINDOW_SEC = 60;
 
     // 用户级限流：每个用户每分钟最多 60 次
     private static final String USER_LIMIT_PREFIX = "ratelimit:user:";
-    private static final int USER_LIMIT_MAX = 60;
+    @Value("${gateway.limits.user-per-minute:60}")
+    private int userLimitMax = 60;
     private static final int USER_LIMIT_WINDOW_SEC = 60;
 
     // 登录/注册接口 IP 级限流：每分钟最多 10 次
@@ -50,11 +54,26 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
     // 下单接口用户级限流：每分钟最多 20 次
     private static final String ORDER_LIMIT_PREFIX = "ratelimit:order:user:";
-    private static final int ORDER_LIMIT_MAX = 20;
+    @Value("${gateway.limits.orders-per-minute:20}")
+    private int orderLimitMax = 20;
     private static final int ORDER_LIMIT_WINDOW_SEC = 60;
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        String traceId = exchange.getRequest().getHeaders().getFirst(TraceIdGlobalFilter.TRACE_ID_HEADER);
+        return Mono.fromCallable(() -> TraceIdGlobalFilter.withTrace(traceId, () -> allowed(exchange)))
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(allowed -> allowed
+                        ? Mono.defer(() -> TraceIdGlobalFilter.withTrace(traceId, () -> chain.filter(exchange)))
+                        : reject(exchange));
+    }
+
+    private Mono<Void> reject(ServerWebExchange exchange) {
+        exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
+        return exchange.getResponse().setComplete();
+    }
+
+    private boolean allowed(ServerWebExchange exchange) {
         String path = exchange.getRequest().getURI().getPath();
 
         // 1. 登录/注册接口：IP 级严格限流
@@ -62,38 +81,34 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
             String ip = getClientIp(exchange);
             if (isRateLimited(AUTH_LIMIT_PREFIX + ip, AUTH_LIMIT_MAX, AUTH_LIMIT_WINDOW_SEC)) {
                 log.warn("Auth rate limited: ip={}, path={}", ip, path);
-                exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
-                return exchange.getResponse().setComplete();
+                return false;
             }
         }
 
         // 2. 下单接口：用户级限流
         if (path.contains("/orders") && "POST".equals(exchange.getRequest().getMethod().name())) {
             String userId = exchange.getRequest().getHeaders().getFirst("X-User-Id");
-            if (userId != null && isRateLimited(ORDER_LIMIT_PREFIX + userId, ORDER_LIMIT_MAX, ORDER_LIMIT_WINDOW_SEC)) {
+            if (userId != null && isRateLimited(ORDER_LIMIT_PREFIX + userId, orderLimitMax, ORDER_LIMIT_WINDOW_SEC)) {
                 log.warn("Order rate limited: userId={}", userId);
-                exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
-                return exchange.getResponse().setComplete();
+                return false;
             }
         }
 
         // 3. 通用 IP 级限流
         String ip = getClientIp(exchange);
-        if (isRateLimited(IP_LIMIT_PREFIX + ip, IP_LIMIT_MAX, IP_LIMIT_WINDOW_SEC)) {
+        if (isRateLimited(IP_LIMIT_PREFIX + ip, ipLimitMax, IP_LIMIT_WINDOW_SEC)) {
             log.warn("IP rate limited: ip={}", ip);
-            exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
-            return exchange.getResponse().setComplete();
+            return false;
         }
 
         // 4. 已登录用户限流
         String userId = exchange.getRequest().getHeaders().getFirst("X-User-Id");
-        if (userId != null && isRateLimited(USER_LIMIT_PREFIX + userId, USER_LIMIT_MAX, USER_LIMIT_WINDOW_SEC)) {
+        if (userId != null && isRateLimited(USER_LIMIT_PREFIX + userId, userLimitMax, USER_LIMIT_WINDOW_SEC)) {
             log.warn("User rate limited: userId={}", userId);
-            exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
-            return exchange.getResponse().setComplete();
+            return false;
         }
 
-        return chain.filter(exchange);
+        return true;
     }
 
     /**
@@ -133,7 +148,6 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        // 在 JWT 校验之前执行（JWT 是 -50），确保限流优先
-        return -60;
+        return -40;
     }
 }

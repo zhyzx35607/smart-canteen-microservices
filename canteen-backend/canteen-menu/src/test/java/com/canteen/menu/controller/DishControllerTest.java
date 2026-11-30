@@ -7,6 +7,7 @@ import com.canteen.menu.mapper.DailyMenuItemMapper;
 import com.canteen.menu.mapper.DailyMenuMapper;
 import com.canteen.menu.mapper.DishMapper;
 import com.canteen.menu.mapper.MerchantMapper;
+import com.canteen.menu.mapper.StockReservationMapper;
 import com.canteen.menu.service.DishService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -48,6 +49,9 @@ class DishControllerTest {
 
     @MockBean
     private MerchantMapper merchantMapper;
+
+    @MockBean
+    private StockReservationMapper stockReservationMapper;
 
     @MockBean
     private RedissonClient redissonClient;

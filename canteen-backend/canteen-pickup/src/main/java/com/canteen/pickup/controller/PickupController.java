@@ -13,6 +13,11 @@ public class PickupController {
 
     private final PickupQueueService pickupQueueService;
 
+    @GetMapping("/queues/{counterId}/eta")
+    public Result<java.util.List<PickupQueueService.EtaEntry>> getEta(@PathVariable String counterId) {
+        return Result.success(pickupQueueService.getEta(counterId));
+    }
+
     @GetMapping("/queues/{counterId}")
     public Result<QueueScreenVO> getScreenData(@PathVariable String counterId) {
         return Result.success(pickupQueueService.getScreenData(counterId));

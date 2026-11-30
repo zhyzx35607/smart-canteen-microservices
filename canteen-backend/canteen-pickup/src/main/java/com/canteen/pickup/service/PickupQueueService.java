@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.time.Instant;
 
 @Slf4j
 @Service
@@ -30,7 +31,9 @@ public class PickupQueueService {
     private static final String CURRENT_PREFIX = "queue:current:";
     private static final String HISTORY_PREFIX = "queue:history:";
     private static final String CODE_PREFIX = "code:";
-    private static final String CODE_COUNTER_PREFIX = "pickup:counter:"; // pickupCode -> counterId 反向索引
+    private static final String CODE_COUNTER_PREFIX = "pickup:counter:";
+    private static final String PREP_PREFIX = "queue:prep:";
+    private static final String ETA_PREFIX = "queue:eta:";
 
     /**
      * 入队
@@ -43,7 +46,17 @@ public class PickupQueueService {
 
         try {
             String json = objectMapper.writeValueAsString(entry);
-            stringRedisTemplate.opsForList().rightPush(queueKey, json);
+            Long inserted = stringRedisTemplate.execute(ENQUEUE_SCRIPT,
+                    List.of("queue:orders:" + req.getCounterId(), queueKey), String.valueOf(req.getOrderId()), json);
+            if (inserted == null) {
+                // Keep graceful compatibility with deployments that have not loaded the Lua script yet.
+                Long firstEnqueue = stringRedisTemplate.opsForSet()
+                        .add("queue:orders:" + req.getCounterId(), String.valueOf(req.getOrderId()));
+                if (firstEnqueue == null || firstEnqueue == 0L) return;
+                stringRedisTemplate.opsForList().rightPush(queueKey, json);
+            } else if (inserted == 0L) {
+                return;
+            }
             // 反向索引: pickupCode -> orderId
             stringRedisTemplate.opsForValue().set(codeKey, String.valueOf(req.getOrderId()), 24, TimeUnit.HOURS);
             // 反向索引: pickupCode -> counterId（核销时按取餐码定位窗口）
@@ -89,6 +102,8 @@ public class PickupQueueService {
         // 截断历史保留50条
         stringRedisTemplate.opsForList().trim(historyKey, -50, -1);
 
+        publishEta(counterId);
+
         // 通过 WebSocket 广播叫号事件
         CallEvent event = new CallEvent(counterId, entry, "CALL");
         broadcastEvent(counterId, event);
@@ -119,7 +134,6 @@ public class PickupQueueService {
 
         // 检查是否已核销（current 中是否匹配）
         String currentKey = CURRENT_PREFIX + counterId;
-        String currentJson = stringRedisTemplate.opsForValue().get(currentKey);
 
         // 调用订单服务更新状态（InternalTokenInterceptor 自动注入 token）
         orderServiceClient.markPickedUp(Long.valueOf(orderIdStr));
@@ -128,12 +142,77 @@ public class PickupQueueService {
         stringRedisTemplate.delete(codeKey);
         stringRedisTemplate.delete(CODE_COUNTER_PREFIX + req.getPickupCode());
         stringRedisTemplate.delete(currentKey);
+        stringRedisTemplate.delete(PREP_PREFIX + counterId + ":" + orderIdStr);
+        publishEta(counterId);
 
         // 广播核销事件
         CallEvent event = new CallEvent(counterId, null, "VERIFY");
         broadcastEvent(counterId, event);
 
         log.info("Verified: counterId={}, pickupCode={}, orderId={}", counterId, req.getPickupCode(), orderIdStr);
+    }
+
+    public record EtaEntry(long orderId, int position, long etaSeconds, Instant estimatedReadyAt) {}
+
+    public void addPreparation(String counterId, long orderId, int workSeconds) {
+        if (workSeconds < 1 || workSeconds > 86400) {
+            throw new IllegalArgumentException("workSeconds must be between 1 and 86400");
+        }
+        stringRedisTemplate.opsForValue().set(PREP_PREFIX + counterId + ":" + orderId,
+                String.valueOf(workSeconds), 24, TimeUnit.HOURS);
+        publishEta(counterId);
+    }
+
+    public void removePreparation(String counterId, long orderId) {
+        stringRedisTemplate.delete(PREP_PREFIX + counterId + ":" + orderId);
+        publishEta(counterId);
+    }
+
+    public List<EtaEntry> getEta(String counterId) {
+        List<String> queued = stringRedisTemplate.opsForList().range(QUEUE_PREFIX + counterId, 0, -1);
+        List<EtaEntry> estimates = new ArrayList<>();
+        long elapsed = 0;
+        int position = 0;
+        for (QueueEntry entry : parseEntries(queued)) {
+            position++;
+            String estimate = stringRedisTemplate.opsForValue().get(
+                    PREP_PREFIX + counterId + ":" + entry.getOrderId());
+            long work = parseWorkSeconds(estimate);
+            elapsed = Math.addExact(elapsed, work);
+            estimates.add(new EtaEntry(entry.getOrderId(), position, elapsed, Instant.now().plusSeconds(elapsed)));
+        }
+        return estimates;
+    }
+
+    private long parseWorkSeconds(String value) {
+        if (value == null) return 120;
+        try {
+            long seconds = Long.parseLong(value);
+            return seconds > 0 ? seconds : 120;
+        } catch (NumberFormatException e) {
+            log.warn("Invalid preparation estimate: {}", value);
+            return 120;
+        }
+    }
+
+    private void publishEta(String counterId) {
+        List<EtaEntry> estimates = getEta(counterId);
+        try {
+            messagingTemplate.convertAndSend("/topic/eta/" + counterId, estimates);
+        } catch (Exception e) {
+            log.error("ETA WebSocket broadcast failed: counterId={}", counterId, e);
+        }
+    }
+
+    private static final org.springframework.data.redis.core.script.DefaultRedisScript<Long> ENQUEUE_SCRIPT;
+    static {
+        ENQUEUE_SCRIPT = new org.springframework.data.redis.core.script.DefaultRedisScript<>();
+        ENQUEUE_SCRIPT.setScriptText("""
+                if redis.call('SADD', KEYS[1], ARGV[1]) == 0 then return 0 end
+                redis.call('RPUSH', KEYS[2], ARGV[2])
+                return 1
+                """);
+        ENQUEUE_SCRIPT.setResultType(Long.class);
     }
 
     /**

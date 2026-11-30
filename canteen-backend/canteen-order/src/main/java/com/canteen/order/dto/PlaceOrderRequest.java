@@ -1,6 +1,10 @@
 package com.canteen.order.dto;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -13,13 +17,16 @@ public class PlaceOrderRequest {
     private Long merchantId;
 
     @NotEmpty(message = "订单明细不能为空")
-    private List<OrderItemDTO> items;
+    @Size(max = 50)
+    private List<@NotNull @Valid OrderItemDTO> items;
 
     @Data
     public static class OrderItemDTO {
         @NotNull(message = "菜品ID不能为空")
         private Long dishId;
         @NotNull(message = "数量不能为空")
+        @Positive
+        @Max(100)
         private Integer quantity;
     }
 }

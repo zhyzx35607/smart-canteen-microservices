@@ -59,10 +59,14 @@ class PickupQueueServiceTest {
         var valueOps = mock(ValueOperations.class);
         when(stringRedisTemplate.opsForList()).thenReturn(listOps);
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
+        when(stringRedisTemplate.execute(any(), anyList(), any(), any())).thenReturn(null);
+        when(stringRedisTemplate.opsForSet()).thenReturn(mock(org.springframework.data.redis.core.SetOperations.class));
+        when(stringRedisTemplate.opsForSet().add(anyString(), anyString())).thenReturn(1L);
 
         PickupEnqueueRequest req = new PickupEnqueueRequest(1L, "C01000001", 100L, "C01");
         pickupQueueService.enqueue(req);
 
+        verify(stringRedisTemplate).execute(any(), anyList(), eq("1"), anyString());
         verify(listOps).rightPush(eq("queue:C01"), anyString());
         verify(valueOps).set(eq("code:C01:C01000001"), eq("1"), eq(24L), eq(TimeUnit.HOURS));
     }
@@ -74,6 +78,7 @@ class PickupQueueServiceTest {
         var valueOps = mock(ValueOperations.class);
         when(stringRedisTemplate.opsForList()).thenReturn(listOps);
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
+        when(stringRedisTemplate.opsForList().range("queue:C01", 0, -1)).thenReturn(List.of());
 
         QueueEntry entry = new QueueEntry(1L, "C01000001", 100L);
         try {
@@ -109,7 +114,9 @@ class PickupQueueServiceTest {
         var valueOps = mock(ValueOperations.class);
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
         when(valueOps.get("code:C01:C01000001")).thenReturn("1");
-        when(valueOps.get("queue:current:C01")).thenReturn(null);
+        var listOps = mock(ListOperations.class);
+        when(stringRedisTemplate.opsForList()).thenReturn(listOps);
+        when(listOps.range("queue:C01", 0, -1)).thenReturn(List.of());
 
         VerifyRequest req = new VerifyRequest();
         req.setCounterId("C01");

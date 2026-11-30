@@ -21,4 +21,16 @@ public class DishCreateRequest {
     private String imageUrl;
 
     private Integer threshold = 5;
+
+    @jakarta.validation.constraints.Min(1)
+    @jakarta.validation.constraints.Max(3600)
+    private Integer averagePrepSeconds = 120;
+
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(4000)
+    private Integer caloriesKcal;
+
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(400)
+    private Integer proteinGrams;
 }

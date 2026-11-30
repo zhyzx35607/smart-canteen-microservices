@@ -6,11 +6,24 @@ CREATE TABLE IF NOT EXISTS dish (
     image_url VARCHAR(500) DEFAULT '',
     on_shelf TINYINT NOT NULL DEFAULT 1,
     threshold INT NOT NULL DEFAULT 5,
+    average_prep_seconds INT NOT NULL DEFAULT 120,
+    calories_kcal INT DEFAULT NULL,
+    protein_grams INT DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP DEFAULT NULL,
     PRIMARY KEY (id)
 );
+
+CREATE TABLE IF NOT EXISTS daily_menu (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    merchant_id BIGINT NOT NULL,
+    biz_date DATE NOT NULL,
+    sell_start TIME NOT NULL DEFAULT '00:00:00',
+    sell_end TIME NOT NULL DEFAULT '23:59:59',
+    deleted_at TIMESTAMP DEFAULT NULL
+);
+
 
 CREATE TABLE IF NOT EXISTS daily_menu_item (
     id BIGINT AUTO_INCREMENT,
@@ -18,6 +31,7 @@ CREATE TABLE IF NOT EXISTS daily_menu_item (
     dish_id BIGINT NOT NULL,
     stock_init INT NOT NULL DEFAULT 0,
     stock_left INT NOT NULL DEFAULT 0,
+    stock_adjustment INT NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id)
@@ -28,7 +42,17 @@ INSERT INTO dish (id, merchant_id, name, price_cents, on_shelf, threshold) VALUE
 (2, 1, '回锅肉', 1800, 1, 5),
 (3, 1, '水煮鱼', 2500, 1, 3);
 
+INSERT INTO daily_menu (id, merchant_id, biz_date) VALUES (1, 1, CURRENT_DATE);
 INSERT INTO daily_menu_item (id, daily_menu_id, dish_id, stock_init, stock_left) VALUES
 (1, 1, 1, 100, 100),
 (2, 1, 2, 50, 50),
 (3, 1, 3, 10, 10);
+
+
+CREATE TABLE IF NOT EXISTS stock_reservation (
+    order_id BIGINT NOT NULL PRIMARY KEY,
+    business_date DATE NOT NULL,
+    quantities VARCHAR(2000) NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

@@ -38,21 +38,32 @@ public class JwtTokenProvider {
         return generateToken(userId, role, accessTokenExpiration);
     }
 
+    public String generateAccessToken(Long userId, String role, Long merchantId) {
+        if (merchantId == null) return generateAccessToken(userId, role);
+        return generateToken(userId, role, accessTokenExpiration,
+                Map.of("merchantId", merchantId));
+    }
+
     public String generateRefreshToken(Long userId) {
         return generateToken(userId, "refresh", refreshTokenExpiration);
     }
 
     private String generateToken(Long userId, String role, long expiration) {
+        return generateToken(userId, role, expiration, Map.of());
+    }
+
+    private String generateToken(Long userId, String role, long expiration, Map<String, Object> extraClaims) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expiration);
-        return Jwts.builder()
+        var builder = Jwts.builder()
+                .claims(extraClaims)
                 .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))
                 .claim("role", role)
                 .issuedAt(now)
                 .expiration(expiry)
-                .signWith(getSigningKey())
-                .compact();
+                .signWith(getSigningKey());
+        return builder.compact();
     }
 
     public Claims parseToken(String token) {

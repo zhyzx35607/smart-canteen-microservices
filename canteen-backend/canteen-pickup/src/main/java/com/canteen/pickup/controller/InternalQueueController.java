@@ -27,6 +27,23 @@ public class InternalQueueController {
         return Result.success();
     }
 
+    @PostMapping("/preparation")
+    public Result<Void> addPreparation(@RequestHeader("X-Internal-Token") String token,
+                                       @RequestParam String counterId, @RequestParam Long orderId,
+                                       @RequestParam int workSeconds) {
+        validateInternalToken(token);
+        pickupQueueService.addPreparation(counterId, orderId, workSeconds);
+        return Result.success();
+    }
+
+    @DeleteMapping("/preparation")
+    public Result<Void> removePreparation(@RequestHeader("X-Internal-Token") String token,
+                                          @RequestParam String counterId, @RequestParam Long orderId) {
+        validateInternalToken(token);
+        pickupQueueService.removePreparation(counterId, orderId);
+        return Result.success();
+    }
+
     private void validateInternalToken(String token) {
         if (!internalToken.equals(token)) {
             throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED, "内部接口Token无效");

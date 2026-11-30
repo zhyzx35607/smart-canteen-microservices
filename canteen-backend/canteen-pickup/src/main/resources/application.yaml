@@ -17,7 +17,7 @@ spring:
           name-server: ${ROCKETMQ_NAMESRV:localhost:19876}
 
 internal:
-  token: ${INTERNAL_TOKEN:dev-only-internal-token-please-override}
+  token: ${INTERNAL_TOKEN:}
 
 management:
   endpoints:

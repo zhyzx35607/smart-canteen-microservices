@@ -29,7 +29,11 @@ public class GlobalErrorFilter implements ErrorWebExceptionHandler {
             return Mono.error(ex);
         }
 
-        log.error("Gateway error: path={}, error={}", exchange.getRequest().getURI().getPath(), ex.getMessage(), ex);
+        String traceId = exchange.getResponse().getHeaders().getFirst(TraceIdGlobalFilter.TRACE_ID_HEADER);
+        TraceIdGlobalFilter.withTrace(traceId, () -> {
+            log.error("Gateway error: path={}, error={}", exchange.getRequest().getURI().getPath(), ex.getMessage(), ex);
+            return null;
+        });
 
         HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
         ResultCode resultCode = ResultCode.UNKNOWN_ERROR;
@@ -49,7 +53,6 @@ public class GlobalErrorFilter implements ErrorWebExceptionHandler {
         }
 
         Result<Void> result = Result.fail(resultCode);
-        String traceId = exchange.getRequest().getHeaders().getFirst("X-Trace-Id");
         result.setTraceId(traceId);
 
         exchange.getResponse().setStatusCode(status);
