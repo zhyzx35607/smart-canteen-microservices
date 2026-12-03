@@ -437,6 +437,15 @@ npm test
 npm run build
 ```
 
+真实浏览器冒烟测试需先启动本地 Docker 基础设施和 Java 服务（网关默认 `http://localhost:8080`），并让本地 `canteen-mysql` 容器保留当天的演示菜单。首次运行安装 Chromium，然后执行：
+
+```bash
+npx playwright install chromium
+MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e
+```
+
+Playwright 会启动自己的 Vite 页面并用真实浏览器创建商家账号和菜品、检查 API 持久化，再在顾客页面测试搜索、过敏原过滤与详情。由于每日菜单当天只能发布一次，测试会临时把新菜加入本地当天菜单，结束时删除测试账号、菜品和菜单关联；请只对本地演示数据库运行。
+
 部署与并发验证步骤详见 [`docs/部署与压测.md`](docs/部署与压测.md)。概要命令：
 
 ```bash
@@ -537,6 +546,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `mvn test` |
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
+| 浏览器菜单冒烟 | 商家创建菜品，顾客筛选并查看营养/过敏原，需本地演示服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 
 ### 测试文件明细
 
