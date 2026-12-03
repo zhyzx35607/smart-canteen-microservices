@@ -17,6 +17,16 @@
   color:#fff;padding:4px 8px;border-radius:12px;font-size:.9em;outline:none;
 }
 .counter-badge select option{color:#333}
+.pickup-windows{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:0 0 18px}
+.pickup-slot{padding:12px;border:1px solid var(--b);border-radius:var(--rs);background:#fff}
+.pickup-slot strong{display:block;margin-bottom:3px}
+.pickup-slot p{font-size:.8em;color:var(--tl);margin-bottom:8px}
+.pickup-slot form{display:flex;gap:7px;align-items:center}
+.pickup-slot input{width:76px;padding:6px;border:1px solid var(--b);border-radius:6px}
+.merchant-queue-summary{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.merchant-queue-summary span{background:#fff4ed;border:1px solid var(--b);border-radius:18px;padding:4px 10px;font-size:.78em}
+.substitute-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.substitute-row select{padding:6px;border:1px solid var(--b);border-radius:6px;max-width:220px}
 </style>
 </head>
 <body>
@@ -63,6 +73,9 @@
         <button onclick="filterMerchant('COMPLETED')">已取餐</button>
         <button onclick="filterMerchant('CLOSED')">已关闭</button>
       </div>
+      <div id="merchant-queue-summary" class="merchant-queue-summary" aria-live="polite"></div>
+      <h3 style="font-size:.95em;margin:4px 0 8px">取餐时段容量</h3>
+      <div id="pickup-window-capacity" class="pickup-windows" aria-live="polite"></div>
       <div style="margin-bottom:12px">
         <button class="bt bt-i bt-sm" onclick="loadMerchantOrders()">刷新订单</button>
         <button class="bt bt-w bt-sm" id="call-next" type="button">叫下一位</button>
@@ -135,6 +148,22 @@
     </div>
   </div>
 
+</div>
+
+<!-- ===== 替代菜品弹窗 ===== -->
+<div id="substitute-modal" class="hidden">
+  <div class="mo" onclick="if(event.target===this)hideSubstituteForm()">
+    <div class="mi">
+      <h3 style="margin-bottom:16px">提供替代菜品</h3>
+      <p class="od" style="margin-bottom:12px">替代内容会同步到顾客订单。</p>
+      <div class="fg"><label for="substitute-original">缺货菜品</label><select id="substitute-original"></select></div>
+      <div class="fg"><label for="substitute-replacement">替代菜品</label><select id="substitute-replacement"></select></div>
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button class="bt bt-p bt-bl" id="save-substitute" type="button">发送替代方案</button>
+        <button class="bt bt-o bt-bl" type="button" onclick="hideSubstituteForm()">取消</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- ===== 菜品编辑弹窗 ===== -->

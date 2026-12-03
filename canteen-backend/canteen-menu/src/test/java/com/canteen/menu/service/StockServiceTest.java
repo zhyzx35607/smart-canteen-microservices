@@ -2,6 +2,7 @@ package com.canteen.menu.service;
 
 import com.canteen.common.exception.BusinessException;
 import com.canteen.menu.dto.StockDeductRequest;
+import com.canteen.menu.dto.StockReplaceRequest;
 import com.canteen.menu.entity.DailyMenuItem;
 import com.canteen.menu.entity.Dish;
 import com.canteen.menu.mapper.DailyMenuItemMapper;
@@ -40,13 +41,26 @@ class StockServiceTest {
     }
 
     private DailyMenuItem stock(int amount) {
+        return stock(1L, amount);
+    }
+
+    private DailyMenuItem stock(long dishId, int amount) {
         var row = new DailyMenuItem();
-        row.setId(1L);
-        row.setDishId(1L);
+        row.setId(dishId);
+        row.setDishId(dishId);
         row.setStockLeft(amount);
         row.setStockInit(20);
         row.setStockAdjustment(0);
         return row;
+    }
+
+    private StockReplaceRequest replacementRequest(long orderId) {
+        var request = new StockReplaceRequest();
+        request.setOrderId(orderId);
+        request.setBusinessDate(LocalDate.now().toString());
+        request.setCurrentItems(List.of(new StockReplaceRequest.StockItem(1L, 3)));
+        request.setReplacementItems(List.of(new StockReplaceRequest.StockItem(2L, 3)));
+        return request;
     }
 
     @Test void deductReturnsFalseWhenMenuEntryIsMissing() {
@@ -158,5 +172,45 @@ class StockServiceTest {
     @Test void invalidQuantityFailsBeforeDatabaseChanges() {
         assertThrows(IllegalArgumentException.class, () -> service.deduct(request(7, 0)));
         verifyNoInteractions(menuItems, redis);
+    }
+
+    @Test void replaceReservationMovesStockAndUpdatesStoredQuantities() {
+        when(reservations.lock(8)).thenReturn(new StockReservationMapper.Reservation(
+                8, LocalDate.now(), "{1=3}", "RESERVED"));
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(1L, 7));
+        when(menuItems.lockStock(eq(2L), any())).thenReturn(stock(2L, 10));
+        when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(1L);
+        when(menuItems.adjustStock(1L, 3)).thenReturn(1);
+        when(menuItems.adjustStock(2L, -3)).thenReturn(1);
+        when(reservations.replaceQuantities(8L, "{2=3}")).thenReturn(1);
+
+        assertTrue(service.replace(replacementRequest(8)));
+
+        verify(menuItems).adjustStock(1L, 3);
+        verify(menuItems).adjustStock(2L, -3);
+        verify(reservations).replaceQuantities(8L, "{2=3}");
+    }
+
+    @Test void repeatedReplacementRecognizesTheAlreadyUpdatedReservation() {
+        when(reservations.lock(9)).thenReturn(new StockReservationMapper.Reservation(
+                9, LocalDate.now(), "{2=3}", "RESERVED"));
+
+        assertTrue(service.replace(replacementRequest(9)));
+
+        verifyNoInteractions(menuItems, redis);
+        verify(reservations, never()).replaceQuantities(anyLong(), anyString());
+    }
+
+    @Test void replacementReturnsFalseWhenRedisCannotReserveTheSubstitute() {
+        when(reservations.lock(10)).thenReturn(new StockReservationMapper.Reservation(
+                10, LocalDate.now(), "{1=3}", "RESERVED"));
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(1L, 7));
+        when(menuItems.lockStock(eq(2L), any())).thenReturn(stock(2L, 2));
+        when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(0L);
+
+        assertFalse(service.replace(replacementRequest(10)));
+
+        verify(menuItems, never()).adjustStock(anyLong(), anyInt());
+        verify(reservations, never()).replaceQuantities(anyLong(), anyString());
     }
 }

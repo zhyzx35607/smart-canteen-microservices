@@ -6,7 +6,15 @@
 <title>用户端 - 智慧食堂</title>
 <link rel="stylesheet" href="common/style.css">
 <style>
-/* 用户端专属：无额外样式，全部使用共享样式 */
+/* 用户端专属的预约确认和取餐码样式 */
+.quantity-limit-note{margin-top:12px;color:var(--tl);font-size:.8em}
+.preorder-confirmation{padding:16px;margin:0 0 14px;border:1px solid #b9e4c9;border-radius:var(--rs);background:#f0fbf4}
+.preorder-confirmation h3{margin:0 0 6px;color:#168447;font-size:1em}
+.preorder-confirmation p{margin:4px 0;font-size:.9em}
+.preorder-confirmation .confirmation-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.pickup-code-card{flex-wrap:wrap}
+.pickup-code-card .pickup-copy{border:1px solid var(--b);border-radius:14px;background:#fff;color:var(--t);padding:3px 10px;cursor:pointer;font:inherit}
+.pickup-code-card .pickup-copy:hover{border-color:var(--p);color:var(--p)}
 </style>
 </head>
 <body>
@@ -70,6 +78,7 @@
         </div>
       </div>
       <div class="dg" id="dish-grid"></div>
+      <p class="quantity-limit-note">每道菜最多可预订 100 份，实际数量受当前库存限制。</p>
     </div>
     <div class="cart" id="cart-panel">
       <h3>🛒 购物车 <span id="cart-count" class="badge">0</span></h3>
@@ -94,6 +103,7 @@
         <button onclick="filterOrders('COMPLETED')">已取餐</button>
         <button onclick="filterOrders('CLOSED')">已关闭</button>
       </div>
+      <div id="order-confirmation" class="preorder-confirmation hidden" role="status" aria-live="polite"></div>
       <div id="order-list"></div>
     </div>
   </div>

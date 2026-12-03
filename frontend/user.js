@@ -10,12 +10,14 @@ var DISHES = [];
 var CART = {};
 var PICKUP_SLOTS = [];
 var SELECTED_PICKUP_WINDOW = "";
+const MAX_ITEM_QUANTITY = 100;
 let OF = "ACTIVE";
 let submitting = false;
 let menuVersion = 0;
 let pickupWindowVersion = 0;
 let ordersVersion = 0;
 let activeOrders = [];
+let lastConfirmedOrderId = null;
 const eta = new Map();
 const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var SM = 1; // 当前选中的商户
@@ -152,8 +154,26 @@ async function loadDishes() {
     return;
   }
   DISHES = menu.items || [];
+  reconcileCartToStock();
   document.getElementById("daily-title").textContent = menu.bizDate ? "📅 " + menu.bizDate + (menu.merchantName ? " | " + menu.merchantName : "") : "";
   renderDishes();
+}
+
+function reconcileCartToStock() {
+  let adjusted = false;
+  for (const [dishId, quantity] of Object.entries(CART)) {
+    const dish = DISHES.find(entry => Number(entry.dishId) === Number(dishId));
+    const available = Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish?.stockLeft ?? 0)));
+    if (!dish || available === 0) {
+      delete CART[dishId];
+      adjusted = true;
+    } else if (quantity > available) {
+      CART[dishId] = available;
+      adjusted = true;
+    }
+  }
+  if (adjusted) toast("库存已更新，购物车数量已调整", "er");
+  renderCart();
 }
 
 async function loadPickupWindows() {
@@ -196,7 +216,7 @@ function renderDishes() {
   grid.innerHTML = dishes.map(dish => {
     const id = Number(dish.dishId);
     const quantity = CART[id] || 0;
-    const stock = Number(dish.stockLeft ?? 0);
+    const stock = Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0)));
     const name = escapeHtml(dish.dishName);
     return `<article class="dc ${quantity ? "sel" : ""}">
       <div class="nm">${name}</div>
@@ -217,7 +237,8 @@ function renderDishes() {
 function addCart(id, delta) {
   const dish = DISHES.find(entry => Number(entry.dishId) === id);
   if (!dish || submitting) return;
-  const quantity = Math.max(0, Math.min(dish.stockLeft ?? 0, (CART[id] ?? 0) + delta));
+  const available = Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0)));
+  const quantity = Math.max(0, Math.min(available, (CART[id] ?? 0) + delta));
   if (quantity) CART[id] = quantity;
   else delete CART[id];
   renderDishes();
@@ -257,7 +278,8 @@ async function placeOrder() {
   const items = Object.entries(CART).map(([dishId, quantity]) => ({ dishId: Number(dishId), quantity }));
   if (!items.length) { toast("请先选择菜品", "er"); return; }
   if (!SELECTED_PICKUP_WINDOW) { toast("请选择仍有余量的取餐时段", "er"); return; }
-  const body = JSON.stringify({ merchantId: SM, items, pickupWindow: SELECTED_PICKUP_WINDOW });
+  const pickupWindow = SELECTED_PICKUP_WINDOW;
+  const body = JSON.stringify({ merchantId: SM, items, pickupWindow });
   const storageKey = `canteen-checkout-${demoMode() ? "demo" : (session.user?.id ?? "current")}`;
   const last = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
   const key = last?.body === body ? last.key : Array.from(
@@ -277,6 +299,8 @@ async function placeOrder() {
       return;
     }
     sessionStorage.removeItem(storageKey);
+    lastConfirmedOrderId = Number(result.data.id);
+    showOrderConfirmation(result.data);
     CART = {};
     renderCart();
     renderDishes();
@@ -295,6 +319,8 @@ async function loadOrders() {
   const request = ++ordersVersion;
   const result = await api("/api/order/orders?page=1&size=50");
   if (request !== ordersVersion || result.code !== 0 || (!session.user && !demoMode()) || CT !== "orders") return;
+  const confirmedOrder = result.data.records.find(order => Number(order.id) === lastConfirmedOrderId);
+  if (confirmedOrder) showOrderConfirmation(confirmedOrder);
   const matchesFilter = order => {
     if (OF === "ACTIVE") return ["CREATED", "PAID", "PREPARING", "READY_FOR_PICKUP"].includes(order.status);
     if (OF === "CLOSED") return ["CANCELLED", "TIMEOUT_CLOSED"].includes(order.status);
@@ -344,6 +370,38 @@ function renderOrderItems(o) {
   return '<div class="oitems">' + o.items.map(function (it) { return escapeHtml(it.dishNameSnapshot) + " × " + it.quantity; }).join("、") + '</div>';
 }
 
+function showOrderConfirmation(order) {
+  const panel = document.getElementById("order-confirmation");
+  if (!panel || !order) return;
+  const pickupWindow = order.pickupWindow ? order.pickupWindow.replace("-", "–") : "待确认";
+  const pickupCode = order.pickupCode
+    ? '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(order.pickupCode)
+      + '</span><button class="pickup-copy" type="button" data-pickup-code="' + escapeHtml(order.pickupCode)
+      + '" onclick="copyPickupCode(this)">复制</button></p>'
+    : '<p>请在订单备餐完成前保存订单号，到店后凭取餐码领取。</p>';
+  const paymentAction = order.status === "CREATED"
+    ? '<button class="bt bt-p bt-sm" onclick="orderOperation(this,' + Number(order.id) + ',\'pay\')">确认支付并开始备餐</button>'
+    : "";
+  panel.innerHTML = '<h3>预约已确认 · 订单 #' + Number(order.id) + '</h3>'
+    + '<p>取餐时段 ' + escapeHtml(pickupWindow) + ' · ' + escapeHtml(order.counterId || "窗口待确认") + '</p>'
+    + pickupCode + '<div class="confirmation-actions">' + paymentAction
+    + '<button class="bt bt-o bt-sm" type="button" onclick="hideOrderConfirmation()">收起</button></div>';
+  panel.classList.remove("hidden");
+}
+
+async function copyPickupCode(button) {
+  try {
+    await navigator.clipboard.writeText(button.dataset.pickupCode);
+    toast("取餐码已复制");
+  } catch {
+    toast("无法访问剪贴板，请手动复制取餐码", "er");
+  }
+}
+
+function hideOrderConfirmation() {
+  document.getElementById("order-confirmation").classList.add("hidden");
+}
+
 function renderOrderProgress(status) {
   const steps = [
     ["CREATED", "已下单"], ["PAID", "已支付"], ["PREPARING", "制作中"],
@@ -365,7 +423,7 @@ function renderOrders(os) {
     html += '<div class="od">';
     if (o.pickupWindow) html += '预约时段：<strong>' + escapeHtml(o.pickupWindow.replace("-", "–")) + '</strong> · ';
     html += '窗口：' + escapeHtml(o.counterId || "—") + '</div>';
-    if (o.pickupCode) html += '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(o.pickupCode) + '</span>' + (o.status === "READY_FOR_PICKUP" ? ' · 请前往窗口取餐' : "") + '</p>';
+    if (o.pickupCode) html += '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(o.pickupCode) + '</span><button class="pickup-copy" type="button" data-pickup-code="' + escapeHtml(o.pickupCode) + '" onclick="copyPickupCode(this)">复制</button>' + (o.status === "READY_FOR_PICKUP" ? ' · 请前往窗口取餐' : "") + '</p>';
     if (["PAID", "PREPARING"].includes(o.status)) {
       html += `<p data-eta-order="${Number(o.id)}" data-counter="${escapeHtml(o.counterId)}"></p>`;
     }
@@ -431,10 +489,13 @@ async function saveProfile() {
 Object.assign(window, {
   switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, placeOrder, filterOrders,
   orderOperation, openDishDetails, closeDishDetails, showProfileEdit, hideProfileEdit, saveProfile,
+  copyPickupCode, hideOrderConfirmation,
   onLogout() {
     ++menuVersion;
     ++ordersVersion;
     CART = {};
+    lastConfirmedOrderId = null;
+    hideOrderConfirmation();
     DISHES = [];
     activeOrders = [];
     eta.clear();

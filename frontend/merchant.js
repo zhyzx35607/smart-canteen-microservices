@@ -9,6 +9,11 @@ var MC = localStorage.getItem("_counter") || "C01"; // 当前窗口
 let MF = "PAID";
 let ordersVersion = 0;
 let menuVersion = 0;
+let pickupWindowsVersion = 0;
+let merchantOrders = [];
+let substitutionOrderId = null;
+let substitutionItems = [];
+let substitutionDishes = [];
 const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var DA_DISHES = []; // 菜品管理列表
 var MA_DISHES = []; // 菜单发布菜品列表
@@ -75,8 +80,11 @@ async function loadMerchantOrders() {
     document.getElementById("merchant-order-list").textContent = result.message;
     return;
   }
+  merchantOrders = result.data.records || [];
+  renderQueueSummary(merchantOrders);
   const acceptedStatuses = MF === "CLOSED" ? ["CANCELLED", "TIMEOUT_CLOSED"] : [MF];
-  renderMerchantOrders(result.data.records.filter(order => order.counterId === MC && acceptedStatuses.includes(order.status)));
+  renderMerchantOrders(merchantOrders.filter(order => order.counterId === MC && acceptedStatuses.includes(order.status)));
+  await loadPickupWindowCapacity(merchantId);
 }
 
 function filterMerchant(status) {
@@ -88,7 +96,19 @@ function filterMerchant(status) {
 
 function renderOrderItems(o) {
   if (!o.items || o.items.length === 0) return "";
-  return '<div class="oitems">' + o.items.map(function (it) { return escapeHtml(it.dishNameSnapshot) + " × " + it.quantity; }).join("、") + '</div>';
+  return '<div class="oitems">' + o.items.map(function (it) {
+    return `<span>${escapeHtml(it.dishNameSnapshot)} × ${Number(it.quantity)}</span>`;
+  }).join("、") + '</div>';
+}
+
+function renderQueueSummary(orders) {
+  const counts = {
+    PAID: orders.filter(order => order.status === "PAID").length,
+    PREPARING: orders.filter(order => order.status === "PREPARING").length,
+    READY_FOR_PICKUP: orders.filter(order => order.status === "READY_FOR_PICKUP").length
+  };
+  document.getElementById("merchant-queue-summary").innerHTML =
+    `<span>待制作 ${counts.PAID}</span><span>制作中 ${counts.PREPARING}</span><span>待取餐 ${counts.READY_FOR_PICKUP}</span>`;
 }
 
 function renderMerchantOrders(os) {
@@ -101,6 +121,7 @@ function renderMerchantOrders(os) {
     if (o.pickupCode) html += ' | <span class="pc">' + escapeHtml(o.pickupCode) + '</span>';
     html += '</div>';
     html += renderOrderItems(o);
+    if (o.cancelReason) html += `<p class="od">处理说明：${escapeHtml(o.cancelReason)}</p>`;
     html += '<div class="ab">' + merchantActions(o) + '</div></div>';
     return html;
   }).join("");
@@ -108,9 +129,14 @@ function renderMerchantOrders(os) {
 
 function merchantActions(order) {
   const id = Number(order.id);
-  if (order.status === "PAID") return `<button class="bt bt-i bt-sm" onclick="merchantOp(this,${id},'accept')">开始制作</button>`;
-  if (order.status === "PREPARING") return `<button class="bt bt-s bt-sm" onclick="merchantOp(this,${id},'ready')">标记为可取</button>`;
-  return "";
+  const actions = [];
+  if (order.status === "PAID") actions.push(`<button class="bt bt-i bt-sm" onclick="merchantOp(this,${id},'accept')">开始制作</button>`);
+  if (order.status === "PREPARING") actions.push(`<button class="bt bt-s bt-sm" onclick="merchantOp(this,${id},'ready')">标记为可取</button>`);
+  if (["PAID", "PREPARING"].includes(order.status)) {
+    actions.push(`<button class="bt bt-o bt-sm" onclick="openSubstituteForm(${id})">提供替代菜品</button>`);
+    actions.push(`<button class="bt bt-g bt-sm" onclick="cancelUnavailableOrder(this,${id})">缺货取消订单</button>`);
+  }
+  return actions.join("");
 }
 
 async function merchantOp(button, id, action) {
@@ -118,7 +144,130 @@ async function merchantOp(button, id, action) {
   try {
     const result = await api(`/api/order/orders/${id}/${action}`, { method: "PUT" });
     if (result.code !== 0) { toast(result.message, "er"); return; }
-    toast(statusLabel(result.data.status));
+    toast(action === "ready" && result.data.pickupCode
+      ? `订单已备好，取餐码 ${result.data.pickupCode}`
+      : statusLabel(result.data.status));
+    await loadMerchantOrders();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadPickupWindowCapacity(merchantId) {
+  const request = ++pickupWindowsVersion;
+  const container = document.getElementById("pickup-window-capacity");
+  const result = await api(`/api/order/orders/pickup-windows?merchantId=${merchantId}`);
+  if (request !== pickupWindowsVersion || MC !== MERCHANTS[merchantId]?.counter || CT !== "merchant") return;
+  if (result.code !== 0) {
+    container.innerHTML = `<p class="od">${escapeHtml(result.message || "取餐时段暂不可用")}</p>`;
+    return;
+  }
+  const slots = result.data.slots || [];
+  if (slots.length === 0) {
+    container.innerHTML = '<p class="od">今日没有可预约的取餐时段</p>';
+    return;
+  }
+  container.innerHTML = slots.map(slot => `
+    <article class="pickup-slot">
+      <strong>${escapeHtml(slot.label || `${slot.start}–${slot.end}`)}</strong>
+      <p>已预约 ${Math.max(0, Number(slot.capacity) - Number(slot.remaining))} · 剩余 ${Number(slot.remaining)}</p>
+      <form class="window-capacity-form" data-window="${escapeHtml(slot.value)}">
+        <label for="capacity-${escapeHtml(slot.value)}">容量</label>
+        <input id="capacity-${escapeHtml(slot.value)}" name="capacity" type="number" min="1" max="500" step="1" value="${Number(slot.capacity)}" required>
+        <button class="bt bt-i bt-sm" type="submit">保存</button>
+      </form>
+    </article>`).join("");
+  container.querySelectorAll(".window-capacity-form").forEach(form => {
+    form.addEventListener("submit", updatePickupWindowCapacity);
+  });
+}
+
+async function updatePickupWindowCapacity(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button");
+  const capacity = form.elements.capacity.valueAsNumber;
+  if (button.disabled || !Number.isSafeInteger(capacity) || capacity < 1 || capacity > 500) return;
+  const merchantId = Object.keys(MERCHANTS).find(id => MERCHANTS[id].counter === MC);
+  button.disabled = true;
+  try {
+    const result = await api(`/api/order/orders/pickup-windows?merchantId=${merchantId}`, {
+      method: "PUT",
+      body: JSON.stringify({ pickupWindow: form.dataset.window, capacity })
+    });
+    if (result.code !== 0) { toast(result.message, "er"); return; }
+    toast("取餐时段容量已更新");
+    await loadMerchantOrders();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function openSubstituteForm(orderId) {
+  const order = merchantOrders.find(entry => Number(entry.id) === orderId);
+  if (!order) { toast("订单已更新，请刷新后重试", "er"); return; }
+  const merchantId = order.merchantId || Object.keys(MERCHANTS).find(id => MERCHANTS[id].counter === MC);
+  const menu = await api(`/api/menu/daily?merchantId=${merchantId}`);
+  if (menu.code !== 0) { toast(menu.message || "无法加载今日菜单", "er"); return; }
+  substitutionOrderId = orderId;
+  substitutionItems = order.items || [];
+  substitutionDishes = (menu.data.items || []).filter(dish => Number(dish.stockLeft) > 0);
+  if (substitutionItems.length === 0 || substitutionDishes.length < 2) {
+    toast("没有可用的替代菜品", "er");
+    return;
+  }
+  const originalSelect = document.getElementById("substitute-original");
+  originalSelect.innerHTML = substitutionItems.map((item, index) =>
+    `<option value="${Number(item.dishId)}" ${index === 0 ? "selected" : ""}>${escapeHtml(item.dishNameSnapshot)} × ${Number(item.quantity)}</option>`
+  ).join("");
+  originalSelect.onchange = renderSubstituteChoices;
+  renderSubstituteChoices();
+  document.getElementById("substitute-modal").classList.remove("hidden");
+}
+
+function renderSubstituteChoices() {
+  const originalId = Number(document.getElementById("substitute-original").value);
+  const choices = substitutionDishes.filter(dish => Number(dish.dishId) !== originalId);
+  document.getElementById("substitute-replacement").innerHTML = choices.map(dish =>
+    `<option value="${Number(dish.dishId)}">${escapeHtml(dish.dishName)} · 余 ${Number(dish.stockLeft)}</option>`
+  ).join("");
+}
+
+function hideSubstituteForm() {
+  document.getElementById("substitute-modal").classList.add("hidden");
+  substitutionOrderId = null;
+}
+
+async function saveSubstitution() {
+  const originalDishId = Number(document.getElementById("substitute-original").value);
+  const substituteDishId = Number(document.getElementById("substitute-replacement").value);
+  const button = document.getElementById("save-substitute");
+  if (!substitutionOrderId || !originalDishId || !substituteDishId || button.disabled) return;
+  button.disabled = true;
+  try {
+    const result = await api(`/api/order/orders/${substitutionOrderId}/substitute`, {
+      method: "PUT", body: JSON.stringify({ dishId: originalDishId, substituteDishId })
+    });
+    if (result.code !== 0) { toast(result.message, "er"); return; }
+    hideSubstituteForm();
+    toast("替代方案已发送给顾客");
+    await loadMerchantOrders();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function cancelUnavailableOrder(button, orderId) {
+  if (!window.confirm("确认将此订单标记为缺货并取消？顾客会收到取消状态。")) return;
+  const reason = window.prompt("给顾客的说明", "菜品暂时售罄，商家已取消订单");
+  if (reason === null || !reason.trim() || button.disabled) return;
+  button.disabled = true;
+  try {
+    const result = await api(`/api/order/orders/${orderId}/cancel?reason=${encodeURIComponent(reason.trim())}`, {
+      method: "PUT"
+    });
+    if (result.code !== 0) { toast(result.message, "er"); return; }
+    toast("订单已取消，顾客可在订单记录中查看说明");
     await loadMerchantOrders();
   } finally {
     button.disabled = false;

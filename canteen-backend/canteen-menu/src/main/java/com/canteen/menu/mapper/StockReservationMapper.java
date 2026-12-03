@@ -27,4 +27,10 @@ public interface StockReservationMapper {
 
     @Update("UPDATE stock_reservation SET state = 'RESTORED' WHERE order_id = #{orderId}")
     void restore(long orderId);
+
+    @Update("""
+            UPDATE stock_reservation SET quantities = #{quantities}
+            WHERE order_id = #{orderId} AND state = 'RESERVED'
+            """)
+    int replaceQuantities(@Param("orderId") long orderId, @Param("quantities") String quantities);
 }

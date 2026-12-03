@@ -3,6 +3,7 @@ package com.canteen.menu.service;
 import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.ResultCode;
 import com.canteen.menu.dto.StockDeductRequest;
+import com.canteen.menu.dto.StockReplaceRequest;
 import com.canteen.menu.entity.DailyMenuItem;
 import com.canteen.menu.mapper.DailyMenuItemMapper;
 import com.canteen.menu.mapper.DishMapper;
@@ -34,6 +35,7 @@ public class StockService {
     private static final Duration CACHE_LIFETIME = Duration.ofDays(7);
     private static final DefaultRedisScript<Long> RESERVE = script("reserve-stock.lua");
     private static final DefaultRedisScript<Long> RESTORE = script("restore-stock.lua");
+    private static final DefaultRedisScript<Long> REPLACE = script("replace-stock.lua");
 
     private final StringRedisTemplate redis;
     private final DishMapper dishMapper;
@@ -103,6 +105,55 @@ public class StockService {
             change(row, quantities.get(row.getDishId()));
         }
         reservations.restore(request.getOrderId());
+    }
+
+    @Transactional
+    public boolean replace(StockReplaceRequest request) {
+        var date = LocalDate.parse(request.getBusinessDate());
+        var current = replacementQuantities(request.getCurrentItems());
+        var replacement = replacementQuantities(request.getReplacementItems());
+        var reservation = reservations.lock(request.getOrderId());
+        if (reservation == null || !date.equals(reservation.businessDate())
+                || !"RESERVED".equals(reservation.state())) {
+            return false;
+        }
+        if (replacement.toString().equals(reservation.quantities())) {
+            return true;
+        }
+        verifyReservation(reservation, date, current);
+
+        var allDishIds = new java.util.TreeSet<Long>();
+        allDishIds.addAll(current.keySet());
+        allDishIds.addAll(replacement.keySet());
+        List<DailyMenuItem> rows = allDishIds.stream()
+                .map(dishId -> menuItems.lockStock(dishId, date))
+                .filter(Objects::nonNull)
+                .toList();
+        if (rows.size() != allDishIds.size()) {
+            return false;
+        }
+
+        var keys = replacementStockKeys(request.getOrderId(), date, rows);
+        var args = replacementStockArguments(current, replacement, rows);
+        Long result = redis.execute(REPLACE, keys, args.toArray(String[]::new));
+        if (result == null) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+        }
+        if (result == 0) {
+            return false;
+        }
+        clearCacheAfterRollback(keys);
+        for (var row : rows) {
+            int delta = current.getOrDefault(row.getDishId(), 0)
+                    - replacement.getOrDefault(row.getDishId(), 0);
+            if (delta != 0) {
+                change(row, delta);
+            }
+        }
+        if (reservations.replaceQuantities(request.getOrderId(), replacement.toString()) != 1) {
+            throw new IllegalStateException("Could not update stock reservation for order " + request.getOrderId());
+        }
+        return true;
     }
 
     public record StockView(long dishId, int stockLeft, int threshold, boolean replenishmentSuggested) {}
@@ -227,11 +278,12 @@ public class StockService {
     }
 
     private static TreeMap<Long, Integer> quantities(StockDeductRequest request) {
+        var items = request.getItems();
         var quantities = new TreeMap<Long, Integer>();
-        if (request.getItems() == null || request.getItems().isEmpty()) {
+        if (items == null || items.isEmpty()) {
             throw new IllegalArgumentException("库存明细不能为空");
         }
-        for (var item : request.getItems()) {
+        for (var item : items) {
             if (item.getDishId() == null || item.getDishId() <= 0 || item.getQuantity() == null
                     || item.getQuantity() <= 0) {
                 throw new IllegalArgumentException("库存明细必须包含有效菜品与正数数量");
@@ -239,6 +291,42 @@ public class StockService {
             quantities.merge(item.getDishId(), item.getQuantity(), Math::addExact);
         }
         return quantities;
+    }
+
+    private static TreeMap<Long, Integer> replacementQuantities(List<StockReplaceRequest.StockItem> items) {
+        var quantities = new TreeMap<Long, Integer>();
+        if (items == null || items.isEmpty()) {
+            throw new IllegalArgumentException("库存明细不能为空");
+        }
+        for (var item : items) {
+            if (item.getDishId() == null || item.getDishId() <= 0 || item.getQuantity() == null
+                    || item.getQuantity() <= 0) {
+                throw new IllegalArgumentException("库存明细必须包含有效菜品与正数数量");
+            }
+            quantities.merge(item.getDishId(), item.getQuantity(), Math::addExact);
+        }
+        return quantities;
+    }
+
+    private static List<String> replacementStockKeys(long orderId, LocalDate date, List<DailyMenuItem> rows) {
+        var keys = new ArrayList<String>();
+        keys.add("stock:{" + date + "}:order:" + orderId);
+        for (var row : rows) {
+            keys.add(cacheKey(date, row.getDishId()));
+        }
+        return keys;
+    }
+
+    private static List<String> replacementStockArguments(TreeMap<Long, Integer> current,
+                                                            TreeMap<Long, Integer> replacement,
+                                                            List<DailyMenuItem> rows) {
+        var args = new ArrayList<String>();
+        for (var row : rows) {
+            args.add(String.valueOf(current.getOrDefault(row.getDishId(), 0)));
+            args.add(String.valueOf(replacement.getOrDefault(row.getDishId(), 0)));
+            args.add(String.valueOf(row.getStockLeft()));
+        }
+        return args;
     }
 
     private static List<String> stockKeys(StockDeductRequest request, LocalDate date, List<DailyMenuItem> rows) {

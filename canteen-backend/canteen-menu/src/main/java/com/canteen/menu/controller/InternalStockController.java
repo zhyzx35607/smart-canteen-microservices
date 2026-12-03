@@ -2,6 +2,7 @@ package com.canteen.menu.controller;
 
 import com.canteen.common.result.Result;
 import com.canteen.menu.dto.StockDeductRequest;
+import com.canteen.menu.dto.StockReplaceRequest;
 import com.canteen.menu.service.StockService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,6 +41,13 @@ public class InternalStockController {
         validateInternalToken(token);
         boolean success = stockService.deduct(req);
         return Result.success(success);
+    }
+
+    @PostMapping("/replace")
+    public Result<Boolean> replace(@RequestHeader("X-Internal-Token") String token,
+                                   @RequestBody StockReplaceRequest req) {
+        validateInternalToken(token);
+        return Result.success(stockService.replace(req));
     }
 
     @PostMapping("/restore")
