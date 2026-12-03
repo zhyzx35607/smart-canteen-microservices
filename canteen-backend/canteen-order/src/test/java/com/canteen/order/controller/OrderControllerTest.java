@@ -62,6 +62,7 @@ class OrderControllerTest {
 
         PlaceOrderRequest req = new PlaceOrderRequest();
         req.setMerchantId(1L);
+        req.setPickupWindow("11:00-11:30");
         PlaceOrderRequest.OrderItemDTO item = new PlaceOrderRequest.OrderItemDTO();
         item.setDishId(1L);
         item.setQuantity(2);

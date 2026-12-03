@@ -176,6 +176,27 @@ body{
   margin-top:12px;padding-top:12px;
   border-top:2px solid var(--b);font-weight:700;font-size:1.1em;
 }
+.pickup-window{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  margin-top:16px;padding:14px 16px;background:#fff;border:1px solid var(--b);border-radius:var(--rs)
+}
+.pickup-window strong{font-size:.9em}
+.pickup-window p{font-size:.78em;color:var(--tl);margin-top:2px}
+.pickup-window select{
+  min-width:12rem;max-width:100%;padding:9px 12px;border:2px solid var(--b);
+  border-radius:var(--rs);background:#fff;color:var(--t);font:inherit
+}
+.pickup-window select:focus{outline:2px solid var(--p);outline-offset:1px}
+.pickup-window select:disabled{background:#f5f5f5;color:var(--tl)}
+.order-progress{display:flex;align-items:center;gap:0;margin:14px 0 8px;color:var(--tl);font-size:.76em}
+.order-progress .step{display:flex;align-items:center;gap:6px;flex:1;position:relative}
+.order-progress .step:not(:last-child)::after{content:"";height:2px;background:var(--b);flex:1;margin:0 7px}
+.order-progress .step.done:not(:last-child)::after{background:var(--s)}
+.order-progress .dot{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;background:#eee;font-weight:700}
+.order-progress .done{color:var(--s);font-weight:600}
+.order-progress .done .dot{background:#d5f5e3;color:#168447}
+.order-closed{color:var(--tl);font-size:.82em;margin:12px 0 6px}
+.pickup-code-card{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--tl);font-size:.84em}
 
 /* Order Cards */
 .oc{
@@ -294,4 +315,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
   .cc-select button{flex:1 1 9rem;padding:10px 12px}
   .cart{position:static}
   .pickup-form label{flex-basis:100%}
+  .pickup-window{align-items:stretch;flex-direction:column;gap:8px}
+  .pickup-window select{width:100%}
+  .order-progress{font-size:.65em}
+  .order-progress .step{gap:3px}
+  .order-progress .step:not(:last-child)::after{margin:0 3px}
 }

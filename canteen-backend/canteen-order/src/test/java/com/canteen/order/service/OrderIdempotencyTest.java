@@ -28,6 +28,7 @@ class OrderIdempotencyTest {
     @Mock OrderItemMapper itemMapper;
     @Mock MenuDishClient dishClient;
     @Mock MenuMerchantClient merchantClient;
+    @Mock MenuDailyClient dailyMenuClient;
     @Mock MenuServiceClient menuClient;
     @Mock PickupServiceClient pickupClient;
     @Mock OrderStateMachine states;
@@ -36,13 +37,14 @@ class OrderIdempotencyTest {
     OrderService service;
 
     @BeforeEach void setUp() {
-        service = new OrderService(orderMapper, itemMapper, dishClient, merchantClient, menuClient,
+        service = new OrderService(orderMapper, itemMapper, dishClient, merchantClient, dailyMenuClient, menuClient,
                 pickupClient, states, redis, rocketMQ);
     }
 
     private PlaceOrderRequest request(int quantity) {
         var request = new PlaceOrderRequest();
         request.setMerchantId(1L);
+        request.setPickupWindow("11:00-11:30");
         var item = new PlaceOrderRequest.OrderItemDTO();
         item.setDishId(2L);
         item.setQuantity(quantity);
@@ -74,7 +76,7 @@ class OrderIdempotencyTest {
 
     @Test void replaysMatchingExistingOrderWithoutDownstreamCalls() {
         var req = request(1);
-        var fingerprint = cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:{2=1}");
+        var fingerprint = cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:11:00-11:30:{2=1}");
         when(orderMapper.selectOne(any())).thenReturn(existing(fingerprint));
         when(itemMapper.selectList(any())).thenReturn(List.of(new OrderItem()));
         assertEquals(12L, service.placeOrder(1L, req, "same-key").getId());
@@ -89,6 +91,7 @@ class OrderIdempotencyTest {
     @Test void fingerprintIgnoresOrderLineOrdering() {
         var one = new PlaceOrderRequest();
         one.setMerchantId(1L);
+        one.setPickupWindow("11:00-11:30");
         var first = new PlaceOrderRequest.OrderItemDTO();
         first.setDishId(2L);
         first.setQuantity(1);
@@ -96,7 +99,7 @@ class OrderIdempotencyTest {
         second.setDishId(1L);
         second.setQuantity(2);
         one.setItems(List.of(first, second));
-        String f1 = cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:{1=2, 2=1}");
+        String f1 = cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:11:00-11:30:{1=2, 2=1}");
         when(orderMapper.selectOne(any())).thenReturn(existing(f1));
         when(itemMapper.selectList(any())).thenReturn(List.of());
         assertDoesNotThrow(() -> service.placeOrder(1L, one, "same-key"));
@@ -105,6 +108,7 @@ class OrderIdempotencyTest {
     @Test void fingerprintAggregatesRepeatedDishLines() {
         var one = new PlaceOrderRequest();
         one.setMerchantId(1L);
+        one.setPickupWindow("11:00-11:30");
         var first = new PlaceOrderRequest.OrderItemDTO();
         first.setDishId(2L);
         first.setQuantity(1);
@@ -113,16 +117,22 @@ class OrderIdempotencyTest {
         second.setQuantity(2);
         one.setItems(List.of(first, second));
         when(orderMapper.selectOne(any())).thenReturn(existing(
-                cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:{2=3}")));
+                cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:11:00-11:30:{2=3}")));
         when(itemMapper.selectList(any())).thenReturn(List.of());
         assertDoesNotThrow(() -> service.placeOrder(1L, one, "same-key"));
     }
 
     @Test void requestFingerprintContainsMerchant() {
         when(orderMapper.selectOne(any())).thenReturn(existing(
-                cn.hutool.crypto.digest.DigestUtil.sha256Hex("2:{2=1}")));
+                cn.hutool.crypto.digest.DigestUtil.sha256Hex("2:11:00-11:30:{2=1}")));
         var req = request(1);
         req.setMerchantId(1L);
         assertThrows(BusinessException.class, () -> service.placeOrder(1L, req, "same-key"));
+    }
+
+    @Test void requestFingerprintContainsPickupWindow() {
+        when(orderMapper.selectOne(any())).thenReturn(existing(
+                cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:12:00-12:30:{2=1}")));
+        assertThrows(BusinessException.class, () -> service.placeOrder(1L, request(1), "same-key"));
     }
 }

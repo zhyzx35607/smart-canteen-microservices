@@ -52,6 +52,10 @@
     <div class="cart" id="cart-panel">
       <h3>🛒 购物车 <span id="cart-count" class="badge">0</span></h3>
       <div id="cart-items"><div style="color:var(--tl);font-size:.85em">购物车空空如也，快选几道美食吧~</div></div>
+      <div class="pickup-window">
+        <div><strong>预约取餐时段</strong><p id="pickup-window-date">正在查看余量…</p></div>
+        <select id="pickup-window" aria-label="选择取餐时段" disabled><option>正在加载时段…</option></select>
+      </div>
       <div class="ctt"><span>合计</span><span style="color:var(--p)">¥<span id="cart-total">0.00</span></span></div>
       <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
         <button id="checkout" class="bt bt-p bt-bl" onclick="placeOrder()" style="flex:1">📦 立即下单</button>

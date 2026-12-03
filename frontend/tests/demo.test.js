@@ -5,7 +5,7 @@ import {
 import { demoMode } from "../common/runtime.js";
 import { etaDeadline, formatEta, formatQueueEta } from "../common/queue.js";
 
-const orderBody = { merchantId: 1, items: [{ dishId: 1, quantity: 2 }] };
+const orderBody = { merchantId: 1, pickupWindow: "11:30-12:00", items: [{ dishId: 1, quantity: 2 }] };
 const post = (path, body, key = "request-1") =>
   demoRequest(state, path, {
     method: "POST", headers: { "Idempotency-Key": key }, body
@@ -29,6 +29,12 @@ describe("menu inventory", () => {
   it("filters menu by merchant", () => {
     expect(demoRequest(state, "/api/menu/daily?merchantId=2").data.items)
       .toHaveLength(2);
+  });
+
+  it("shows lunch pickup availability for each merchant", () => {
+    const slots = demoRequest(state, "/api/order/orders/pickup-windows?merchantId=1").data.slots;
+    expect(slots).toHaveLength(3);
+    expect(slots[0]).toMatchObject({ start: "11:30", end: "12:00", remaining: 12, capacity: 12 });
   });
 
   it("lists only requested merchant dishes", () => {
@@ -87,7 +93,12 @@ describe("idempotent checkout and inventory", () => {
   });
 
   it("creates an unpaid order with an idempotency key", () => {
-    expect(post("/api/order/orders", orderBody).data.status).toBe("CREATED");
+    expect(post("/api/order/orders", orderBody).data).toMatchObject({ status: "CREATED", pickupWindow: "11:30-12:00" });
+  });
+
+  it("rejects a full or invalid pickup window before reserving food", () => {
+    expect(post("/api/order/orders", { ...orderBody, pickupWindow: "10:00-10:30" }).code).toBe(409);
+    expect(state.dishes[0].stock).toBe(32);
   });
 
   it("returns the existing order for the same request key", () => {

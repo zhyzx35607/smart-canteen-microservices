@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 import java.util.List;
@@ -15,6 +16,9 @@ public class PlaceOrderRequest {
 
     @NotNull(message = "商户ID不能为空")
     private Long merchantId;
+
+    @NotBlank(message = "请选择取餐时段")
+    private String pickupWindow;
 
     @NotEmpty(message = "订单明细不能为空")
     @Size(max = 50)

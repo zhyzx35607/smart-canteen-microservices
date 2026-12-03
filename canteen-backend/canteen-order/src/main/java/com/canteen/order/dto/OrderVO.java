@@ -12,6 +12,7 @@ public class OrderVO {
     private Long userId;
     private Long merchantId;
     private String counterId;
+    private String pickupWindow;
     private String status;
     private Integer totalCents;
     private Integer paidCents;

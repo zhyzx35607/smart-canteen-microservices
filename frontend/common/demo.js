@@ -2,6 +2,10 @@ import { demoMode, setDemoMode } from "./runtime.js";
 const STATE_KEY = "canteen-demo-v2";
 const MODE_KEY = "canteen-demo-mode";
 const windows = ["C01", "C02", "C03"];
+const pickupSlots = [
+  ["11:30", "12:00"], ["12:00", "12:30"], ["12:30", "13:00"]
+];
+const pickupCapacity = 12;
 
 const seedDishes = [
   [1, 1, "晨星椒香鸡饭", 1580, 32, 65],
@@ -25,6 +29,18 @@ export function createDemo(now = Date.now()) {
 const success = data => ({ code: 0, data });
 const failure = (message, code = 40000) => ({ code, message });
 const page = records => success({ records, total: records.length });
+
+function availablePickupSlots(state, merchantId, now) {
+  const date = new Date(now).toISOString().slice(0, 10);
+  return pickupSlots.map(([start, end]) => {
+    const value = `${start}-${end}`;
+    const booked = state.orders.filter(order => order.merchantId === merchantId
+      && order.pickupWindow === value
+      && new Date(order.createdAt).toISOString().slice(0, 10) === date
+      && !["CANCELLED", "TIMEOUT_CLOSED"].includes(order.status)).length;
+    return { start, end, label: `${start}–${end}`, remaining: Math.max(0, pickupCapacity - booked), capacity: pickupCapacity };
+  });
+}
 
 export function estimateQueue(state, counterId, now) {
   let backlog = 0;
@@ -62,6 +78,11 @@ function place(state, data, key, now, simulated = false) {
   }
   const counterId = windows[data.merchantId - 1];
   if (!counterId || !Array.isArray(data.items) || !data.items.length) return failure("请选择菜品");
+  const slots = availablePickupSlots(state, data.merchantId, now);
+  const defaultSlot = simulated ? slots.find(slot => slot.remaining > 0) : null;
+  const pickupWindow = data.pickupWindow || (defaultSlot ? `${defaultSlot.start}-${defaultSlot.end}` : "");
+  const selectedSlot = slots.find(slot => `${slot.start}-${slot.end}` === pickupWindow);
+  if (!selectedSlot || selectedSlot.remaining <= 0) return failure("所选取餐时段已约满，请重新选择", 409);
   const quantities = new Map();
   for (const { dishId, quantity } of data.items) {
     if (!Number.isSafeInteger(quantity) || quantity < 1) return failure("菜品数量无效");
@@ -73,7 +94,7 @@ function place(state, data, key, now, simulated = false) {
   for (const [dish, quantity] of selection) dish.stock -= quantity;
   const order = {
     id: state.nextOrderId++, counterId, merchantId: data.merchantId, userId: simulated ? 2 : 1,
-    status: "CREATED", createdAt: now,
+    status: "CREATED", createdAt: now, pickupWindow,
     totalCents: selection.reduce((total, [dish, quantity]) => total + dish.priceCents * quantity, 0),
     prepSeconds: Math.max(...selection.map(([dish]) => dish.prepSeconds)),
     items: selection.map(([dish, quantity]) => ({ dishId: dish.id, dishNameSnapshot: dish.name, quantity }))
@@ -129,6 +150,10 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
   if (service === "order" && resource === "orders") {
     if (method === "POST") return place(state, data, new Headers(headers).get("Idempotency-Key"), now);
     if (method === "PUT") return transition(state, order, action, now);
+    if (method === "GET" && id === "pickup-windows") {
+      if (!windows[merchantId - 1]) return failure("窗口不存在", 404);
+      return success({ date: new Date(now).toISOString().slice(0, 10), slots: availablePickupSlots(state, merchantId, now) });
+    }
     if (id) return order ? success(order) : failure("订单不存在", 404);
     return page(state.orders.filter(entry =>
       (merchant || entry.userId === 1) && (!merchantId || entry.merchantId === merchantId)).reverse());

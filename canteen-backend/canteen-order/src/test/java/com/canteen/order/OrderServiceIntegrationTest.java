@@ -6,6 +6,7 @@ import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.dto.StockDeductRequest;
 import com.canteen.order.entity.Order;
 import com.canteen.order.feign.MenuDishClient;
+import com.canteen.order.feign.MenuDailyClient;
 import com.canteen.order.feign.MenuMerchantClient;
 import com.canteen.order.feign.MenuServiceClient;
 import com.canteen.order.feign.PickupServiceClient;
@@ -27,6 +28,9 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -56,6 +60,12 @@ import static org.mockito.Mockito.when;
 @Sql(scripts = "classpath:schema-order-test.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class OrderServiceIntegrationTest {
 
+    private static final LocalTime PICKUP_START = LocalTime.now().withMinute((LocalTime.now().getMinute() / 30) * 30)
+            .withSecond(0).withNano(0);
+    private static final String PICKUP_START_TEXT = PICKUP_START.format(DateTimeFormatter.ofPattern("HH:mm"));
+    private static final String PICKUP_END_TEXT = PICKUP_START.plusMinutes(30).format(DateTimeFormatter.ofPattern("HH:mm"));
+    private static final String PICKUP_WINDOW = PICKUP_START_TEXT + "-" + PICKUP_END_TEXT;
+
     @Autowired
     private OrderService orderService;
 
@@ -64,6 +74,9 @@ class OrderServiceIntegrationTest {
 
     @MockBean
     private MenuDishClient menuDishClient;
+
+    @MockBean
+    private MenuDailyClient menuDailyClient;
 
     @MockBean
     private MenuServiceClient menuServiceClient;
@@ -97,11 +110,17 @@ class OrderServiceIntegrationTest {
                 .thenReturn(true);
         // Default: pickup code generation returns 1
         lenient().when(valueOperations.increment(anyString())).thenReturn(1L);
+        MenuDailyClient.DailyMenuInfo menu = new MenuDailyClient.DailyMenuInfo();
+        menu.setBizDate(LocalDate.now());
+        menu.setSellStart(PICKUP_START);
+        menu.setSellEnd(PICKUP_START.plusHours(1));
+        lenient().when(menuDailyClient.getTodayMenu(anyLong())).thenReturn(Result.success(menu));
     }
 
     private PlaceOrderRequest buildRequest() {
         PlaceOrderRequest req = new PlaceOrderRequest();
         req.setMerchantId(1L);
+        req.setPickupWindow(PICKUP_WINDOW);
         PlaceOrderRequest.OrderItemDTO item = new PlaceOrderRequest.OrderItemDTO();
         item.setDishId(1L);
         item.setQuantity(2);
@@ -132,6 +151,7 @@ class OrderServiceIntegrationTest {
         assertThat(result).isNotNull();
         assertThat(result.getStatus()).isEqualTo(Order.STATUS_CREATED);
         assertThat(result.getTotalCents()).isEqualTo(2400);
+        assertThat(result.getPickupWindow()).isEqualTo(PICKUP_WINDOW);
         assertThat(result.getUserId()).isEqualTo(1L);
 
         Order dbOrder = orderMapper.selectById(result.getId());
@@ -184,6 +204,7 @@ class OrderServiceIntegrationTest {
         OrderVO ready = orderService.readyForPickup(placed.getId());
         assertThat(ready.getStatus()).isEqualTo(Order.STATUS_WAITING_PICKUP);
         assertThat(ready.getPickupCode()).isNotNull();
+        assertThat(orderService.getOrderDetail(placed.getId()).getStatus()).isEqualTo(Order.STATUS_READY_FOR_PICKUP);
     }
 
     @Test
@@ -226,6 +247,30 @@ class OrderServiceIntegrationTest {
         assertThat(detail.getItems()).isNotEmpty();
         assertThat(detail.getItems().get(0).getDishNameSnapshot()).isEqualTo("宫保鸡丁");
         assertThat(detail.getItems().get(0).getUnitPrice()).isEqualTo(1500);
+    }
+
+    @Test
+    @DisplayName("集成: 今日菜单生成剩余容量并在下单后扣减")
+    void pickupWindowAvailabilityReflectsOrders() {
+        MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
+        dish.setId(1L);
+        dish.setName("宫保鸡丁");
+        dish.setPriceCents(1200);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(1L)).thenReturn(Result.success(dish));
+        when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
+        when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
+        when(streamBridge.send(any(), any())).thenReturn(true);
+
+        var before = orderService.getPickupWindows(1L);
+        assertThat(before.getSlots()).hasSize(2);
+        assertThat(before.getSlots().get(0).getValue()).isEqualTo(PICKUP_WINDOW);
+        int remainingBefore = before.getSlots().get(0).getRemaining();
+        assertThat(remainingBefore).isGreaterThan(0);
+
+        var placed = orderService.placeOrder(1L, buildRequest(), "itg-window-001");
+        assertThat(placed.getTotalCents()).isEqualTo(2400);
+        assertThat(orderService.getPickupWindows(1L).getSlots().get(0).getRemaining()).isEqualTo(remainingBefore - 1);
     }
 
     @Test

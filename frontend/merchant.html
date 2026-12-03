@@ -60,16 +60,16 @@
         <button class="ac" onclick="filterMerchant('PAID')">待接单</button>
         <button onclick="filterMerchant('PREPARING')">制作中</button>
         <button onclick="filterMerchant('READY_FOR_PICKUP')">待取餐</button>
-        <button onclick="filterMerchant('COMPLETED')">已核销</button>
+        <button onclick="filterMerchant('COMPLETED')">已取餐</button>
         <button onclick="filterMerchant('CLOSED')">已关闭</button>
       </div>
       <div style="margin-bottom:12px">
         <button class="bt bt-i bt-sm" onclick="loadMerchantOrders()">刷新订单</button>
         <button class="bt bt-w bt-sm" id="call-next" type="button">叫下一位</button>
         <form id="pickup-form" class="pickup-form">
-          <label for="pickup-code">取餐码</label>
-          <input id="pickup-code" required autocomplete="off" placeholder="输入取餐码">
-          <button class="bt bt-s bt-sm" type="submit">核销</button>
+          <label for="pickup-code">核销取餐码</label>
+          <input id="pickup-code" required autocomplete="off" placeholder="输入顾客出示的取餐码">
+          <button class="bt bt-s bt-sm" type="submit">确认已取餐</button>
         </form>
       </div>
       <div id="merchant-order-list"></div>

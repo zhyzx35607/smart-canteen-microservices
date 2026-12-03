@@ -24,7 +24,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,11 +40,15 @@ import java.util.TreeMap;
 public class OrderService {
 
     public static final Duration PAYMENT_WINDOW = Duration.ofMinutes(30);
+    private static final int PICKUP_WINDOW_MINUTES = 30;
+    private static final int PICKUP_WINDOW_CAPACITY = 12;
+    private static final DateTimeFormatter PICKUP_TIME = DateTimeFormatter.ofPattern("HH:mm");
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final MenuDishClient menuDishClient;
     private final MenuMerchantClient menuMerchantClient;
+    private final MenuDailyClient menuDailyClient;
     private final MenuServiceClient menuServiceClient;
     private final PickupServiceClient pickupServiceClient;
     private final OrderStateMachine orderStateMachine;
@@ -59,12 +66,20 @@ public class OrderService {
             quantities.merge(item.getDishId(), item.getQuantity(), Math::addExact);
         }
         String keyHash = DigestUtil.sha256Hex(userId + ":" + idempotencyKey);
-        String fingerprint = DigestUtil.sha256Hex(req.getMerchantId() + ":" + quantities);
+        String fingerprint = DigestUtil.sha256Hex(req.getMerchantId() + ":" + req.getPickupWindow() + ":" + quantities);
         var requestQuery = new LambdaQueryWrapper<Order>()
                 .eq(Order::getUserId, userId).eq(Order::getIdempotencyKey, keyHash);
         Order existing = orderMapper.selectOne(requestQuery);
         if (existing != null) {
             return replay(existing, fingerprint);
+        }
+
+        PickupWindowsVO.Slot pickupWindow = getPickupWindows(req.getMerchantId()).getSlots().stream()
+                .filter(slot -> slot.getValue().equals(req.getPickupWindow()))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, "所选取餐时段不可用"));
+        if (pickupWindow.getRemaining() < 1) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, "所选取餐时段已约满");
         }
 
         var merchant = requireData(menuMerchantClient.getMerchant(req.getMerchantId()), ResultCode.MENU_MERCHANT_NOT_FOUND);
@@ -93,6 +108,7 @@ public class OrderService {
         order.setUserId(userId);
         order.setMerchantId(req.getMerchantId());
         order.setCounterId(merchant.getCounterId());
+        order.setPickupWindow(req.getPickupWindow());
         order.setStatus(Order.STATUS_CREATED);
         order.setTotalCents(total);
         order.setPaidCents(0);
@@ -350,6 +366,41 @@ public class OrderService {
 
     public OrderVO getOrderDetail(Long orderId) {
         return toVO(requireOrder(orderMapper.selectById(orderId)), orderItems(orderId));
+    }
+
+    public PickupWindowsVO getPickupWindows(Long merchantId) {
+        var menu = menuDailyClient.getTodayMenu(merchantId);
+        if (menu == null || menu.getData() == null) {
+            throw new BusinessException(ResultCode.MENU_MERCHANT_NOT_FOUND, "该窗口今日尚未发布菜单");
+        }
+
+        var dailyMenu = menu.getData();
+        var slots = new ArrayList<PickupWindowsVO.Slot>();
+        if (dailyMenu.getSellStart() != null && dailyMenu.getSellEnd() != null) {
+            int start = dailyMenu.getSellStart().toSecondOfDay();
+            int end = dailyMenu.getSellEnd().toSecondOfDay();
+            int roundedStart = ((start + PICKUP_WINDOW_MINUTES * 60 - 1) / (PICKUP_WINDOW_MINUTES * 60))
+                    * (PICKUP_WINDOW_MINUTES * 60);
+            for (int slotStart = roundedStart; slotStart + PICKUP_WINDOW_MINUTES * 60 <= end;
+                 slotStart += PICKUP_WINDOW_MINUTES * 60) {
+                LocalTime from = LocalTime.ofSecondOfDay(slotStart);
+                LocalTime to = from.plusMinutes(PICKUP_WINDOW_MINUTES);
+                if (!to.isAfter(LocalTime.now())) continue;
+                String fromText = from.format(PICKUP_TIME);
+                String toText = to.format(PICKUP_TIME);
+                String value = fromText + "-" + toText;
+                long booked = orderMapper.selectCount(new LambdaQueryWrapper<Order>()
+                        .eq(Order::getMerchantId, merchantId)
+                        .eq(Order::getPickupWindow, value)
+                        .ge(Order::getPlacedAt, LocalDate.now().atStartOfDay())
+                        .lt(Order::getPlacedAt, LocalDate.now().plusDays(1).atStartOfDay())
+                        .notIn(Order::getStatus, Order.STATUS_CANCELLED, Order.STATUS_TIMEOUT_CLOSED));
+                int remaining = Math.max(0, PICKUP_WINDOW_CAPACITY - Math.toIntExact(booked));
+                slots.add(new PickupWindowsVO.Slot(fromText, toText, fromText + "–" + toText,
+                        value, remaining, PICKUP_WINDOW_CAPACITY));
+            }
+        }
+        return new PickupWindowsVO(dailyMenu.getBizDate() == null ? LocalDate.now() : dailyMenu.getBizDate(), slots);
     }
 
     public Page<OrderVO> listOrders(Long userId, int page, int size) {

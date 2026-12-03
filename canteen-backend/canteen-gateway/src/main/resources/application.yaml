@@ -59,6 +59,7 @@ gateway:
     whitelist:
       - /api/menu/**
       - /api/user/auth/**
+      - /api/order/orders/pickup-windows
       - /ws/screen/**
       - /actuator/**
       - /api/pickup/queues/**

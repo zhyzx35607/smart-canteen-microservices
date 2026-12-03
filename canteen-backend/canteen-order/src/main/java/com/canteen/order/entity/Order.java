@@ -18,6 +18,8 @@ public class Order {
 
     private String counterId;
 
+    private String pickupWindow;
+
     private String status;
 
     private Integer totalCents;

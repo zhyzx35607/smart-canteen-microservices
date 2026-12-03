@@ -88,6 +88,7 @@ function renderMerchantOrders(os) {
   div.innerHTML = os.map(function (o) {
     var html = '<div class="oc"><div class="oh"><span><span class="oi">#' + Number(o.id) + '</span> <span class="os s-' + escapeHtml(o.status) + '">' + escapeHtml(statusLabel(o.status)) + '</span></span><span style="font-weight:700;color:var(--p)">¥' + (o.totalCents / 100).toFixed(2) + '</span></div>';
     html += '<div class="od">用户 #' + escapeHtml(o.userId || "?") + " | 窗口 " + escapeHtml(o.counterId || "—");
+    if (o.pickupWindow) html += ' | 预约 ' + escapeHtml(o.pickupWindow.replace("-", "–"));
     if (o.pickupCode) html += ' | <span class="pc">' + escapeHtml(o.pickupCode) + '</span>';
     html += '</div>';
     html += renderOrderItems(o);
@@ -98,8 +99,8 @@ function renderMerchantOrders(os) {
 
 function merchantActions(order) {
   const id = Number(order.id);
-  if (order.status === "PAID") return `<button class="bt bt-i bt-sm" onclick="merchantOp(this,${id},'accept')">接单</button>`;
-  if (order.status === "PREPARING") return `<button class="bt bt-s bt-sm" onclick="merchantOp(this,${id},'ready')">制作完成</button>`;
+  if (order.status === "PAID") return `<button class="bt bt-i bt-sm" onclick="merchantOp(this,${id},'accept')">开始制作</button>`;
+  if (order.status === "PREPARING") return `<button class="bt bt-s bt-sm" onclick="merchantOp(this,${id},'ready')">标记为可取</button>`;
   return "";
 }
 

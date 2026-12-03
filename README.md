@@ -157,6 +157,10 @@
 
 > 共享的 API 客户端、演示模拟器与样式位于 `common/` 目录。
 
+### 预约午餐
+
+启动现有 Java 服务和前端的本地步骤见[本地快速开始](#快速开始--本地开发)。顾客下单到窗口核销的浏览器操作，以及本地厨房账号准备方式，见[预约点餐与取餐码演示](meal-preorder/README.md)。
+
 ---
 
 ## 快速开始 — 本地开发
@@ -166,6 +170,7 @@
 - JDK 17+（推荐 Eclipse Temurin）
 - Maven 3.8+
 - Docker Desktop 或 Docker Engine + Compose
+- Node.js 22+（前端）
 - 建议 16 GB+ 内存（基础设施 + 5 个 Java 服务，至少留 8 GB 给应用）
 
 ### 1. 启动基础设施
@@ -319,13 +324,25 @@ java -jar canteen-gateway/target/canteen-gateway-1.0.0.jar
 
 每个服务看到 `Started XxxApplication in ...` 即启动成功。在 Nacos 控制台 **服务管理 → 服务列表** 中确认 5 个服务全部在线。
 
-### 5. 运行 E2E 测试
+### 5. 启动前端
+
+在另一个终端从仓库根目录运行：
 
 ```bash
-bash scripts/e2e.sh http://localhost:8080
+cd frontend
+npm ci
+npm run dev -- --host 0.0.0.0
 ```
 
-覆盖完整的注册 → 登录 → 查菜品 → 发布菜单 → 下单 → 接单 → 制作 → 入队 → 大屏 → 叫号 → 核销流程。
+打开 Vite 显示的本地地址（默认 `http://localhost:5173/`），从首页进入用户端或商家端。前端默认请求 `http://localhost:8080` 的 Java 网关。
+
+### 6. 运行 E2E 测试
+
+```bash
+MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/e2e.sh http://localhost:8080
+```
+
+脚本使用本地数据库里的 C01 演示菜单，注册一次性顾客账号、计算订单金额、支付、将该账号提升为本地演示厨房身份、标记 Ready，并用返回的取餐码核销。它只应对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
 
 ---
 

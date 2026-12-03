@@ -8,9 +8,12 @@ import { etaDeadline, formatEta } from "./common/queue.js";
 var CT = "menu";
 var DISHES = [];
 var CART = {};
+var PICKUP_SLOTS = [];
+var SELECTED_PICKUP_WINDOW = "";
 let OF = "ACTIVE";
 let submitting = false;
 let menuVersion = 0;
+let pickupWindowVersion = 0;
 let ordersVersion = 0;
 let activeOrders = [];
 const eta = new Map();
@@ -22,7 +25,7 @@ function switchTab(t) {
   CT = t;
   document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
   ["menu", "orders", "profile"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
-  if (t === "menu") loadDishes();
+  if (t === "menu") { loadDishes(); loadPickupWindows(); }
   if (t === "orders") loadOrders();
   if (t === "profile") renderProfile();
 }
@@ -38,10 +41,13 @@ function onLoginSuccess() {
 function onMenuMerchantChange() {
   SM = parseInt(document.getElementById("menu-merchant-select").value);
   CART = {};
+  SELECTED_PICKUP_WINDOW = "";
+  PICKUP_SLOTS = [];
   DISHES = [];
   renderCart();
   renderDishes();
   loadDishes();
+  loadPickupWindows();
 }
 
 // ===== 今日菜单 =====
@@ -66,6 +72,40 @@ async function loadDishes() {
   DISHES = menu.items || [];
   document.getElementById("daily-title").textContent = menu.bizDate ? "📅 " + menu.bizDate + (menu.merchantName ? " | " + menu.merchantName : "") : "";
   renderDishes();
+}
+
+async function loadPickupWindows() {
+  const request = ++pickupWindowVersion;
+  const select = document.getElementById("pickup-window");
+  const date = document.getElementById("pickup-window-date");
+  select.disabled = true;
+  select.innerHTML = '<option value="">正在加载时段…</option>';
+  date.textContent = "正在查看余量…";
+  const result = await api(`/api/order/orders/pickup-windows?merchantId=${SM}`);
+  if (request !== pickupWindowVersion) return;
+  if (result.code !== 0 || !Array.isArray(result.data?.slots)) {
+    PICKUP_SLOTS = [];
+    SELECTED_PICKUP_WINDOW = "";
+    select.innerHTML = '<option value="">暂无可预约时段</option>';
+    date.textContent = result.message || "暂时无法查看时段余量";
+    renderCart();
+    return;
+  }
+  PICKUP_SLOTS = result.data.slots;
+  date.textContent = result.data.date ? `今日 ${result.data.date} · 余量实时更新` : "可预约时段 · 余量实时更新";
+  const available = PICKUP_SLOTS.filter(slot => Number(slot.remaining) > 0);
+  if (!available.some(slot => `${slot.start}-${slot.end}` === SELECTED_PICKUP_WINDOW)) {
+    SELECTED_PICKUP_WINDOW = available.length ? `${available[0].start}-${available[0].end}` : "";
+  }
+  select.innerHTML = PICKUP_SLOTS.map(slot => {
+    const value = `${slot.start}-${slot.end}`;
+    const remaining = Number(slot.remaining) || 0;
+    const label = slot.label || `${slot.start}–${slot.end}`;
+    return `<option value="${escapeHtml(value)}" ${value === SELECTED_PICKUP_WINDOW ? "selected" : ""} ${remaining <= 0 ? "disabled" : ""}>${escapeHtml(label)} · ${remaining > 0 ? `剩余 ${remaining} 份` : "已约满"}</option>`;
+  }).join("") || '<option value="">暂无可预约时段</option>';
+  select.disabled = available.length === 0;
+  if (select.disabled) date.textContent += " · 今日时段已约满";
+  renderCart();
 }
 
 function renderDishes() {
@@ -121,6 +161,12 @@ function renderCart() {
     return s + (di ? di.priceCents * e[1] : 0);
   }, 0);
   document.getElementById("cart-total").textContent = (total / 100).toFixed(2);
+  document.getElementById("checkout").disabled = submitting || items.length === 0 || !SELECTED_PICKUP_WINDOW;
+}
+
+function onPickupWindowChange() {
+  SELECTED_PICKUP_WINDOW = document.getElementById("pickup-window").value;
+  renderCart();
 }
 
 async function placeOrder() {
@@ -128,7 +174,8 @@ async function placeOrder() {
   if (submitting) return;
   const items = Object.entries(CART).map(([dishId, quantity]) => ({ dishId: Number(dishId), quantity }));
   if (!items.length) { toast("请先选择菜品", "er"); return; }
-  const body = JSON.stringify({ merchantId: SM, items });
+  if (!SELECTED_PICKUP_WINDOW) { toast("请选择仍有余量的取餐时段", "er"); return; }
+  const body = JSON.stringify({ merchantId: SM, items, pickupWindow: SELECTED_PICKUP_WINDOW });
   const storageKey = `canteen-checkout-${demoMode() ? "demo" : (session.user?.id ?? "current")}`;
   const last = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
   const key = last?.body === body ? last.key : Array.from(
@@ -143,7 +190,7 @@ async function placeOrder() {
     });
     if (result.code !== 0) {
       if ([401, 409, 20001, 20002, 30005].includes(result.code)) sessionStorage.removeItem(storageKey);
-      if ([409, 20001, 20002].includes(result.code)) await loadDishes();
+      if ([409, 20001, 20002].includes(result.code)) await Promise.all([loadDishes(), loadPickupWindows()]);
       toast(result.message, "er");
       return;
     }
@@ -151,11 +198,13 @@ async function placeOrder() {
     CART = {};
     renderCart();
     renderDishes();
-    toast("订单已创建，请支付");
+    toast(`订单已创建，预约 ${result.data.pickupWindow || SELECTED_PICKUP_WINDOW}，请确认支付`);
+    loadPickupWindows();
     filterOrders("ACTIVE");
     switchTab("orders");
   } finally {
-    submitting = checkout.disabled = false;
+    submitting = false;
+    renderCart();
   }
 }
 
@@ -213,14 +262,28 @@ function renderOrderItems(o) {
   return '<div class="oitems">' + o.items.map(function (it) { return escapeHtml(it.dishNameSnapshot) + " × " + it.quantity; }).join("、") + '</div>';
 }
 
+function renderOrderProgress(status) {
+  const steps = [
+    ["CREATED", "已下单"], ["PAID", "已支付"], ["PREPARING", "制作中"],
+    ["READY_FOR_PICKUP", "待取餐"], ["COMPLETED", "已取餐"]
+  ];
+  const current = steps.findIndex(([value]) => value === status);
+  if (current < 0) return `<p class="order-closed">${status === "CANCELLED" ? "订单已取消" : "订单已关闭"}</p>`;
+  return '<div class="order-progress" aria-label="订单进度">' + steps.map(([value, label], index) =>
+    `<span class="step ${index <= current ? "done" : ""}"><span class="dot">${index <= current ? "✓" : index + 1}</span><span>${label}</span></span>`
+  ).join("") + '</div>';
+}
+
 function renderOrders(os) {
   var div = document.getElementById("order-list");
   if (os.length === 0) { div.innerHTML = '<div class="em"><div class="ic">📭</div><p>暂无此类订单</p></div>'; return; }
   div.innerHTML = os.map(function (o) {
     var html = '<div class="oc"><div class="oh"><span><span class="oi">#' + Number(o.id) + '</span> <span class="os s-' + escapeHtml(o.status) + '">' + escapeHtml(statusLabel(o.status)) + '</span></span><span style="font-weight:700;color:var(--p)">¥' + (o.totalCents / 100).toFixed(2) + '</span></div>';
+    html += renderOrderProgress(o.status);
     html += '<div class="od">';
-    if (o.pickupCode) html += '取餐码：<span class="pc">' + escapeHtml(o.pickupCode) + '</span> ';
+    if (o.pickupWindow) html += '预约时段：<strong>' + escapeHtml(o.pickupWindow.replace("-", "–")) + '</strong> · ';
     html += '窗口：' + escapeHtml(o.counterId || "—") + '</div>';
+    if (o.pickupCode) html += '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(o.pickupCode) + '</span>' + (o.status === "READY_FOR_PICKUP" ? ' · 请前往窗口取餐' : "") + '</p>';
     if (["PAID", "PREPARING"].includes(o.status)) {
       html += `<p data-eta-order="${Number(o.id)}" data-counter="${escapeHtml(o.counterId)}"></p>`;
     }
@@ -284,7 +347,7 @@ async function saveProfile() {
 }
 
 Object.assign(window, {
-  switchTab, onLoginSuccess, onMenuMerchantChange, addCart, placeOrder, filterOrders,
+  switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, placeOrder, filterOrders,
   orderOperation, showProfileEdit, hideProfileEdit, saveProfile,
   onLogout() {
     ++menuVersion;
@@ -302,6 +365,7 @@ Object.assign(window, {
 initDemoControls();
 document.getElementById("dish-search").addEventListener("input", renderDishes);
 document.getElementById("dish-available").addEventListener("change", renderDishes);
+document.getElementById("pickup-window").addEventListener("change", onPickupWindowChange);
 const topics = counters.flatMap(counter => [`/topic/screen/${counter}`, `/topic/eta/${counter}`]);
 subscribeQueues(topics, (topic, payload) => {
   if (topic?.startsWith("/topic/eta/") && Array.isArray(payload)) updateEstimates(topic.split("/").at(-1), payload, Date.now());
@@ -310,4 +374,4 @@ subscribeQueues(topics, (topic, payload) => {
 });
 setInterval(renderCountdowns, 1000);
 setInterval(loadOrders, 8000);
-initAuth().then(() => { if (!session.user) loadDishes(); });
+initAuth().then(() => { if (!session.user) loadDishes(); loadPickupWindows(); });

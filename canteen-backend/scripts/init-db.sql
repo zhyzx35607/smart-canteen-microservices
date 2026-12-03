@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS `orders` (
     `user_id` BIGINT NOT NULL,
     `merchant_id` BIGINT NOT NULL,
     `counter_id` VARCHAR(50) NOT NULL,
+    `pickup_window` VARCHAR(11) DEFAULT NULL,
     `status` VARCHAR(30) NOT NULL DEFAULT 'CREATED',
     `total_cents` INT NOT NULL,
     `paid_cents` INT NOT NULL DEFAULT 0,
@@ -162,3 +163,15 @@ INSERT IGNORE INTO `dish` (`id`, `merchant_id`, `name`, `price_cents`, `threshol
 (5, 2, '煲仔饭', 1500, 5, 500, 21),
 (6, 3, '牛肉面', 1600, 5, 520, 24),
 (7, 3, '炸酱面', 1200, 5, 480, 19);
+
+-- Demo lunch menus are available immediately after a fresh local database starts.
+SET @demo_sell_start_sec = LEAST(CEIL(TIME_TO_SEC(CURTIME()) / 1800) * 1800, 84600);
+SET @demo_sell_end_sec = LEAST(@demo_sell_start_sec + 10800, 86399);
+INSERT IGNORE INTO `daily_menu` (`merchant_id`, `biz_date`, `sell_start`, `sell_end`)
+SELECT `id`, CURDATE(), SEC_TO_TIME(@demo_sell_start_sec), SEC_TO_TIME(@demo_sell_end_sec) FROM `merchant`;
+
+INSERT IGNORE INTO `daily_menu_item` (`daily_menu_id`, `dish_id`, `stock_init`, `stock_left`)
+SELECT dm.`id`, d.`id`, 30, 30
+FROM `daily_menu` dm
+JOIN `dish` d ON d.`merchant_id` = dm.`merchant_id`
+WHERE dm.`biz_date` = CURDATE();
