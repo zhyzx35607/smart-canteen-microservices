@@ -111,6 +111,18 @@ public class DailyMenuService {
             itemVO.setDishId(item.getDishId());
             itemVO.setDishName(dish != null ? dish.getName() : "");
             itemVO.setPriceCents(dish != null ? dish.getPriceCents() : 0);
+            if (dish != null) {
+                itemVO.setIngredients(dish.getIngredients());
+                itemVO.setAllergens(dish.getAllergens());
+                itemVO.setDietaryTags(dish.getDietaryTags());
+                itemVO.setCaloriesKcal(dish.getCaloriesKcal());
+                itemVO.setProteinGrams(dish.getProteinGrams());
+                itemVO.setCarbsGrams(dish.getCarbsGrams());
+                itemVO.setFatGrams(dish.getFatGrams());
+                itemVO.setFiberGrams(dish.getFiberGrams());
+                itemVO.setSodiumMg(dish.getSodiumMg());
+                itemVO.setSugarGrams(dish.getSugarGrams());
+            }
             itemVO.setStockInit(item.getStockInit());
             itemVO.setStockLeft(item.getStockLeft());
             itemVOs.add(itemVO);

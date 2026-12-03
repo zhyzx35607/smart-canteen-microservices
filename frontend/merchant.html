@@ -147,6 +147,18 @@
       <div class="fg"><label>价格（分）</label><input id="df-price" type="number" placeholder="例如 1200 = 12.00元"></div>
       <div class="fg"><label>所属商户</label><select id="df-merchant"><option value="1">川味窗口</option><option value="2">粤式窗口</option><option value="3">面食窗口</option></select></div>
       <div class="fg"><label>库存预警阈值</label><input id="df-threshold" type="number" value="5" placeholder="默认 5"></div>
+      <div class="fg"><label for="df-ingredients">食材（用逗号分隔）</label><textarea id="df-ingredients" rows="2" placeholder="例如：鸡肉、米饭、花生"></textarea></div>
+      <div class="fg"><label for="df-allergens">过敏原（用逗号分隔）</label><input id="df-allergens" placeholder="例如：花生、牛奶"></div>
+      <div class="fg"><label for="df-dietary-tags">饮食标签（用逗号分隔）</label><input id="df-dietary-tags" placeholder="例如：素食、无麸质"></div>
+      <div class="nutrition-entry">
+        <div class="fg"><label for="df-calories">热量（千卡）</label><input id="df-calories" type="number" min="0" placeholder="每份热量"></div>
+        <div class="fg"><label for="df-protein">蛋白质（克）</label><input id="df-protein" type="number" min="0" placeholder="每份蛋白质"></div>
+        <div class="fg"><label for="df-carbs">碳水化合物（克）</label><input id="df-carbs" type="number" min="0" placeholder="每份碳水"></div>
+        <div class="fg"><label for="df-fat">脂肪（克）</label><input id="df-fat" type="number" min="0" placeholder="每份脂肪"></div>
+        <div class="fg"><label for="df-fiber">膳食纤维（克）</label><input id="df-fiber" type="number" min="0" placeholder="每份纤维"></div>
+        <div class="fg"><label for="df-sodium">钠（毫克）</label><input id="df-sodium" type="number" min="0" placeholder="每份钠含量"></div>
+        <div class="fg"><label for="df-sugar">糖（克）</label><input id="df-sugar" type="number" min="0" placeholder="每份糖"></div>
+      </div>
       <div style="display:flex;gap:10px;margin-top:16px">
         <button class="bt bt-p bt-bl" onclick="saveDish()">💾 保存</button>
         <button class="bt bt-o bt-bl" onclick="hideDishForm()">取消</button>

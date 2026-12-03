@@ -10,6 +10,7 @@ import com.canteen.menu.mapper.DishMapper;
 import com.canteen.menu.mapper.MerchantMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -63,6 +64,38 @@ class DishServiceTest {
 
         assertNotNull(vo);
         verify(dishMapper).insert(any(Dish.class));
+    }
+
+    @Test
+    void createDishPersistsDietaryInformationAndReturnsIt() {
+        Merchant merchant = new Merchant();
+        merchant.setId(1L);
+        when(merchantMapper.selectById(1L)).thenReturn(merchant);
+        when(dishMapper.insert(any(Dish.class))).thenAnswer(invocation -> {
+            Dish dish = invocation.getArgument(0);
+            dish.setId(2L);
+            return 1;
+        });
+
+        DishCreateRequest req = new DishCreateRequest();
+        req.setMerchantId(1L);
+        req.setName("Peanut noodles");
+        req.setPriceCents(900);
+        req.setIngredients("noodles, peanuts");
+        req.setAllergens("peanuts, wheat");
+        req.setDietaryTags("vegetarian");
+        req.setCaloriesKcal(520);
+        req.setProteinGrams(18);
+        req.setCarbsGrams(64);
+
+        DishVO vo = dishService.createDish(req);
+
+        ArgumentCaptor<Dish> saved = ArgumentCaptor.forClass(Dish.class);
+        verify(dishMapper).insert(saved.capture());
+        assertEquals("peanuts, wheat", saved.getValue().getAllergens());
+        assertEquals("noodles, peanuts", vo.getIngredients());
+        assertEquals(520, vo.getCaloriesKcal());
+        assertEquals(64, vo.getCarbsGrams());
     }
 
     @Test

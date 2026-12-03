@@ -58,9 +58,24 @@ describe("menu inventory", () => {
 
   it("creates a dish for merchant maintenance", () => {
     const created = demoRequest(state, "/api/menu/dishes", {
-      method: "POST", body: { name: "极光饭", merchantId: 1, priceCents: 1000 }
+      method: "POST", body: {
+        name: "花生鸡肉饭", merchantId: 1, priceCents: 1000,
+        ingredients: "鸡肉,花生,米饭", allergens: "花生", dietaryTags: "",
+        caloriesKcal: 620, proteinGrams: 25, carbsGrams: 68, fatGrams: 21,
+        fiberGrams: 5, sodiumMg: 760, sugarGrams: 4
+      }
     });
     expect(created.data.id).toBe(7);
+    const daily = demoRequest(state, "/api/menu/daily?merchantId=1").data.items;
+    expect(daily.find(dish => dish.dishId === created.data.id)).toMatchObject({
+      allergens: "花生", ingredients: "鸡肉,花生,米饭", caloriesKcal: 620, proteinGrams: 25
+    });
+  });
+
+  it("includes peanut allergy and nutrition in seeded menu data", () => {
+    expect(demoRequest(state, "/api/menu/daily?merchantId=1").data.items[0]).toMatchObject({
+      allergens: "花生", caloriesKcal: 680, proteinGrams: 28
+    });
   });
 
   it("changes shelf availability", () => {

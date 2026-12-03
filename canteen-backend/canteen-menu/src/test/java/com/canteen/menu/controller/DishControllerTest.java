@@ -82,6 +82,35 @@ class DishControllerTest {
     }
 
     @Test
+    @DisplayName("dish API returns ingredients, allergens, and nutrition")
+    void createDishReturnsDietaryInformation() throws Exception {
+        DishVO vo = new DishVO();
+        vo.setId(2L);
+        vo.setName("Peanut noodles");
+        vo.setIngredients("noodles, peanuts");
+        vo.setAllergens("peanuts, wheat");
+        vo.setDietaryTags("vegetarian");
+        vo.setCaloriesKcal(520);
+        vo.setProteinGrams(18);
+        vo.setCarbsGrams(64);
+        when(dishService.createDish(any(DishCreateRequest.class))).thenReturn(vo);
+
+        mockMvc.perform(post("/dishes")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"merchantId":1,"name":"Peanut noodles","priceCents":900,
+                                 "ingredients":"noodles, peanuts","allergens":"peanuts, wheat",
+                                 "dietaryTags":"vegetarian","caloriesKcal":520,
+                                 "proteinGrams":18,"carbsGrams":64}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ingredients").value("noodles, peanuts"))
+                .andExpect(jsonPath("$.data.allergens").value("peanuts, wheat"))
+                .andExpect(jsonPath("$.data.caloriesKcal").value(520))
+                .andExpect(jsonPath("$.data.carbsGrams").value(64));
+    }
+
+    @Test
     @DisplayName("分析端点拒绝访问其他档口")
     void analysisRejectsOtherMerchant() throws Exception {
         mockMvc.perform(get("/dishes/analysis/2").header("X-User-Role", "merchant")

@@ -3,6 +3,7 @@ package com.canteen.menu.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
@@ -33,4 +34,33 @@ public class DishCreateRequest {
     @jakarta.validation.constraints.Min(0)
     @jakarta.validation.constraints.Max(400)
     private Integer proteinGrams;
+
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(400)
+    private Integer carbsGrams;
+
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(400)
+    private Integer fatGrams;
+
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(200)
+    private Integer fiberGrams;
+
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(100000)
+    private Integer sodiumMg;
+
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(400)
+    private Integer sugarGrams;
+
+    @Size(max = 2000)
+    private String ingredients;
+
+    @Size(max = 500)
+    private String allergens;
+
+    @Size(max = 300)
+    private String dietaryTags;
 }

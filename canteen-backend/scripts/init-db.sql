@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS `dish` (
     `average_prep_seconds` INT NOT NULL DEFAULT 120,
     `calories_kcal` INT DEFAULT NULL,
     `protein_grams` INT DEFAULT NULL,
+    `carbs_grams` INT DEFAULT NULL,
+    `fat_grams` INT DEFAULT NULL,
+    `fiber_grams` INT DEFAULT NULL,
+    `sodium_mg` INT DEFAULT NULL,
+    `sugar_grams` INT DEFAULT NULL,
+    `ingredients` VARCHAR(2000) DEFAULT NULL,
+    `allergens` VARCHAR(500) DEFAULT NULL,
+    `dietary_tags` VARCHAR(300) DEFAULT NULL,
     PRIMARY KEY (`id`),
     KEY `idx_merchant_id` (`merchant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -155,14 +163,15 @@ INSERT IGNORE INTO `merchant` (`id`, `name`, `counter_id`) VALUES
 (2, '星云粤味档口', 'C02'),
 (3, '星云面食档口', 'C03');
 
-INSERT IGNORE INTO `dish` (`id`, `merchant_id`, `name`, `price_cents`, `threshold`, `calories_kcal`, `protein_grams`) VALUES
-(1, 1, '麻婆豆腐', 1200, 5, 340, 18),
-(2, 1, '回锅肉', 1800, 5, 490, 25),
-(3, 1, '水煮鱼', 2500, 3, 440, 32),
-(4, 2, '白切鸡', 2200, 5, 390, 29),
-(5, 2, '煲仔饭', 1500, 5, 500, 21),
-(6, 3, '牛肉面', 1600, 5, 520, 24),
-(7, 3, '炸酱面', 1200, 5, 480, 19);
+INSERT IGNORE INTO `dish` (`id`, `merchant_id`, `name`, `price_cents`, `threshold`, `calories_kcal`, `protein_grams`, `carbs_grams`, `fat_grams`, `fiber_grams`, `sodium_mg`, `sugar_grams`, `ingredients`, `allergens`, `dietary_tags`) VALUES
+(1, 1, '麻婆豆腐', 1200, 5, 340, 18, 22, 19, 4, 780, 3, '豆腐,猪肉,豆瓣酱,花椒', '大豆', '高蛋白'),
+(2, 1, '回锅肉', 1800, 5, 490, 25, 16, 34, 2, 920, 4, '猪肉,青椒,蒜苗,豆瓣酱', '大豆', '无麸质'),
+(3, 1, '水煮鱼', 2500, 3, 440, 32, 12, 28, 3, 1050, 2, '鱼片,豆芽,辣椒,花椒', '鱼类,大豆', '高蛋白,无麸质'),
+(4, 2, '白切鸡', 2200, 5, 390, 29, 3, 27, 0, 640, 1, '鸡肉,姜,葱', '', '高蛋白,低碳水'),
+(5, 2, '煲仔饭', 1500, 5, 500, 21, 58, 20, 2, 880, 3, '大米,腊肠,鸡蛋,酱油', '鸡蛋,大豆', ''),
+(6, 3, '牛肉面', 1600, 5, 520, 24, 67, 16, 3, 1150, 4, '牛肉,小麦面条,青菜', '含麸质', '高蛋白'),
+(7, 3, '炸酱面', 1200, 5, 480, 19, 62, 17, 4, 990, 6, '小麦面条,猪肉,黄豆酱', '含麸质,大豆', ''),
+(8, 1, '花生香辣鸡', 1900, 5, 560, 36, 24, 34, 5, 870, 5, '鸡腿肉,花生,辣椒,酱油', '花生,大豆', '高蛋白,含坚果');
 
 -- Demo lunch menus are available immediately after a fresh local database starts.
 SET @demo_sell_start_sec = LEAST(CEIL(TIME_TO_SEC(CURTIME()) / 1800) * 1800, 84600);

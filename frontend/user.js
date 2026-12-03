@@ -20,6 +20,88 @@ const eta = new Map();
 const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var SM = 1; // 当前选中的商户
 
+const ALLERGEN_ALIASES = {
+  花生: ["花生", "peanut"], 牛奶: ["牛奶", "乳制品", "milk", "dairy"],
+  鸡蛋: ["鸡蛋", "蛋类", "egg"], 麸质: ["麸质", "小麦", "gluten", "wheat"],
+  大豆: ["大豆", "黄豆", "soy", "soya"], 甲壳类: ["甲壳类", "虾", "蟹", "shellfish", "crustacean"]
+};
+const DIETARY_ALIASES = {
+  vegetarian: ["素食", "vegetarian", "纯素", "vegan"],
+  vegan: ["纯素", "vegan"],
+  "gluten-free": ["无麸质", "gluten-free"],
+  "dairy-free": ["无乳", "无乳制品", "dairy-free"]
+};
+
+function splitValues(value) {
+  const entries = Array.isArray(value) ? value : String(value || "").split(/[,，]/);
+  return entries.map(entry => String(entry).trim()).filter(Boolean);
+}
+
+function includesAny(values, aliases) {
+  return values.some(value => aliases.some(alias => value.toLocaleLowerCase().includes(alias.toLocaleLowerCase())));
+}
+
+function filteredDishes() {
+  const query = document.getElementById("dish-search").value.trim().toLocaleLowerCase();
+  const inStock = document.getElementById("dish-available").checked;
+  const excludedAllergens = [...document.querySelectorAll("[data-allergen-filter]:checked")]
+    .map(input => input.dataset.allergenFilter);
+  const dietaryPreferences = [...document.querySelectorAll("[data-dietary-filter]:checked")]
+    .map(input => input.dataset.dietaryFilter);
+  const calorieLimit = document.getElementById("calorie-limit").valueAsNumber;
+  const proteinMinimum = document.getElementById("protein-min").valueAsNumber;
+  return DISHES.filter(dish => {
+    const allergens = splitValues(dish.allergens);
+    const tags = splitValues(dish.dietaryTags);
+    return dish.dishName.toLocaleLowerCase().includes(query)
+      && (!inStock || dish.stockLeft > 0)
+      && !excludedAllergens.some(allergen => includesAny(allergens, ALLERGEN_ALIASES[allergen] || [allergen]))
+      && dietaryPreferences.every(preference => includesAny(tags, DIETARY_ALIASES[preference] || [preference]))
+      && (!Number.isFinite(calorieLimit) || (dish.caloriesKcal != null && Number(dish.caloriesKcal) <= calorieLimit))
+      && (!Number.isFinite(proteinMinimum) || (dish.proteinGrams != null && Number(dish.proteinGrams) >= proteinMinimum));
+  });
+}
+
+function allergenBadges(dish) {
+  const allergens = splitValues(dish.allergens);
+  return allergens.length
+    ? allergens.map(value => `<span class="diet-badge allergen-badge">含${escapeHtml(value)}</span>`).join("")
+    : '<span class="diet-badge unknown">过敏原信息未填写</span>';
+}
+
+function nutritionFacts(dish) {
+  const facts = [
+    ["热量", dish.caloriesKcal, "千卡"], ["蛋白质", dish.proteinGrams, "克"],
+    ["碳水化合物", dish.carbsGrams, "克"], ["脂肪", dish.fatGrams, "克"],
+    ["膳食纤维", dish.fiberGrams, "克"], ["钠", dish.sodiumMg, "毫克"], ["糖", dish.sugarGrams, "克"]
+  ];
+  return facts.map(([label, value, unit]) => `<div class="dish-fact"><strong>${label}</strong>${value == null ? "未提供" : `${escapeHtml(value)} ${unit}`}</div>`).join("");
+}
+
+function openDishDetails(id) {
+  const dish = DISHES.find(entry => Number(entry.dishId) === Number(id));
+  if (!dish) return;
+  const allergens = splitValues(dish.allergens);
+  const ingredients = splitValues(dish.ingredients);
+  const tags = splitValues(dish.dietaryTags);
+  document.getElementById("dish-detail-content").innerHTML = `
+    <h2 id="dish-detail-title">${escapeHtml(dish.dishName)}</h2>
+    <p class="detail-subtitle">¥${(dish.priceCents / 100).toFixed(2)} · 每份营养参考值</p>
+    ${allergens.length
+      ? `<div class="allergen-warning" role="alert">过敏原警示 · 含${allergens.map(escapeHtml).join("、")}</div>`
+      : '<div class="allergen-warning">过敏原信息暂未标注，请向工作人员确认</div>'}
+    <div class="diet-badges">${allergenBadges(dish)}${tags.map(value => `<span class="diet-badge safe">${escapeHtml(value)}</span>`).join("")}</div>
+    <div class="dish-facts">${nutritionFacts(dish)}</div>
+    <h3>主要食材</h3>
+    <p>${ingredients.length ? ingredients.map(escapeHtml).join("、") : "暂未提供"}</p>
+    <button class="bt bt-p detail-action" type="button" onclick="closeDishDetails()">完成</button>`;
+  document.getElementById("dish-detail-modal").classList.remove("hidden");
+}
+
+function closeDishDetails() {
+  document.getElementById("dish-detail-modal").classList.add("hidden");
+}
+
 // ===== Tab 切换 =====
 function switchTab(t) {
   CT = t;
@@ -110,10 +192,7 @@ async function loadPickupWindows() {
 
 function renderDishes() {
   const grid = document.getElementById("dish-grid");
-  const query = document.getElementById("dish-search").value.trim().toLocaleLowerCase();
-  const inStock = document.getElementById("dish-available").checked;
-  const dishes = DISHES.filter(dish => dish.dishName.toLocaleLowerCase().includes(query)
-    && (!inStock || dish.stockLeft > 0));
+  const dishes = filteredDishes();
   grid.innerHTML = dishes.map(dish => {
     const id = Number(dish.dishId);
     const quantity = CART[id] || 0;
@@ -123,6 +202,9 @@ function renderDishes() {
       <div class="nm">${name}</div>
       <div class="pr">¥${(dish.priceCents / 100).toFixed(2)}</div>
       <div class="un">${stock > 0 ? "库存 " + stock : "已售罄"}</div>
+      <div class="diet-badges">${allergenBadges(dish)}</div>
+      <div class="un">${dish.caloriesKcal == null ? "热量未提供" : `每份 ${escapeHtml(dish.caloriesKcal)} 千卡`}</div>
+      <button class="bt bt-o bt-sm detail-action" type="button" onclick="openDishDetails(${id})">营养与食材详情</button>
       <div class="qa">
         <button type="button" aria-label="减少${name}" onclick="addCart(${id},-1)" ${quantity ? "" : "disabled"}>−</button>
         <span>${quantity}</span>
@@ -348,7 +430,7 @@ async function saveProfile() {
 
 Object.assign(window, {
   switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, placeOrder, filterOrders,
-  orderOperation, showProfileEdit, hideProfileEdit, saveProfile,
+  orderOperation, openDishDetails, closeDishDetails, showProfileEdit, hideProfileEdit, saveProfile,
   onLogout() {
     ++menuVersion;
     ++ordersVersion;
@@ -365,6 +447,9 @@ Object.assign(window, {
 initDemoControls();
 document.getElementById("dish-search").addEventListener("input", renderDishes);
 document.getElementById("dish-available").addEventListener("change", renderDishes);
+document.querySelectorAll("[data-allergen-filter], [data-dietary-filter]").forEach(input => input.addEventListener("change", renderDishes));
+document.getElementById("calorie-limit").addEventListener("input", renderDishes);
+document.getElementById("protein-min").addEventListener("input", renderDishes);
 document.getElementById("pickup-window").addEventListener("change", onPickupWindowChange);
 const topics = counters.flatMap(counter => [`/topic/screen/${counter}`, `/topic/eta/${counter}`]);
 subscribeQueues(topics, (topic, payload) => {

@@ -13,6 +13,15 @@ const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var DA_DISHES = []; // 菜品管理列表
 var MA_DISHES = []; // 菜单发布菜品列表
 
+function splitValues(value) {
+  return String(value || "").split(/[,，]/).map(entry => entry.trim()).filter(Boolean);
+}
+
+function readNutritionValue(id) {
+  const value = document.getElementById(id).value;
+  return value === "" ? null : Number(value);
+}
+
 // 初始化窗口选择器
 document.getElementById("counter-select").value = MC;
 
@@ -175,7 +184,18 @@ function renderDishesAdmin() {
     const id = Number(dish.id);
     const name = escapeHtml(dish.name);
     const merchant = escapeHtml(MERCHANTS[dish.merchantId]?.name);
+    const ingredients = splitValues(dish.ingredients);
+    const allergens = splitValues(dish.allergens);
     const inventory = dish.inventory;
+    const nutrition = [
+      dish.caloriesKcal == null ? "" : `${dish.caloriesKcal} 千卡`,
+      dish.proteinGrams == null ? "" : `蛋白质 ${dish.proteinGrams} 克`,
+      dish.carbsGrams == null ? "" : `碳水 ${dish.carbsGrams} 克`,
+      dish.fatGrams == null ? "" : `脂肪 ${dish.fatGrams} 克`,
+      dish.fiberGrams == null ? "" : `纤维 ${dish.fiberGrams} 克`,
+      dish.sodiumMg == null ? "" : `钠 ${dish.sodiumMg} 毫克`,
+      dish.sugarGrams == null ? "" : `糖 ${dish.sugarGrams} 克`
+    ].filter(Boolean);
     const stock = inventory ? `
       <form class="pickup-form" onsubmit="updateStock(event,${id})">
         <label for="stock-${id}">可售库存</label>
@@ -186,6 +206,10 @@ function renderDishesAdmin() {
     return `<article class="oc">
       <div class="oh"><strong>${name} <small>${merchant}</small></strong><strong>¥${(dish.priceCents / 100).toFixed(2)}</strong></div>
       <p class="od">${onShelf ? "上架中" : "已下架"} · 库存预警阈值 ${Number(dish.threshold ?? 5)}</p>
+      <p class="od">食材：${ingredients.length ? ingredients.map(escapeHtml).join("、") : "未填写"}</p>
+      <p class="od">过敏原：${allergens.length ? allergens.map(escapeHtml).join("、") : "未填写"}</p>
+      <p class="od">饮食标签：${splitValues(dish.dietaryTags).map(escapeHtml).join("、") || "未填写"}</p>
+      <p class="od">营养：${nutrition.length ? nutrition.map(escapeHtml).join(" · ") : "未填写"}</p>
       ${stock}
       <div class="ab">
         <button class="bt bt-i bt-sm" onclick="editDish(${id})">编辑</button>
@@ -219,6 +243,11 @@ function showDishForm() {
   document.getElementById("df-price").value = "";
   document.getElementById("df-merchant").value = "1";
   document.getElementById("df-threshold").value = "5";
+  document.getElementById("df-ingredients").value = "";
+  document.getElementById("df-allergens").value = "";
+  document.getElementById("df-dietary-tags").value = "";
+  ["df-calories", "df-protein", "df-carbs", "df-fat", "df-fiber", "df-sodium", "df-sugar"]
+    .forEach(id => { document.getElementById(id).value = ""; });
   document.getElementById("dish-form-modal").classList.remove("hidden");
 }
 
@@ -233,6 +262,16 @@ function editDish(id) {
   document.getElementById("df-price").value = di.priceCents;
   document.getElementById("df-merchant").value = di.merchantId;
   document.getElementById("df-threshold").value = di.threshold || 5;
+  document.getElementById("df-ingredients").value = di.ingredients || "";
+  document.getElementById("df-allergens").value = di.allergens || "";
+  document.getElementById("df-dietary-tags").value = di.dietaryTags || "";
+  document.getElementById("df-calories").value = di.caloriesKcal ?? "";
+  document.getElementById("df-protein").value = di.proteinGrams ?? "";
+  document.getElementById("df-carbs").value = di.carbsGrams ?? "";
+  document.getElementById("df-fat").value = di.fatGrams ?? "";
+  document.getElementById("df-fiber").value = di.fiberGrams ?? "";
+  document.getElementById("df-sodium").value = di.sodiumMg ?? "";
+  document.getElementById("df-sugar").value = di.sugarGrams ?? "";
   document.getElementById("dish-form-modal").classList.remove("hidden");
 }
 
@@ -242,7 +281,17 @@ async function saveDish() {
     merchantId: parseInt(document.getElementById("df-merchant").value),
     name: document.getElementById("df-name").value.trim(),
     priceCents: parseInt(document.getElementById("df-price").value),
-    threshold: parseInt(document.getElementById("df-threshold").value) || 5
+    threshold: parseInt(document.getElementById("df-threshold").value) || 5,
+    ingredients: document.getElementById("df-ingredients").value.trim(),
+    allergens: document.getElementById("df-allergens").value.trim(),
+    dietaryTags: document.getElementById("df-dietary-tags").value.trim(),
+    caloriesKcal: readNutritionValue("df-calories"),
+    proteinGrams: readNutritionValue("df-protein"),
+    carbsGrams: readNutritionValue("df-carbs"),
+    fatGrams: readNutritionValue("df-fat"),
+    fiberGrams: readNutritionValue("df-fiber"),
+    sodiumMg: readNutritionValue("df-sodium"),
+    sugarGrams: readNutritionValue("df-sugar")
   };
   if (!body.name || !body.priceCents) { toast("请填写菜品名称和价格", "er"); return; }
   var d;

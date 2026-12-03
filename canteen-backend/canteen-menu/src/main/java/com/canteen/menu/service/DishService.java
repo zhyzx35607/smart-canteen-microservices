@@ -86,6 +86,14 @@ public class DishService {
         if (req.getProteinGrams() != null) {
             dish.setProteinGrams(req.getProteinGrams());
         }
+        if (req.getCarbsGrams() != null) dish.setCarbsGrams(req.getCarbsGrams());
+        if (req.getFatGrams() != null) dish.setFatGrams(req.getFatGrams());
+        if (req.getFiberGrams() != null) dish.setFiberGrams(req.getFiberGrams());
+        if (req.getSodiumMg() != null) dish.setSodiumMg(req.getSodiumMg());
+        if (req.getSugarGrams() != null) dish.setSugarGrams(req.getSugarGrams());
+        if (req.getIngredients() != null) dish.setIngredients(req.getIngredients());
+        if (req.getAllergens() != null) dish.setAllergens(req.getAllergens());
+        if (req.getDietaryTags() != null) dish.setDietaryTags(req.getDietaryTags());
         dishMapper.updateById(dish);
 
         log.info("Dish updated: id={}", id);

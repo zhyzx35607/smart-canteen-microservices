@@ -47,6 +47,28 @@
         <label><input id="dish-available" type="checkbox"> 仅显示有库存</label>
         <span id="daily-title" style="color:var(--tl);font-size:.85em"></span>
       </div>
+      <div class="nutrition-filters" aria-label="饮食筛选">
+        <div class="filter-row">
+          <strong>避开过敏原</strong>
+          <label><input type="checkbox" data-allergen-filter="花生"> 花生</label>
+          <label><input type="checkbox" data-allergen-filter="牛奶"> 牛奶</label>
+          <label><input type="checkbox" data-allergen-filter="鸡蛋"> 鸡蛋</label>
+          <label><input type="checkbox" data-allergen-filter="麸质"> 麸质</label>
+          <label><input type="checkbox" data-allergen-filter="大豆"> 大豆</label>
+          <label><input type="checkbox" data-allergen-filter="甲壳类"> 甲壳类</label>
+        </div>
+        <div class="filter-row">
+          <strong>饮食偏好</strong>
+          <label><input type="checkbox" data-dietary-filter="vegetarian"> 素食</label>
+          <label><input type="checkbox" data-dietary-filter="vegan"> 纯素</label>
+          <label><input type="checkbox" data-dietary-filter="gluten-free"> 无麸质</label>
+          <label><input type="checkbox" data-dietary-filter="dairy-free"> 无乳制品</label>
+          <label for="calorie-limit">热量不超过</label>
+          <input id="calorie-limit" type="number" min="0" step="50" placeholder="千卡" aria-label="热量上限（千卡）">
+          <label for="protein-min">蛋白质至少</label>
+          <input id="protein-min" type="number" min="0" step="1" placeholder="克" aria-label="蛋白质下限（克）">
+        </div>
+      </div>
       <div class="dg" id="dish-grid"></div>
     </div>
     <div class="cart" id="cart-panel">
@@ -99,6 +121,15 @@
     </div>
   </div>
 
+</div>
+
+<div id="dish-detail-modal" class="hidden">
+  <div class="mo" onclick="if(event.target===this)closeDishDetails()">
+    <div class="mi dish-detail" role="dialog" aria-modal="true" aria-labelledby="dish-detail-title">
+      <button class="detail-close" type="button" aria-label="关闭菜品详情" onclick="closeDishDetails()">×</button>
+      <div id="dish-detail-content"></div>
+    </div>
+  </div>
 </div>
 
 <!-- ===== 登录弹窗 ===== -->

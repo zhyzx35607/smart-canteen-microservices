@@ -18,5 +18,13 @@ public class DishVO {
 
     private Integer caloriesKcal;
     private Integer proteinGrams;
+    private Integer carbsGrams;
+    private Integer fatGrams;
+    private Integer fiberGrams;
+    private Integer sodiumMg;
+    private Integer sugarGrams;
+    private String ingredients;
+    private String allergens;
+    private String dietaryTags;
     private LocalDateTime createdAt;
 }

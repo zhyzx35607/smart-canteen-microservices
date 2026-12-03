@@ -24,5 +24,15 @@ public class DailyMenuVO {
         private Integer priceCents;
         private Integer stockInit;
         private Integer stockLeft;
+        private String ingredients;
+        private String allergens;
+        private String dietaryTags;
+        private Integer caloriesKcal;
+        private Integer proteinGrams;
+        private Integer carbsGrams;
+        private Integer fatGrams;
+        private Integer fiberGrams;
+        private Integer sodiumMg;
+        private Integer sugarGrams;
     }
 }

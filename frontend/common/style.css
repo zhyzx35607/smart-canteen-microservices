@@ -304,6 +304,30 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .stock-warning{color:#9b4400}
 .qa button:disabled,.bt:disabled{opacity:.45;cursor:not-allowed}
 
+.nutrition-filters{display:grid;gap:.65rem;margin:0 0 1rem;padding:.8rem 1rem;border:1px solid var(--b);border-radius:var(--rs);background:#fffdfa}
+.filter-row{display:flex;align-items:center;gap:.55rem 1rem;flex-wrap:wrap;font-size:.86em}
+.filter-row strong{min-width:7rem}
+.filter-row label{display:inline-flex;align-items:center;gap:.3rem}
+.filter-row input[type=number]{width:6rem;padding:5px 7px;border:1px solid var(--b);border-radius:6px}
+.diet-badges{display:flex;gap:5px;flex-wrap:wrap;margin:.5rem 0}
+.diet-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#fff1e6;color:#90400e;font-size:.72em;font-weight:700}
+.diet-badge.safe{background:#e9f7ef;color:#247346}
+.diet-badge.unknown{background:#fff5d9;color:#785600}
+.diet-badge.allergen-badge{background:#ffe7e3;color:#96271c}
+.allergen-warning{margin:.75rem 0;padding:.7rem .85rem;border-left:4px solid #bd3427;border-radius:4px;background:#fff0ed;color:#8d2018;font-weight:700}
+.dish-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.55rem;margin:1rem 0}
+.dish-fact{padding:.6rem .7rem;border-radius:var(--rs);background:#f7f4ef}
+.dish-fact strong{display:block;font-size:.75em;color:var(--tl)}
+.detail-action{margin-top:.7rem;width:100%}
+.dish-detail{position:relative}
+.detail-close{position:absolute;top:12px;right:14px;border:0;background:transparent;color:var(--tl);font-size:1.7rem;line-height:1;cursor:pointer}
+.dish-detail h2{padding-right:2rem;margin-bottom:.35rem}
+.dish-detail .detail-subtitle{color:var(--tl);font-size:.88em}
+.nutrition-entry{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .75rem}
+.fg textarea{width:100%;padding:11px 14px;border:2px solid var(--b);border-radius:var(--rs);font:inherit;resize:vertical;background:#fafafa}
+.fg textarea:focus{border-color:var(--p);outline:none;background:#fff;box-shadow:0 0 0 3px rgba(231,76,60,.1)}
+@media(max-width:640px){.nutrition-entry{grid-template-columns:1fr}.filter-row strong{flex-basis:100%}}
+
 /* High-density queue and menu layouts remain usable on phones and kiosk displays. */
 #tab-menu .cd{margin-bottom:1rem}
 #dish-search{min-width:min(16rem,100%)}
