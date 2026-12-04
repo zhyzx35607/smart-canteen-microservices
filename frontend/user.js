@@ -86,7 +86,7 @@ function preferenceSummary(dish) {
 }
 
 function merchantLabelNotice() {
-  return '<p class="merchant-label-notice">商户提供的信息仅供参考，不能保证避免交叉接触。如有严重过敏，请先向工作人员确认。</p>';
+  return '<p class="merchant-label-notice">过敏原信息由商户提供；未列出的过敏原不代表菜品不含，也不能保证避免交叉接触。如有严重过敏，请先向工作人员确认。</p>';
 }
 
 function readDinerPreferences() {
@@ -530,7 +530,20 @@ function renderCountdowns() {
 
 function renderOrderItems(o) {
   if (!o.items || o.items.length === 0) return "";
-  return '<div class="oitems">' + o.items.map(function (it) { return escapeHtml(it.dishNameSnapshot) + " × " + it.quantity; }).join("、") + '</div>';
+  return '<div class="oitems">' + o.items.map(function (it) {
+    const name = escapeHtml(it.dishNameSnapshot || "菜品");
+    const declarationSnapshot = {
+      ingredients: it.ingredientsSnapshot,
+      allergens: it.allergensSnapshot,
+      dietaryTags: it.dietaryTagsSnapshot,
+      allergenInfoProvided: it.allergenInfoProvidedSnapshot
+    };
+    const hasDeclarationSnapshot = Object.values(declarationSnapshot).some(value => value != null);
+    const declaration = hasDeclarationSnapshot
+      ? preferenceSummary(declarationSnapshot).map(escapeHtml).join(" · ")
+      : "下单时未保存菜品声明";
+    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span><small>下单时商户声明：${declaration}</small></div>`;
+  }).join("") + '</div>' + merchantLabelNotice();
 }
 
 function showOrderConfirmation(order) {

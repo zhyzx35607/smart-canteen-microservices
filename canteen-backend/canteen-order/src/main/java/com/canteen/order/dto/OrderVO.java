@@ -31,6 +31,10 @@ public class OrderVO {
     public static class OrderItemVO {
         private Long dishId;
         private String dishNameSnapshot;
+        private String ingredientsSnapshot;
+        private String allergensSnapshot;
+        private String dietaryTagsSnapshot;
+        private Boolean allergenInfoProvidedSnapshot;
         private Integer unitPrice;
         private Integer quantity;
     }

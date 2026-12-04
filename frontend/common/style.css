@@ -220,6 +220,9 @@ body{
   border-radius:10px;font-weight:700;font-family:monospace;font-size:1.05em;
 }
 .oitems{font-size:.8em;color:var(--tl);margin-top:4px;padding-left:8px}
+.order-item-detail{display:grid;gap:3px;margin:6px 0;padding:7px 9px;border-radius:7px;background:#f8f7f4}
+.order-item-detail small{line-height:1.45;overflow-wrap:anywhere}
+.merchant-label-notice{margin:.55rem 0 0;padding:.45rem .65rem;border-radius:6px;background:#fff7e8;color:#765329;font-size:.78em;line-height:1.45}
 
 /* Big Screen */
 .sc{text-align:center}

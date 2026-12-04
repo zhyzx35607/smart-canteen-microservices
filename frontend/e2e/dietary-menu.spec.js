@@ -78,10 +78,6 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
       name: "麻婆豆腐", ingredients: "豆腐,猪肉,豆瓣酱,花椒", allergens: "",
       allergenInfoProvided: false, dietaryTags: "dairy-free"
     });
-    await updateDish(merchantPage, 2, {
-      name: "回锅肉", ingredients: "猪肉,青椒,蒜苗,花生", allergens: "花生",
-      allergenInfoProvided: true, dietaryTags: "dairy-free"
-    });
     await updateDish(merchantPage, 3, {
       name: "水煮鱼", ingredients: "鱼片,豆芽,辣椒,花椒", allergens: "鱼类,大豆",
       allergenInfoProvided: true, dietaryTags: "dairy-free"
@@ -115,6 +111,8 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     await expect(matchingCard).toBeVisible();
     await expect(dinerPage.locator(".merchant-label-notice").first())
       .toContainText("不能保证避免交叉接触");
+    await expect(dinerPage.locator(".merchant-label-notice").first())
+      .toContainText("未列出的过敏原不代表菜品不含");
 
     await dinerPage.locator("#include-unknown-allergens").check();
     await expect(unknownCard).toBeVisible();
@@ -145,7 +143,16 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     const order = await (await orderResponse).json();
     expect(order.code).toBe(0);
     orderId = Number(order.data.id);
-    expect(order.data.items).toEqual([expect.objectContaining({ dishId: 3, quantity: 1 })]);
+    expect(order.data.items).toEqual([expect.objectContaining({
+      dishId: 3, quantity: 1, ingredientsSnapshot: "鱼片,豆芽,辣椒,花椒",
+      allergensSnapshot: "鱼类,大豆", dietaryTagsSnapshot: "dairy-free", allergenInfoProvidedSnapshot: true
+    })]);
+    const dinerOrderCard = dinerPage.locator("#order-list .oc").filter({ hasText: `#${orderId}` });
+    await expect(dinerOrderCard).toContainText("下单时商户声明：饮食标签：dairy-free");
+    await expect(dinerOrderCard).toContainText("标注过敏原：鱼类、大豆");
+    await expect(dinerOrderCard).toContainText("食材：鱼片、豆芽、辣椒、花椒");
+    await expect(dinerOrderCard).toContainText("不能保证避免交叉接触");
+    await expect(dinerOrderCard).toContainText("未列出的过敏原不代表菜品不含");
 
     const payResponse = dinerPage.waitForResponse(response =>
       response.url().endsWith(`/api/order/orders/${orderId}/pay`)
@@ -176,6 +183,12 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
       headers: { Authorization: `Bearer ${diner.accessToken}` }
     })).json();
     expect(finalOrder.data.status).toBe("COMPLETED");
+    expect(finalOrder.data.items[0]).toMatchObject({
+      ingredientsSnapshot: "鱼片,豆芽,辣椒,花椒",
+      allergensSnapshot: "鱼类,大豆",
+      dietaryTagsSnapshot: "dairy-free",
+      allergenInfoProvidedSnapshot: true
+    });
     completed = true;
     await merchantContext.close();
     await dinerContext.close();
@@ -190,8 +203,6 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     mysql(`
       UPDATE canteen_menu.dish SET ingredients='豆腐,猪肉,豆瓣酱,花椒', allergens='大豆',
         allergen_info_provided=1, dietary_tags='高蛋白' WHERE id=1;
-      UPDATE canteen_menu.dish SET ingredients='猪肉,青椒,蒜苗,豆瓣酱', allergens='大豆',
-        allergen_info_provided=1, dietary_tags='无麸质' WHERE id=2;
       UPDATE canteen_menu.dish SET ingredients='鱼片,豆芽,辣椒,花椒', allergens='鱼类,大豆',
         allergen_info_provided=1, dietary_tags='高蛋白,无麸质' WHERE id=3;
       DELETE FROM canteen_user.refresh_token WHERE user_id IN (${merchant.userId},${diner.userId});

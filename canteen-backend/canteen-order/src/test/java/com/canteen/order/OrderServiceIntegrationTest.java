@@ -165,6 +165,10 @@ class OrderServiceIntegrationTest {
         dish.setName("宫保鸡丁");
         dish.setPriceCents(1200);
         dish.setOnShelf(1);
+        dish.setIngredients("鸡肉,花生,辣椒");
+        dish.setAllergens("花生");
+        dish.setDietaryTags("高蛋白");
+        dish.setAllergenInfoProvided(true);
         when(menuDishClient.getDish(1L)).thenReturn(Result.success(dish));
 
         MenuMerchantClient.MerchantInfo merchant = new MenuMerchantClient.MerchantInfo();
@@ -182,6 +186,17 @@ class OrderServiceIntegrationTest {
         assertThat(result.getTotalCents()).isEqualTo(2400);
         assertThat(result.getPickupWindow()).isEqualTo(PICKUP_WINDOW);
         assertThat(result.getUserId()).isEqualTo(1L);
+        assertThat(result.getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getIngredientsSnapshot()).isEqualTo("鸡肉,花生,辣椒");
+            assertThat(item.getAllergensSnapshot()).isEqualTo("花生");
+            assertThat(item.getDietaryTagsSnapshot()).isEqualTo("高蛋白");
+            assertThat(item.getAllergenInfoProvidedSnapshot()).isTrue();
+        });
+        assertThat(orderService.getOrderDetail(result.getId()).getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getAllergensSnapshot()).isEqualTo("花生");
+            assertThat(item.getDietaryTagsSnapshot()).isEqualTo("高蛋白");
+            assertThat(item.getAllergenInfoProvidedSnapshot()).isTrue();
+        });
 
         Order dbOrder = orderMapper.selectById(result.getId());
         assertThat(dbOrder).isNotNull();
@@ -338,6 +353,10 @@ class OrderServiceIntegrationTest {
         substitute.setPriceCents(1800);
         substitute.setMerchantId(1L);
         substitute.setOnShelf(1);
+        substitute.setIngredients("猪肉,青椒,蒜苗");
+        substitute.setAllergens("大豆");
+        substitute.setDietaryTags("无麸质");
+        substitute.setAllergenInfoProvided(true);
         when(menuDishClient.getDish(1L)).thenReturn(Result.success(original));
         when(menuDishClient.getDish(2L)).thenReturn(Result.success(substitute));
         when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
@@ -359,6 +378,16 @@ class OrderServiceIntegrationTest {
         assertThat(updated.getItems()).singleElement().satisfies(item -> {
             assertThat(item.getDishId()).isEqualTo(2L);
             assertThat(item.getDishNameSnapshot()).isEqualTo("回锅肉");
+            assertThat(item.getIngredientsSnapshot()).isEqualTo("猪肉,青椒,蒜苗");
+            assertThat(item.getAllergensSnapshot()).isEqualTo("大豆");
+            assertThat(item.getDietaryTagsSnapshot()).isEqualTo("无麸质");
+            assertThat(item.getAllergenInfoProvidedSnapshot()).isTrue();
+        });
+        assertThat(orderService.getOrderDetail(placed.getId()).getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getDishId()).isEqualTo(2L);
+            assertThat(item.getAllergensSnapshot()).isEqualTo("大豆");
+            assertThat(item.getDietaryTagsSnapshot()).isEqualTo("无麸质");
+            assertThat(item.getAllergenInfoProvidedSnapshot()).isTrue();
         });
         org.mockito.ArgumentCaptor<StockReplaceRequest> stockChange =
                 org.mockito.ArgumentCaptor.forClass(StockReplaceRequest.class);

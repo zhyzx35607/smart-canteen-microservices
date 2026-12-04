@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS order_item (
     order_id BIGINT NOT NULL,
     dish_id BIGINT NOT NULL,
     dish_name_snapshot VARCHAR(100) NOT NULL,
+    ingredients_snapshot VARCHAR(2000) DEFAULT NULL,
+    allergens_snapshot VARCHAR(500) DEFAULT NULL,
+    dietary_tags_snapshot VARCHAR(300) DEFAULT NULL,
+    allergen_info_provided_snapshot TINYINT(1) NOT NULL DEFAULT 0,
     unit_price INT NOT NULL,
     quantity INT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

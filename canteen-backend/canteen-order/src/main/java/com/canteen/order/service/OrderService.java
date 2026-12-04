@@ -109,6 +109,10 @@ public class OrderService {
             var item = new OrderItem();
             item.setDishId(dish.getId());
             item.setDishNameSnapshot(dish.getName());
+            item.setIngredientsSnapshot(dish.getIngredients());
+            item.setAllergensSnapshot(dish.getAllergens());
+            item.setDietaryTagsSnapshot(dish.getDietaryTags());
+            item.setAllergenInfoProvidedSnapshot(Boolean.TRUE.equals(dish.getAllergenInfoProvided()));
             item.setUnitPrice(dish.getPriceCents());
             item.setQuantity(requested.getValue());
             items.add(item);
@@ -488,6 +492,10 @@ public class OrderService {
 
         item.setDishId(substitute.getId());
         item.setDishNameSnapshot(substitute.getName());
+        item.setIngredientsSnapshot(substitute.getIngredients());
+        item.setAllergensSnapshot(substitute.getAllergens());
+        item.setDietaryTagsSnapshot(substitute.getDietaryTags());
+        item.setAllergenInfoProvidedSnapshot(Boolean.TRUE.equals(substitute.getAllergenInfoProvided()));
         orderItemMapper.updateById(item);
         return toVO(order, items);
     }

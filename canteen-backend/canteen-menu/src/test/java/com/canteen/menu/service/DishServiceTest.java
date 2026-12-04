@@ -102,6 +102,52 @@ class DishServiceTest {
     }
 
     @Test
+    void createDishKeepsExplicitlyUnknownAllergenState() {
+        Merchant merchant = new Merchant();
+        merchant.setId(1L);
+        when(merchantMapper.selectById(1L)).thenReturn(merchant);
+        when(dishMapper.insert(any(Dish.class))).thenAnswer(invocation -> {
+            Dish dish = invocation.getArgument(0);
+            dish.setId(3L);
+            return 1;
+        });
+
+        DishCreateRequest req = new DishCreateRequest();
+        req.setMerchantId(1L);
+        req.setName("Daily soup");
+        req.setPriceCents(650);
+        req.setAllergenInfoProvided(false);
+        req.setDietaryTags("vegetarian");
+
+        DishVO vo = dishService.createDish(req);
+
+        assertFalse(vo.getAllergenInfoProvided());
+        assertEquals("vegetarian", vo.getDietaryTags());
+    }
+
+    @Test
+    void nonEmptyAllergenDeclarationIsNeverMarkedUnknown() {
+        Merchant merchant = new Merchant();
+        merchant.setId(1L);
+        when(merchantMapper.selectById(1L)).thenReturn(merchant);
+        when(dishMapper.insert(any(Dish.class))).thenAnswer(invocation -> {
+            Dish dish = invocation.getArgument(0);
+            dish.setId(4L);
+            return 1;
+        });
+
+        DishCreateRequest req = new DishCreateRequest();
+        req.setMerchantId(1L);
+        req.setName("Peanut noodles");
+        req.setPriceCents(900);
+        req.setAllergens("peanuts");
+
+        DishVO vo = dishService.createDish(req);
+
+        assertTrue(vo.getAllergenInfoProvided());
+    }
+
+    @Test
     @DisplayName("创建菜品失败: 商户不存在")
     void testCreateDishMerchantNotFound() {
         when(merchantMapper.selectById(999L)).thenReturn(null);

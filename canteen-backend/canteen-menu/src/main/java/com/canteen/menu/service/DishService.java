@@ -58,7 +58,8 @@ public class DishService {
 
         Dish dish = new Dish();
         BeanUtil.copyProperties(req, dish);
-        dish.setAllergenInfoProvided(Boolean.TRUE.equals(req.getAllergenInfoProvided()));
+        dish.setAllergenInfoProvided(Boolean.TRUE.equals(req.getAllergenInfoProvided())
+                || hasDeclaredAllergens(dish.getAllergens()));
         dish.setOnShelf(1);
         dishMapper.insert(dish);
 
@@ -96,6 +97,9 @@ public class DishService {
         if (req.getAllergens() != null) dish.setAllergens(req.getAllergens());
         if (req.getDietaryTags() != null) dish.setDietaryTags(req.getDietaryTags());
         if (req.getAllergenInfoProvided() != null) dish.setAllergenInfoProvided(req.getAllergenInfoProvided());
+        // A non-empty declaration is itself evidence that the merchant supplied allergen information.
+        // This keeps older clients that omit the review checkbox from making declared allergens look unknown.
+        if (hasDeclaredAllergens(dish.getAllergens())) dish.setAllergenInfoProvided(true);
         dishMapper.updateById(dish);
 
         log.info("Dish updated: id={}", id);
@@ -138,5 +142,9 @@ public class DishService {
         BeanUtil.copyProperties(dish, vo);
         vo.setAllergenInfoProvided(Boolean.TRUE.equals(dish.getAllergenInfoProvided()));
         return vo;
+    }
+
+    private boolean hasDeclaredAllergens(String allergens) {
+        return allergens != null && !allergens.isBlank();
     }
 }

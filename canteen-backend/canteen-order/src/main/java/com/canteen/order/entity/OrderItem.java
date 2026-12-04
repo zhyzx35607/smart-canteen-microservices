@@ -18,6 +18,14 @@ public class OrderItem {
 
     private String dishNameSnapshot;
 
+    private String ingredientsSnapshot;
+
+    private String allergensSnapshot;
+
+    private String dietaryTagsSnapshot;
+
+    private Boolean allergenInfoProvidedSnapshot;
+
     private Integer unitPrice;
 
     private Integer quantity;

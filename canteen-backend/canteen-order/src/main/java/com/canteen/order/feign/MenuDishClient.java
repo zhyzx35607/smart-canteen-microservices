@@ -19,5 +19,9 @@ public interface MenuDishClient {
         private String name;
         private Integer priceCents;
         private Integer onShelf;
+        private String ingredients;
+        private String allergens;
+        private String dietaryTags;
+        private Boolean allergenInfoProvided;
     }
 }
