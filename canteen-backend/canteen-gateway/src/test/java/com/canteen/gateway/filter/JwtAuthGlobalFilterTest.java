@@ -35,7 +35,7 @@ class JwtAuthGlobalFilterTest {
 
         filter = new JwtAuthGlobalFilter(jwtTokenProvider, redis);
         ReflectionTestUtils.setField(filter, "whitelist",
-                List.of("/api/user/auth/**", "/ws/screen/**", "/actuator/**"));
+                List.of("/api/user/auth/**", "/api/order/orders/pickup-windows", "/ws/screen/**", "/actuator/**"));
     }
 
     @Test
@@ -43,6 +43,18 @@ class JwtAuthGlobalFilterTest {
     void testWhitelistPassThrough() {
         var exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/user/auth/login").build());
+
+        filter.filter(exchange, chain).block();
+
+        verify(chain).filter(any());
+        verifyNoInteractions(jwtTokenProvider);
+    }
+
+    @Test
+    @DisplayName("顾客无需登录即可查看可预约的取餐时段")
+    void testPickupWindowReadPassesWithoutToken() {
+        var exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/order/orders/pickup-windows?merchantId=1").build());
 
         filter.filter(exchange, chain).block();
 

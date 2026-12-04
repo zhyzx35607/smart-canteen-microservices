@@ -18,7 +18,7 @@ function mysql(sql) {
 
 test("diner selects a meal within stock and reserves an available pickup window", async ({ page, request }) => {
   const phone = `139${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
-  const password = `Preorder-${Date.now()}`;
+  const password = `Pre-${String(Date.now()).slice(-12)}`;
   let userId;
   let accessToken;
   let orderId;

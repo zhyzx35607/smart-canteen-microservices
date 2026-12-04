@@ -6,7 +6,7 @@ set -euo pipefail
 BASE_URL="${1:-http://localhost:8080}"
 MYSQL_CONTAINER="${MYSQL_CONTAINER:-canteen-mysql}"
 RUN_ID="$(date +%s%N)"
-PASSWORD="Preorder-${RUN_ID}"
+PASSWORD="Pre-${RUN_ID: -12}"
 PHONE="139$(printf '%08d' "$((RUN_ID % 100000000))")"
 USER_ID=""
 USER_TOKEN=""
