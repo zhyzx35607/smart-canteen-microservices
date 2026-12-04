@@ -62,6 +62,10 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
 
   try {
     mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=1 WHERE id=${merchant.userId}`);
+    mysql(`UPDATE canteen_menu.daily_menu SET sell_start='00:00:00', sell_end='23:59:59'
+      WHERE merchant_id=1 AND biz_date=CURDATE();
+      UPDATE canteen_menu.daily_menu_item SET availability_from='00:00:00', availability_until='23:59:59'
+      WHERE daily_menu_id=(SELECT id FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE())`);
 
     merchantContext = await browser.newContext();
     dinerContext = await browser.newContext();
@@ -93,8 +97,14 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
       allergenInfoProvided: true, allergens: "鱼类,大豆", dietaryTags: "dairy-free"
     });
 
+    const pickupWindowsResponse = dinerPage.waitForResponse(response =>
+      response.url().includes("/api/order/orders/pickup-windows?merchantId=1") && response.status() === 200
+    );
     await dinerPage.goto("/user.html");
     await login(dinerPage, diner);
+    const pickupWindows = await (await pickupWindowsResponse).json();
+    expect(pickupWindows.code).toBe(0);
+    expect(pickupWindows.data.slots.some(slot => Number(slot.remaining) > 0)).toBe(true);
     await dinerPage.locator('[data-dietary-filter="dairy-free"]').check();
     const filteredRequest = dinerPage.waitForResponse(response => {
       if (!response.url().includes("/api/menu/daily?")) return false;
@@ -132,7 +142,7 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     await expect(dinerPage.locator("#cart-items")).toContainText("标注过敏原：鱼类、大豆");
     await expect(dinerPage.locator("#cart-items")).toContainText("食材：鱼片、豆芽、辣椒、花椒");
     await expect(dinerPage.locator("#cart-items")).toContainText("不能保证避免交叉接触");
-    await expect(dinerPage.locator("#pickup-window")).toBeEnabled();
+    await expect(dinerPage.locator("#pickup-window")).toBeEnabled({ timeout: 30_000 });
     const windows = await (await request.get(`${apiBase}/api/order/orders/pickup-windows?merchantId=1`)).json();
     const slot = windows.data.slots.find(item => Number(item.remaining) > 0);
     expect(slot).toBeTruthy();
