@@ -24,6 +24,10 @@ public class DailyMenuVO {
         private Integer priceCents;
         private Integer stockInit;
         private Integer stockLeft;
+        private Boolean soldOut;
+        private Boolean available;
+        private LocalTime availabilityFrom;
+        private LocalTime availabilityUntil;
         private String ingredients;
         private String allergens;
         private String dietaryTags;

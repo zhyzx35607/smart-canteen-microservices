@@ -7,6 +7,7 @@ import com.canteen.common.result.ResultCode;
 import com.canteen.menu.dto.DishCreateRequest;
 import com.canteen.menu.dto.DishVO;
 import com.canteen.menu.service.DishService;
+import com.canteen.menu.service.InventoryService;
 import com.canteen.menu.service.StockService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -22,6 +23,7 @@ import java.time.LocalDate;
 public class DishController {
 
     private final DishService dishService;
+    private final InventoryService inventoryService;
 
     @GetMapping
     public Result<Page<DishVO>> listDishes(
@@ -57,18 +59,22 @@ public class DishController {
     }
 
     @PutMapping("/{id}/stock")
-    public Result<StockService.StockView> estimateStock(
+    public Result<InventoryService.InventoryView> estimateStock(
             @PathVariable Long id,
             @RequestParam @Min(0) @Max(100000) int stockLeft,
             @RequestHeader(value = "X-User-Role", required = false) String role,
-            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId) {
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId,
+            @RequestHeader(value = "X-User-Id", required = false) Long operatorId) {
         if (!"admin".equalsIgnoreCase(role) && !"merchant".equalsIgnoreCase(role)) {
             throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
         }
-        if ("merchant".equalsIgnoreCase(role) && !dishService.belongsToMerchant(id, authenticatedMerchantId)) {
+        if ("merchant".equalsIgnoreCase(role) && !inventoryService.belongsToMerchant(id, authenticatedMerchantId)) {
             throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
         }
-        return Result.success(dishService.estimateStock(id, stockLeft));
+        if (operatorId == null) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED, "缺少操作员身份");
+        }
+        return Result.success(inventoryService.setQuantity(id, stockLeft, operatorId, "Legacy stock adjustment"));
     }
 
     @GetMapping("/{id}")

@@ -1,12 +1,14 @@
 package com.canteen.order;
 
 import com.canteen.common.result.Result;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.canteen.order.dto.OrderVO;
 import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.dto.StockDeductRequest;
 import com.canteen.order.dto.StockReplaceRequest;
 import com.canteen.order.entity.Order;
 import com.canteen.order.feign.MenuDishClient;
+import com.canteen.order.feign.MenuInventoryClient;
 import com.canteen.order.feign.MenuDailyClient;
 import com.canteen.order.feign.MenuMerchantClient;
 import com.canteen.order.feign.MenuServiceClient;
@@ -93,6 +95,9 @@ class OrderServiceIntegrationTest {
     private MenuDishClient menuDishClient;
 
     @MockBean
+    private MenuInventoryClient menuInventoryClient;
+
+    @MockBean
     private MenuDailyClient menuDailyClient;
 
     @MockBean
@@ -132,6 +137,13 @@ class OrderServiceIntegrationTest {
         menu.setSellStart(PICKUP_START);
         menu.setSellEnd(PICKUP_START.plusHours(1));
         lenient().when(menuDailyClient.getTodayMenu(anyLong())).thenReturn(Result.success(menu));
+        MenuInventoryClient.InventoryInfo inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setStockLeft(30);
+        inventory.setSoldOut(false);
+        inventory.setAvailable(true);
+        inventory.setAvailabilityFrom(LocalTime.of(8, 0));
+        inventory.setAvailabilityUntil(LocalTime.of(22, 0));
+        lenient().when(menuInventoryClient.getInventory(anyLong())).thenReturn(Result.success(inventory));
     }
 
     private PlaceOrderRequest buildRequest() {
@@ -174,6 +186,27 @@ class OrderServiceIntegrationTest {
         Order dbOrder = orderMapper.selectById(result.getId());
         assertThat(dbOrder).isNotNull();
         assertThat(dbOrder.getStatus()).isEqualTo(Order.STATUS_CREATED);
+    }
+
+    @Test
+    @DisplayName("集成: 已售罄菜品不能创建新订单")
+    void soldOutDishCannotBeOrdered() {
+        MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
+        dish.setId(1L);
+        dish.setName("宫保鸡丁");
+        dish.setPriceCents(1200);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(1L)).thenReturn(Result.success(dish));
+        when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
+        MenuInventoryClient.InventoryInfo inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setStockLeft(0);
+        inventory.setSoldOut(true);
+        inventory.setAvailable(false);
+        when(menuInventoryClient.getInventory(1L)).thenReturn(Result.success(inventory));
+
+        assertThrows(com.canteen.common.exception.BusinessException.class, () ->
+                orderService.placeOrder(999L, buildRequest(), "itg-sold-out-001"));
+        assertThat(orderMapper.selectCount(new LambdaQueryWrapper<Order>().eq(Order::getUserId, 999L))).isZero();
     }
 
     @Test

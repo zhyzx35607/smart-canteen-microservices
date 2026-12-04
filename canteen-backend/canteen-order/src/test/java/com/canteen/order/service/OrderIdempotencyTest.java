@@ -28,6 +28,7 @@ class OrderIdempotencyTest {
     @Mock OrderMapper orderMapper;
     @Mock OrderItemMapper itemMapper;
     @Mock MenuDishClient dishClient;
+    @Mock MenuInventoryClient inventoryClient;
     @Mock MenuMerchantClient merchantClient;
     @Mock MenuDailyClient dailyMenuClient;
     @Mock MenuServiceClient menuClient;
@@ -38,7 +39,7 @@ class OrderIdempotencyTest {
     OrderService service;
 
     @BeforeEach void setUp() {
-        service = new OrderService(orderMapper, itemMapper, dishClient, merchantClient, dailyMenuClient, menuClient,
+        service = new OrderService(orderMapper, itemMapper, dishClient, inventoryClient, merchantClient, dailyMenuClient, menuClient,
                 pickupClient, states, redis, rocketMQ, Clock.systemDefaultZone());
     }
 
@@ -81,7 +82,7 @@ class OrderIdempotencyTest {
         when(orderMapper.selectOne(any())).thenReturn(existing(fingerprint));
         when(itemMapper.selectList(any())).thenReturn(List.of(new OrderItem()));
         assertEquals(12L, service.placeOrder(1L, req, "same-key").getId());
-        verifyNoInteractions(dishClient, merchantClient, menuClient);
+        verifyNoInteractions(dishClient, inventoryClient, merchantClient, menuClient);
     }
 
     @Test void rejectsChangedBodyWithSameKey() {

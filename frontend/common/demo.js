@@ -17,9 +17,9 @@ const seedDishes = [
 ];
 
 export function createDemo(now = Date.now()) {
-  const dishes = seedDishes.map(dish => ({ ...dish, threshold: 5, onShelf: 1 }));
+  const dishes = seedDishes.map(dish => ({ ...dish, threshold: 5, onShelf: 1, soldOut: false, availabilityFrom: null, availabilityUntil: null }));
   return {
-    dishes, orders: [], nextOrderId: 1, nextDishId: dishes.length + 1, requests: {},
+    dishes, orders: [], inventoryHistory: {}, nextOrderId: 1, nextDishId: dishes.length + 1, requests: {},
     profile: { id: 1, nickname: "星云访客", role: "user" },
     rush: false, lastTick: now
   };
@@ -28,6 +28,35 @@ export function createDemo(now = Date.now()) {
 const success = data => ({ code: 0, data });
 const failure = (message, code = 40000) => ({ code, message });
 const page = records => success({ records, total: records.length });
+
+function inAvailabilityWindow(dish, now) {
+  const from = String(dish.availabilityFrom || "").slice(0, 5);
+  const until = String(dish.availabilityUntil || "").slice(0, 5);
+  if (!from && !until) return true;
+  const current = new Date(now).toTimeString().slice(0, 5);
+  if (from && until && from > until) return current >= from || current <= until;
+  return (!from || current >= from) && (!until || current <= until);
+}
+
+function inventoryView(dish, now) {
+  return {
+    dishId: dish.id, merchantId: dish.merchantId, dishName: dish.name,
+    priceCents: dish.priceCents, stockLeft: dish.stock, threshold: dish.threshold,
+    replenishmentSuggested: dish.stock <= dish.threshold, soldOut: dish.soldOut === true,
+    availabilityFrom: dish.availabilityFrom, availabilityUntil: dish.availabilityUntil,
+    available: dish.onShelf === 1 && dish.stock > 0 && dish.soldOut !== true && inAvailabilityWindow(dish, now)
+  };
+}
+
+function recordInventoryChange(state, dish, action, reason, now, stockBefore) {
+  const key = String(dish.id);
+  const records = state.inventoryHistory[key] || (state.inventoryHistory[key] = []);
+  records.unshift({
+    operator: "演示店员", operatorId: 1, action, reason: String(reason || ""),
+    timestamp: new Date(now).toISOString(), createdAt: new Date(now).toISOString(),
+    stockBefore, stockAfter: dish.stock, stockLeft: dish.stock
+  });
+}
 
 function availablePickupSlots(state, merchantId, now) {
   const date = new Date(now).toISOString().slice(0, 10);
@@ -89,7 +118,7 @@ function place(state, data, key, now, simulated = false) {
   }
   const selection = [...quantities].map(([dishId, quantity]) =>
     [state.dishes.find(dish => dish.id === dishId && dish.merchantId === data.merchantId && dish.onShelf), quantity]);
-  if (selection.some(([dish, quantity]) => !dish || dish.stock < quantity)) return failure("菜品库存不足", 409);
+  if (selection.some(([dish, quantity]) => !dish || dish.stock < quantity || dish.soldOut || !inAvailabilityWindow(dish, now))) return failure("菜品已售罄、暂不可售或库存不足", 409);
   for (const [dish, quantity] of selection) dish.stock -= quantity;
   const order = {
     id: state.nextOrderId++, counterId, merchantId: data.merchantId, userId: simulated ? 2 : 1,
@@ -173,6 +202,43 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
   }
   if (service === "menu") {
     const dish = state.dishes.find(entry => entry.id === Number(id));
+    if (resource === "inventory") {
+      if (!id && method === "GET") {
+        const lowStock = params.get("lowStock") === "true";
+        const records = state.dishes.filter(entry => (!merchantId || entry.merchantId === merchantId)
+          && (!lowStock || entry.stock <= entry.threshold)).map(entry => inventoryView(entry, now));
+        return success(records);
+      }
+      if (!dish) return failure("菜品不存在", 404);
+      if (action === "history" && method === "GET") {
+        return success({ currentStock: dish.stock, records: state.inventoryHistory[String(dish.id)] || [] });
+      }
+      if (method === "GET" && !action) return success(inventoryView(dish, now));
+      const stockBefore = dish.stock;
+      const reason = data.reason;
+      if (typeof reason !== "string" || !reason.trim()) return failure("请填写调整原因");
+      if (action === "quantity" && method === "PUT") {
+        if (!Number.isSafeInteger(data.stockLeft) || data.stockLeft < 0 || data.stockLeft > 100000) return failure("库存无效");
+        dish.stock = data.stockLeft;
+        if (dish.stock > 0) dish.soldOut = false;
+      } else if (action === "restock" && method === "POST") {
+        if (!Number.isSafeInteger(data.quantity) || data.quantity < 1 || dish.stock + data.quantity > 100000) return failure("补货数量无效");
+        dish.stock += data.quantity;
+        dish.soldOut = false;
+      } else if (action === "sold-out" && method === "PUT") {
+        if (typeof data.soldOut !== "boolean") return failure("售罄状态无效");
+        dish.soldOut = data.soldOut;
+        if (data.soldOut) dish.stock = 0;
+      } else if (action === "availability" && method === "PUT") {
+        if (!data.availableFrom || !data.availableUntil || data.availableFrom >= data.availableUntil) return failure("供应时段无效");
+        dish.availabilityFrom = data.availableFrom;
+        dish.availabilityUntil = data.availableUntil;
+      } else {
+        return failure("库存操作无效", 404);
+      }
+      recordInventoryChange(state, dish, action, reason.trim(), now, stockBefore);
+      return success(inventoryView(dish, now));
+    }
     if (resource === "dishes") {
       if (action === "stock") {
         if (!dish) return failure("菜品不存在", 404);
@@ -211,9 +277,11 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
       return success({
         bizDate: new Date(now).toLocaleDateString("sv-SE"),
         items: state.dishes.filter(entry => entry.merchantId === merchantId && entry.onShelf)
-          .map(({ id: dishId, name: dishName, stock: stockLeft, priceCents, ingredients, allergens, dietaryTags,
+          .map(({ id: dishId, name: dishName, stock: stockLeft, soldOut, availabilityFrom, availabilityUntil, priceCents, ingredients, allergens, dietaryTags,
             caloriesKcal, proteinGrams, carbsGrams, fatGrams, fiberGrams, sodiumMg, sugarGrams }) => ({
-            dishId, dishName, stockLeft, priceCents, ingredients, allergens, dietaryTags,
+            dishId, dishName, stockLeft, soldOut, availabilityFrom, availabilityUntil,
+            available: stockLeft > 0 && soldOut !== true && inAvailabilityWindow({ availabilityFrom, availabilityUntil }, now),
+            priceCents, ingredients, allergens, dietaryTags,
             caloriesKcal, proteinGrams, carbsGrams, fatGrams, fiberGrams, sodiumMg, sugarGrams
           }))
       });
@@ -257,7 +325,14 @@ function announce() {
 }
 
 function read() {
-  return JSON.parse(localStorage.getItem(STATE_KEY) || "null") ?? createDemo();
+  const state = JSON.parse(localStorage.getItem(STATE_KEY) || "null") ?? createDemo();
+  state.inventoryHistory ||= {};
+  for (const dish of state.dishes) {
+    dish.soldOut ??= false;
+    dish.availabilityFrom ??= null;
+    dish.availabilityUntil ??= null;
+  }
+  return state;
 }
 
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("canteen-demo");

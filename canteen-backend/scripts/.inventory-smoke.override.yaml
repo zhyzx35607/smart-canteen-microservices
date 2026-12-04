@@ -1,0 +1,29 @@
+services:
+  nacos:
+    container_name: inventory-smoke-nacos
+    ports:
+      - "28848:8848"
+      - "29848:9848"
+  mysql:
+    container_name: inventory-smoke-mysql
+    ports:
+      - "23306:3306"
+  redis:
+    container_name: inventory-smoke-redis
+    ports:
+      - "26379:6379"
+  rocketmq-namesrv:
+    container_name: inventory-smoke-namesrv
+    ports:
+      - "29876:9876"
+  rocketmq-broker:
+    container_name: inventory-smoke-broker
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "10911:10911"
+      - "10909:10909"
+      - "30911:10911"
+      - "30909:10909"
+    volumes:
+      - ./.inventory-smoke.broker.conf:/home/rocketmq/rocketmq-5.1.4/conf/broker.conf

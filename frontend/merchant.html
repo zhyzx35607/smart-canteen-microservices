@@ -27,6 +27,17 @@
 .merchant-queue-summary span{background:#fff4ed;border:1px solid var(--b);border-radius:18px;padding:4px 10px;font-size:.78em}
 .substitute-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .substitute-row select{padding:6px;border:1px solid var(--b);border-radius:6px;max-width:220px}
+.inventory-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.inventory-controls{display:grid;gap:8px;margin-top:12px}
+.inventory-controls form{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.inventory-controls input{width:115px;padding:6px;border:1px solid var(--b);border-radius:6px}
+.inventory-controls input[type="time"]{width:125px}
+.inventory-reason{min-width:180px;flex:1}
+.inventory-status{font-weight:700;color:var(--s)}
+.inventory-status.sold-out{color:var(--d)}
+.inventory-history{margin-top:10px;padding:10px;border-radius:var(--rs);background:#f8f9fb}
+.inventory-history table{width:100%;border-collapse:collapse;font-size:.84em}
+.inventory-history th,.inventory-history td{text-align:left;padding:6px;border-bottom:1px solid var(--b)}
 </style>
 </head>
 <body>
@@ -55,6 +66,7 @@
 <!-- ===== Tab 栏 ===== -->
 <div class="tb">
   <div class="tbi ac" data-tab="merchant" onclick="switchTab('merchant')">📦 订单管理</div>
+  <div class="tbi" data-tab="inventory" onclick="switchTab('inventory')">🥡 库存与售罄</div>
   <div class="tbi" data-tab="dishes-admin" onclick="switchTab('dishes-admin')">🍲 菜品管理</div>
   <div class="tbi" data-tab="menu-admin" onclick="switchTab('menu-admin')">📋 菜单发布</div>
   <div class="tbi" data-tab="profile" onclick="switchTab('profile')">👤 个人中心</div>
@@ -86,6 +98,18 @@
         </form>
       </div>
       <div id="merchant-order-list"></div>
+    </div>
+  </div>
+
+  <!-- Tab: Live meal inventory -->
+  <div id="tab-inventory" class="hidden">
+    <div class="cd"><h2>🥡 营业库存 —— <span id="inventory-counter-label">C01 川味窗口</span></h2>
+      <p class="od">调整会立即影响顾客菜单和新订单。每次变更都会记录操作人、时间和原因。</p>
+      <div class="inventory-toolbar">
+        <label><input id="inventory-low-stock" type="checkbox" onchange="loadInventory()"> 仅看低库存</label>
+        <button class="bt bt-i bt-sm" type="button" onclick="loadInventory()">刷新库存</button>
+      </div>
+      <div id="inventory-list" aria-live="polite"></div>
     </div>
   </div>
 

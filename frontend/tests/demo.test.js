@@ -95,6 +95,18 @@ describe("menu inventory", () => {
     expect(result.data.stockLeft).toBe(7);
   });
 
+  it("shows audited sold-out changes in the customer menu and blocks new orders", () => {
+    const changed = demoRequest(state, "/api/menu/inventory/1/sold-out", {
+      method: "PUT", body: { soldOut: true, reason: "午餐售罄" }
+    }, 1000, true);
+    expect(changed.data).toMatchObject({ stockLeft: 0, soldOut: true, available: false });
+    expect(demoRequest(state, "/api/menu/daily?merchantId=1").data.items[0])
+      .toMatchObject({ dishId: 1, stockLeft: 0, soldOut: true, available: false });
+    expect(post("/api/order/orders", orderBody).code).toBe(409);
+    expect(demoRequest(state, "/api/menu/inventory/1/history").data)
+      .toMatchObject({ currentStock: 0, records: [expect.objectContaining({ operator: "演示店员", reason: "午餐售罄", stockAfter: 0 })] });
+  });
+
   it("rejects negative stock updates", () => {
     expect(demoRequest(state, "/api/menu/dishes/1/stock?stockLeft=-2", {
       method: "PUT"

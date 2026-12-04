@@ -117,8 +117,11 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
     }
 
     private boolean requiresMerchant(String path, HttpMethod method) {
-        if (path.startsWith("/api/menu/dishes/analysis/")) return true;
-        if (HttpMethod.GET.equals(method) || HttpMethod.HEAD.equals(method)) return false;
+        if (HttpMethod.GET.equals(method) || HttpMethod.HEAD.equals(method)) {
+            return path.startsWith("/api/menu/dishes/analysis/")
+                    || path.equals("/api/menu/inventory")
+                    || path.matches("/api/menu/inventory/\\d+/history/?");
+        }
         return (path.startsWith("/api/menu/")
                     && !path.equals("/api/menu/auth/login")
                     && !path.equals("/api/menu/auth/register"))

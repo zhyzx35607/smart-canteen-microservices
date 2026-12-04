@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.*;
 
 @Slf4j
@@ -67,6 +68,9 @@ public class DailyMenuService {
             menuItem.setDishId(item.getDishId());
             menuItem.setStockInit(item.getStockInit());
             menuItem.setStockLeft(item.getStockInit());
+            menuItem.setSoldOut(false);
+            menuItem.setAvailabilityFrom(req.getSellStart());
+            menuItem.setAvailabilityUntil(req.getSellEnd());
             dailyMenuItemMapper.insert(menuItem);
 
         }
@@ -125,6 +129,17 @@ public class DailyMenuService {
             }
             itemVO.setStockInit(item.getStockInit());
             itemVO.setStockLeft(item.getStockLeft());
+            itemVO.setSoldOut(Boolean.TRUE.equals(item.getSoldOut()));
+            LocalTime availableFrom = item.getAvailabilityFrom() == null ? menu.getSellStart() : item.getAvailabilityFrom();
+            LocalTime availableUntil = item.getAvailabilityUntil() == null ? menu.getSellEnd() : item.getAvailabilityUntil();
+            itemVO.setAvailabilityFrom(availableFrom);
+            itemVO.setAvailabilityUntil(availableUntil);
+            LocalTime now = LocalTime.now();
+            boolean inWindow = (availableFrom == null || !now.isBefore(availableFrom))
+                    && (availableUntil == null || now.isBefore(availableUntil));
+            itemVO.setAvailable(dish != null && Integer.valueOf(1).equals(dish.getOnShelf())
+                    && item.getStockLeft() != null && item.getStockLeft() > 0
+                    && !Boolean.TRUE.equals(item.getSoldOut()) && inWindow);
             itemVOs.add(itemVO);
         }
         vo.setItems(itemVOs);

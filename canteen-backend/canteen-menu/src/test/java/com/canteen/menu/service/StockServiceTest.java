@@ -51,6 +51,7 @@ class StockServiceTest {
         row.setStockLeft(amount);
         row.setStockInit(20);
         row.setStockAdjustment(0);
+        row.setSoldOut(false);
         return row;
     }
 
@@ -74,6 +75,18 @@ class StockServiceTest {
         when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(3));
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(0L);
         assertFalse(service.deduct(request(1, 4)));
+        verify(menuItems, never()).adjustStock(anyLong(), anyInt());
+    }
+
+    @Test void deductRejectsManuallySoldOutDishBeforeRedisReservation() {
+        var soldOut = stock(12);
+        soldOut.setSoldOut(true);
+        when(reservations.lock(11)).thenReturn(null);
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(soldOut);
+
+        assertFalse(service.deduct(request(11, 1)));
+
+        verifyNoInteractions(redis);
         verify(menuItems, never()).adjustStock(anyLong(), anyInt());
     }
 

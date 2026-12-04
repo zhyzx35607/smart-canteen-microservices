@@ -22,6 +22,23 @@ const eta = new Map();
 const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var SM = 1; // 当前选中的商户
 
+function isDishAvailable(dish) {
+  if (!dish || Number(dish.stockLeft ?? 0) <= 0 || dish.soldOut === true) return false;
+  if (typeof dish.available === "boolean") return dish.available;
+  const from = String(dish.availabilityFrom || "").slice(0, 5);
+  const until = String(dish.availabilityUntil || "").slice(0, 5);
+  if (!from && !until) return true;
+  const now = new Date().toTimeString().slice(0, 5);
+  if (from && until && from > until) return now >= from || now <= until;
+  return (!from || now >= from) && (!until || now <= until);
+}
+
+function dishAvailabilityLabel(dish) {
+  if (Number(dish.stockLeft ?? 0) <= 0 || dish.soldOut === true) return "已售罄";
+  if (!isDishAvailable(dish)) return "暂不可售";
+  return `库存 ${Math.min(MAX_ITEM_QUANTITY, Number(dish.stockLeft))}`;
+}
+
 const ALLERGEN_ALIASES = {
   花生: ["花生", "peanut"], 牛奶: ["牛奶", "乳制品", "milk", "dairy"],
   鸡蛋: ["鸡蛋", "蛋类", "egg"], 麸质: ["麸质", "小麦", "gluten", "wheat"],
@@ -56,7 +73,7 @@ function filteredDishes() {
     const allergens = splitValues(dish.allergens);
     const tags = splitValues(dish.dietaryTags);
     return dish.dishName.toLocaleLowerCase().includes(query)
-      && (!inStock || dish.stockLeft > 0)
+      && (!inStock || isDishAvailable(dish))
       && !excludedAllergens.some(allergen => includesAny(allergens, ALLERGEN_ALIASES[allergen] || [allergen]))
       && dietaryPreferences.every(preference => includesAny(tags, DIETARY_ALIASES[preference] || [preference]))
       && (!Number.isFinite(calorieLimit) || (dish.caloriesKcal != null && Number(dish.caloriesKcal) <= calorieLimit))
@@ -163,7 +180,8 @@ function reconcileCartToStock() {
   let adjusted = false;
   for (const [dishId, quantity] of Object.entries(CART)) {
     const dish = DISHES.find(entry => Number(entry.dishId) === Number(dishId));
-    const available = Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish?.stockLeft ?? 0)));
+    const available = isDishAvailable(dish)
+      ? Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0))) : 0;
     if (!dish || available === 0) {
       delete CART[dishId];
       adjusted = true;
@@ -217,18 +235,19 @@ function renderDishes() {
     const id = Number(dish.dishId);
     const quantity = CART[id] || 0;
     const stock = Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0)));
+    const available = isDishAvailable(dish);
     const name = escapeHtml(dish.dishName);
     return `<article class="dc ${quantity ? "sel" : ""}">
       <div class="nm">${name}</div>
       <div class="pr">¥${(dish.priceCents / 100).toFixed(2)}</div>
-      <div class="un">${stock > 0 ? "库存 " + stock : "已售罄"}</div>
+      <div class="un" aria-live="polite">${escapeHtml(dishAvailabilityLabel(dish))}${dish.availabilityFrom || dish.availabilityUntil ? ` · ${escapeHtml(String(dish.availabilityFrom || "").slice(0, 5) || "随时")}–${escapeHtml(String(dish.availabilityUntil || "").slice(0, 5) || "随时")}` : ""}</div>
       <div class="diet-badges">${allergenBadges(dish)}</div>
       <div class="un">${dish.caloriesKcal == null ? "热量未提供" : `每份 ${escapeHtml(dish.caloriesKcal)} 千卡`}</div>
       <button class="bt bt-o bt-sm detail-action" type="button" onclick="openDishDetails(${id})">营养与食材详情</button>
       <div class="qa">
         <button type="button" aria-label="减少${name}" onclick="addCart(${id},-1)" ${quantity ? "" : "disabled"}>−</button>
         <span>${quantity}</span>
-        <button type="button" aria-label="添加${name}" onclick="addCart(${id},1)" ${quantity >= stock ? "disabled" : ""}>+</button>
+        <button type="button" aria-label="添加${name}" onclick="addCart(${id},1)" ${!available || quantity >= stock ? "disabled" : ""}>+</button>
       </div>
     </article>`;
   }).join("") || '<p class="em">暂无符合条件的菜品</p>';
@@ -237,7 +256,8 @@ function renderDishes() {
 function addCart(id, delta) {
   const dish = DISHES.find(entry => Number(entry.dishId) === id);
   if (!dish || submitting) return;
-  const available = Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0)));
+  const available = isDishAvailable(dish)
+    ? Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0))) : 0;
   const quantity = Math.max(0, Math.min(available, (CART[id] ?? 0) + delta));
   if (quantity) CART[id] = quantity;
   else delete CART[id];
@@ -277,6 +297,15 @@ async function placeOrder() {
   if (submitting) return;
   const items = Object.entries(CART).map(([dishId, quantity]) => ({ dishId: Number(dishId), quantity }));
   if (!items.length) { toast("请先选择菜品", "er"); return; }
+  const unavailable = items.some(item => {
+    const dish = DISHES.find(entry => Number(entry.dishId) === item.dishId);
+    return !isDishAvailable(dish) || Number(dish.stockLeft) < item.quantity;
+  });
+  if (unavailable) {
+    reconcileCartToStock();
+    toast("部分菜品已售罄或暂不可售，购物车已更新", "er");
+    return;
+  }
   if (!SELECTED_PICKUP_WINDOW) { toast("请选择仍有余量的取餐时段", "er"); return; }
   const pickupWindow = SELECTED_PICKUP_WINDOW;
   const body = JSON.stringify({ merchantId: SM, items, pickupWindow });
@@ -294,7 +323,7 @@ async function placeOrder() {
     });
     if (result.code !== 0) {
       if ([401, 409, 20001, 20002, 30005].includes(result.code)) sessionStorage.removeItem(storageKey);
-      if ([409, 20001, 20002].includes(result.code)) await Promise.all([loadDishes(), loadPickupWindows()]);
+      await Promise.all([loadDishes(), loadPickupWindows()]);
       toast(result.message, "er");
       return;
     }
@@ -520,4 +549,5 @@ subscribeQueues(topics, (topic, payload) => {
 });
 setInterval(renderCountdowns, 1000);
 setInterval(loadOrders, 8000);
+setInterval(() => { if (CT === "menu" && !submitting) loadDishes(); }, 5000);
 initAuth().then(() => { if (!session.user) loadDishes(); loadPickupWindows(); });

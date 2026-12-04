@@ -40,9 +40,31 @@ CREATE TABLE IF NOT EXISTS daily_menu_item (
     stock_init INT NOT NULL DEFAULT 0,
     stock_left INT NOT NULL DEFAULT 0,
     stock_adjustment INT NOT NULL DEFAULT 0,
+    sold_out TINYINT NOT NULL DEFAULT 0,
+    availability_from TIME DEFAULT NULL,
+    availability_until TIME DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS inventory_adjustment (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    menu_item_id BIGINT NOT NULL,
+    dish_id BIGINT NOT NULL,
+    merchant_id BIGINT NOT NULL,
+    operator_id BIGINT DEFAULT NULL,
+    action VARCHAR(32) NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    stock_before INT NOT NULL DEFAULT 0,
+    stock_after INT NOT NULL DEFAULT 0,
+    sold_out_before TINYINT NOT NULL DEFAULT 0,
+    sold_out_after TINYINT NOT NULL DEFAULT 0,
+    availability_from_before TIME DEFAULT NULL,
+    availability_until_before TIME DEFAULT NULL,
+    availability_from_after TIME DEFAULT NULL,
+    availability_until_after TIME DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 INSERT INTO dish (id, merchant_id, name, price_cents, on_shelf, threshold) VALUES

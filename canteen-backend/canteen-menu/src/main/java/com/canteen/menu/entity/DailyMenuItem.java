@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.*;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 
 @Data
 @TableName("daily_menu_item")
@@ -21,6 +22,12 @@ public class DailyMenuItem {
     private Integer stockLeft;
 
     private Integer stockAdjustment;
+
+    private Boolean soldOut;
+
+    private LocalTime availabilityFrom;
+
+    private LocalTime availabilityUntil;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

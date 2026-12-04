@@ -7,8 +7,10 @@ import com.canteen.menu.mapper.DailyMenuItemMapper;
 import com.canteen.menu.mapper.DailyMenuMapper;
 import com.canteen.menu.mapper.DishMapper;
 import com.canteen.menu.mapper.MerchantMapper;
+import com.canteen.menu.mapper.InventoryAdjustmentMapper;
 import com.canteen.menu.mapper.StockReservationMapper;
 import com.canteen.menu.service.DishService;
+import com.canteen.menu.service.InventoryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,9 @@ class DishControllerTest {
     @MockBean
     private DishService dishService;
 
+    @MockBean
+    private InventoryService inventoryService;
+
     // Prevent MyBatis @MapperScan, RedissonConfig, RedisConfig from failing context load
     @MockBean
     private DishMapper dishMapper;
@@ -53,6 +58,9 @@ class DishControllerTest {
 
     @MockBean
     private StockReservationMapper stockReservationMapper;
+
+    @MockBean
+    private InventoryAdjustmentMapper inventoryAdjustmentMapper;
 
     @MockBean
     private RedissonClient redissonClient;

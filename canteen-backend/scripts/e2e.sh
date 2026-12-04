@@ -13,8 +13,9 @@ USER_TOKEN=""
 MERCHANT_TOKEN=""
 READY_ORDER_ID=""
 CANCEL_ORDER_ID=""
-SELL_OUT_ORDER_ID=""
 COMPLETED_ORDER_ID=""
+INVENTORY_SMOKE_ORDER_ID=""
+INVENTORY_SMOKE_STOCK=""
 
 if [[ -z "${MYSQL_PASSWORD:-}" ]]; then
   echo "MYSQL_PASSWORD must match the local Compose database password" >&2
@@ -54,11 +55,17 @@ order_body() {
 
 cleanup() {
   set +e
-  for order_id in "$READY_ORDER_ID" "$CANCEL_ORDER_ID" "$SELL_OUT_ORDER_ID"; do
+  for order_id in "$READY_ORDER_ID" "$CANCEL_ORDER_ID" "$INVENTORY_SMOKE_ORDER_ID"; do
     if [[ -n "$order_id" && -n "$USER_TOKEN" ]]; then
       api PUT "/api/order/orders/$order_id/cancel?reason=E2E%20cleanup" "$USER_TOKEN" >/dev/null 2>&1
     fi
   done
+  if [[ -n "$INVENTORY_SMOKE_STOCK" && -n "$MERCHANT_TOKEN" ]]; then
+    api PUT /api/menu/inventory/3/quantity "$MERCHANT_TOKEN" \
+      "{\"stockLeft\":$INVENTORY_SMOKE_STOCK,\"reason\":\"E2E cleanup\"}" >/dev/null 2>&1
+    api PUT /api/menu/inventory/3/sold-out "$MERCHANT_TOKEN" \
+      '{"soldOut":false,"reason":"E2E cleanup"}' >/dev/null 2>&1
+  fi
 }
 trap cleanup EXIT
 
@@ -179,31 +186,53 @@ if (( AFTER_CANCEL_REMAINING != AFTER_REMAINING )); then
   exit 1
 fi
 
-SELL_OUT_STOCK="$(python3 -c 'import json,sys; print(next(item["stockLeft"] for item in json.load(sys.stdin)["data"]["items"] if int(item["dishId"]) == 3))' <<<"$MENU")"
-if (( SELL_OUT_STOCK > 100 )); then
-  echo "Seeded dish 3 has more than 100 units; cannot sell it out within the order quantity limit." >&2
+INVENTORY_SMOKE_STOCK="$(curl -fsS "$BASE_URL/api/menu/inventory/3" -H "Authorization: Bearer $MERCHANT_TOKEN" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["stockLeft"])')"
+api POST /api/order/orders "$USER_TOKEN" "$(order_body "$PICKUP_WINDOW" 3 1)" "e2e-inventory-before-$RUN_ID"
+assert_code 0
+INVENTORY_SMOKE_ORDER_ID="$(json_field "$LAST_RESPONSE" data.id)"
+api PUT /api/menu/inventory/3/sold-out "$MERCHANT_TOKEN" \
+  '{"soldOut":true,"reason":"E2E service stockout"}'
+assert_code 0
+api GET /api/menu/inventory/3/history "$MERCHANT_TOKEN"
+assert_code 0
+if ! python3 -c 'import json,sys; data=json.load(sys.stdin)["data"]; row=next(row for row in data["records"] if row["reason"] == "E2E service stockout"); assert str(row["operatorId"]) == sys.argv[1] and row["stockLeft"] == 0 and (row.get("createdAt") or row.get("timestamp"))' "$USER_ID" <<<"$LAST_RESPONSE"; then
+  echo "The inventory history did not record the operator, timestamp, reason, and remaining stock." >&2
   exit 1
 fi
-api POST /api/order/orders "$USER_TOKEN" "$(order_body "$PICKUP_WINDOW" 3 "$SELL_OUT_STOCK")" "e2e-sellout-$RUN_ID"
+api GET /api/menu/daily?merchantId=1 "$USER_TOKEN"
 assert_code 0
-SELL_OUT_ORDER_ID="$(json_field "$LAST_RESPONSE" data.id)"
+if ! python3 -c 'import json,sys; item=next(item for item in json.load(sys.stdin)["data"]["items"] if int(item["dishId"]) == 3); assert item["stockLeft"] == 0 and item["available"] is False' <<<"$LAST_RESPONSE"; then
+  echo "The customer menu did not reflect the merchant sold-out adjustment." >&2
+  exit 1
+fi
 api POST /api/order/orders "$USER_TOKEN" "$(order_body "$PICKUP_WINDOW" 3 1)" "e2e-soldout-retry-$RUN_ID"
-assert_code 20001
-api GET "/api/order/orders/$SELL_OUT_ORDER_ID" "$USER_TOKEN"
+if [[ "$(json_field "$LAST_RESPONSE" code)" == "0" ]]; then
+  echo "A new order was accepted after the merchant marked dish 3 sold out." >&2
+  exit 1
+fi
+api GET "/api/order/orders/$INVENTORY_SMOKE_ORDER_ID" "$USER_TOKEN"
 assert_code 0
 if [[ "$(json_field "$LAST_RESPONSE" data.status)" != "CREATED" ]]; then
-  echo "A failed sell-out retry changed the existing order." >&2
+  echo "The sold-out adjustment changed an order created before the adjustment." >&2
   exit 1
 fi
 api GET "/api/order/orders/$COMPLETED_ORDER_ID" "$USER_TOKEN"
 assert_code 0
 if [[ "$(json_field "$LAST_RESPONSE" data.status)" != "COMPLETED" ]]; then
-  echo "A stock sell-out changed the previously completed order." >&2
+  echo "The inventory adjustment changed a previously completed order." >&2
   exit 1
 fi
-api PUT "/api/order/orders/$SELL_OUT_ORDER_ID/cancel?reason=E2E%20cleanup" "$USER_TOKEN"
+api PUT "/api/order/orders/$INVENTORY_SMOKE_ORDER_ID/cancel?reason=E2E%20cleanup" "$USER_TOKEN"
 assert_code 0
-SELL_OUT_ORDER_ID=""
+INVENTORY_SMOKE_ORDER_ID=""
+api PUT /api/menu/inventory/3/quantity "$MERCHANT_TOKEN" \
+  "{\"stockLeft\":$INVENTORY_SMOKE_STOCK,\"reason\":\"E2E cleanup\"}"
+assert_code 0
+api PUT /api/menu/inventory/3/sold-out "$MERCHANT_TOKEN" \
+  '{"soldOut":false,"reason":"E2E cleanup"}'
+assert_code 0
+INVENTORY_SMOKE_STOCK=""
 
 echo "Placed, limited, substituted, queued, readied, and collected order #$READY_ORDER_ID ($PICKUP_CODE)."
-echo "Merchant cancellation released its window; selling out dish 3 left existing orders intact."
+echo "A merchant sold-out adjustment refreshed the customer menu, rejected a new order, and preserved earlier orders."

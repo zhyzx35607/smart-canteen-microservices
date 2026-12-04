@@ -10,6 +10,7 @@ let MF = "PAID";
 let ordersVersion = 0;
 let menuVersion = 0;
 let pickupWindowsVersion = 0;
+let inventoryVersion = 0;
 let merchantOrders = [];
 let substitutionOrderId = null;
 let substitutionItems = [];
@@ -17,6 +18,7 @@ let substitutionDishes = [];
 const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var DA_DISHES = []; // 菜品管理列表
 var MA_DISHES = []; // 菜单发布菜品列表
+var INVENTORY = [];
 
 function splitValues(value) {
   return String(value || "").split(/[,，]/).map(entry => entry.trim()).filter(Boolean);
@@ -36,6 +38,19 @@ function onCounterChange() {
   localStorage.setItem("_counter", MC);
   updateCounterLabel();
   if (CT === "merchant") loadMerchantOrders();
+  if (CT === "inventory") loadInventory();
+}
+
+function syncMerchantScope() {
+  const merchantId = !demoMode() && session.user?.role === "merchant"
+    ? Number(session.user.merchantId) : null;
+  const ownedCounter = merchantId ? MERCHANTS[merchantId]?.counter : null;
+  if (ownedCounter) MC = ownedCounter;
+  const select = document.getElementById("counter-select");
+  select.value = MC;
+  select.disabled = Boolean(ownedCounter);
+  localStorage.setItem("_counter", MC);
+  updateCounterLabel();
 }
 
 function updateCounterLabel() {
@@ -48,10 +63,11 @@ function updateCounterLabel() {
 function switchTab(t) {
   CT = t;
   document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
-  ["merchant", "dishes-admin", "menu-admin", "profile"].forEach(function (id) {
+  ["merchant", "inventory", "dishes-admin", "menu-admin", "profile"].forEach(function (id) {
     document.getElementById("tab-" + id).classList.toggle("hidden", id !== t);
   });
   if (t === "merchant") loadMerchantOrders();
+  if (t === "inventory") loadInventory();
   if (t === "dishes-admin") loadDishesAdmin();
   if (t === "menu-admin") loadMenuDishSelect();
   if (t === "profile") renderProfile();
@@ -59,8 +75,10 @@ function switchTab(t) {
 
 // ===== 登录成功回调 =====
 function onLoginSuccess() {
+  syncMerchantScope();
   updateCounterLabel();
   if (CT === "merchant") loadMerchantOrders();
+  if (CT === "inventory") loadInventory();
   if (CT === "dishes-admin") loadDishesAdmin();
   if (CT === "menu-admin") loadMenuDishSelect();
   if (CT === "profile") renderProfile();
@@ -85,6 +103,157 @@ async function loadMerchantOrders() {
   const acceptedStatuses = MF === "CLOSED" ? ["CANCELLED", "TIMEOUT_CLOSED"] : [MF];
   renderMerchantOrders(merchantOrders.filter(order => order.counterId === MC && acceptedStatuses.includes(order.status)));
   await loadPickupWindowCapacity(merchantId);
+}
+
+function currentMerchantId() {
+  if (!demoMode() && session.user?.role === "merchant" && session.user.merchantId) {
+    return String(session.user.merchantId);
+  }
+  return Object.keys(MERCHANTS).find(id => MERCHANTS[id].counter === MC);
+}
+
+async function loadInventory() {
+  const request = ++inventoryVersion;
+  if (!session.user && !demoMode()) {
+    document.getElementById("inventory-list").innerHTML = '<p class="em">请先登录</p>';
+    return;
+  }
+  const merchantId = currentMerchantId();
+  const lowStock = document.getElementById("inventory-low-stock").checked;
+  const result = await api(`/api/menu/inventory?merchantId=${merchantId}&lowStock=${lowStock}`);
+  if (request !== inventoryVersion || CT !== "inventory") return;
+  if (result.code !== 0) {
+    document.getElementById("inventory-list").innerHTML = `<div class="em"><p>库存加载失败：${escapeHtml(result.message || "未知错误")}</p></div>`;
+    return;
+  }
+  INVENTORY = Array.isArray(result.data) ? result.data : result.data?.records || result.data?.items || [];
+  const labels = { C01: "C01 川味窗口", C02: "C02 粤式窗口", C03: "C03 面食窗口" };
+  document.getElementById("inventory-counter-label").textContent = labels[MC] || MC;
+  renderInventory();
+}
+
+function timeInputValue(value) {
+  return String(value || "").slice(0, 5);
+}
+
+function renderInventory() {
+  const container = document.getElementById("inventory-list");
+  if (!INVENTORY.length) {
+    container.innerHTML = '<div class="em"><div class="ic">🥡</div><p>今日菜单暂无库存记录</p></div>';
+    return;
+  }
+  container.innerHTML = INVENTORY.map(item => {
+    const id = Number(item.dishId);
+    const stock = Math.max(0, Number(item.stockLeft) || 0);
+    const soldOut = item.soldOut === true || stock === 0;
+    const available = item.available !== false && stock > 0;
+    const status = available ? "正在售卖" : soldOut ? "已售罄" : "暂未开放";
+    const statusClass = available ? "" : "sold-out";
+    const history = item.history || [];
+    const historyRows = history.length ? history.map(entry => `<tr>
+      <td>${escapeHtml(entry.timestamp || entry.createdAt || "")}</td>
+      <td>${escapeHtml(entry.operator || (entry.operatorId ? `操作人 #${entry.operatorId}` : "未知操作人"))}</td>
+      <td>${escapeHtml(entry.action || entry.type || "库存调整")}</td>
+      <td>${escapeHtml(entry.reason || "未填写")}</td>
+      <td>${Number(entry.stockBefore ?? 0)} → ${Number(entry.stockAfter ?? entry.currentStock ?? 0)}</td>
+    </tr>`).join("") : '<tr><td colspan="5">暂无调整记录</td></tr>';
+    return `<article class="oc inventory-card" data-inventory-dish="${id}">
+      <div class="oh"><strong>${escapeHtml(item.dishName || item.name || `菜品 #${id}`)}</strong><strong>剩余 ${stock} 份</strong></div>
+      <p class="od"><span class="inventory-status ${statusClass}">${status}</span> · 预警阈值 ${Number(item.threshold ?? 5)}${item.replenishmentSuggested ? " · 建议补货" : ""}</p>
+      <p class="od">供应时段：${escapeHtml(timeInputValue(item.availabilityFrom) || "随时")}${item.availabilityUntil ? `–${escapeHtml(timeInputValue(item.availabilityUntil))}` : ""}</p>
+      <div class="inventory-controls">
+        <form onsubmit="saveInventoryQuantity(event,${id})">
+          <label for="inventory-stock-${id}">设置剩余库存</label>
+          <input id="inventory-stock-${id}" name="stockLeft" value="${stock}" type="number" min="0" max="100000" step="1" required>
+          <input class="inventory-reason" name="reason" maxlength="200" placeholder="调整原因" required>
+          <button class="bt bt-i bt-sm" type="submit">保存数量</button>
+        </form>
+        <form onsubmit="restockInventory(event,${id})">
+          <label for="inventory-restock-${id}">补货数量</label>
+          <input id="inventory-restock-${id}" name="quantity" value="10" type="number" min="1" max="100000" step="1" required>
+          <input class="inventory-reason" name="reason" maxlength="200" placeholder="补货原因" required>
+          <button class="bt bt-s bt-sm" type="submit">确认补货</button>
+        </form>
+        <form onsubmit="saveAvailability(event,${id})">
+          <label>供应时段</label>
+          <input aria-label="开始供应时间" name="availableFrom" type="time" value="${escapeHtml(timeInputValue(item.availabilityFrom))}" required>
+          <span>至</span>
+          <input aria-label="停止供应时间" name="availableUntil" type="time" value="${escapeHtml(timeInputValue(item.availabilityUntil))}" required>
+          <input class="inventory-reason" name="reason" maxlength="200" placeholder="时段调整原因" required>
+          <button class="bt bt-i bt-sm" type="submit">保存时段</button>
+        </form>
+      </div>
+      <div class="ab" style="margin-top:10px">
+        <button class="bt ${soldOut ? "bt-s" : "bt-w"} bt-sm" type="button" onclick="setSoldOut(${id},${!soldOut})">${soldOut ? "恢复售卖" : "标记售罄"}</button>
+        <button class="bt bt-o bt-sm" type="button" onclick="toggleInventoryHistory(${id})">查看调整记录</button>
+      </div>
+      ${item.historyOpen ? `<div class="inventory-history"><strong>当前库存 ${stock} 份</strong><table><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>原因</th><th>库存变化</th></tr></thead><tbody>${historyRows}</tbody></table></div>` : ""}
+    </article>`;
+  }).join("");
+}
+
+async function submitInventoryChange(id, endpoint, method, body, button) {
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  try {
+    const result = await api(`/api/menu/inventory/${id}/${endpoint}`, { method, body: JSON.stringify(body) });
+    if (result.code !== 0) { toast(result.message || "库存更新失败", "er"); return; }
+    toast("库存信息已更新");
+    await loadInventory();
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function saveInventoryQuantity(event, id) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const stockLeft = form.elements.stockLeft.valueAsNumber;
+  const reason = form.elements.reason.value.trim();
+  if (!Number.isSafeInteger(stockLeft) || stockLeft < 0 || !reason) return;
+  return submitInventoryChange(id, "quantity", "PUT", { stockLeft, reason }, form.querySelector("button"));
+}
+
+function restockInventory(event, id) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const quantity = form.elements.quantity.valueAsNumber;
+  const reason = form.elements.reason.value.trim();
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || !reason) return;
+  return submitInventoryChange(id, "restock", "POST", { quantity, reason }, form.querySelector("button"));
+}
+
+function saveAvailability(event, id) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const availableFrom = form.elements.availableFrom.value;
+  const availableUntil = form.elements.availableUntil.value;
+  const reason = form.elements.reason.value.trim();
+  if (!availableFrom || !availableUntil || availableFrom >= availableUntil || !reason) {
+    toast("请填写有效供应时段和调整原因", "er");
+    return;
+  }
+  return submitInventoryChange(id, "availability", "PUT", { availableFrom, availableUntil, reason }, form.querySelector("button"));
+}
+
+async function setSoldOut(id, soldOut) {
+  const reason = window.prompt(soldOut ? "标记售罄原因" : "恢复售卖原因");
+  if (!reason?.trim()) return;
+  return submitInventoryChange(id, "sold-out", "PUT", { soldOut, reason: reason.trim() });
+}
+
+async function toggleInventoryHistory(id) {
+  const item = INVENTORY.find(entry => Number(entry.dishId) === id);
+  if (!item) return;
+  if (!item.historyOpen && !item.historyLoaded) {
+    const result = await api(`/api/menu/inventory/${id}/history`);
+    if (result.code !== 0) { toast(result.message || "调整记录加载失败", "er"); return; }
+    item.history = result.data?.records || [];
+    item.historyLoaded = true;
+    item.stockLeft = result.data?.currentStock ?? item.stockLeft;
+  }
+  item.historyOpen = !item.historyOpen;
+  renderInventory();
 }
 
 function filterMerchant(status) {
@@ -349,7 +518,8 @@ function renderDishesAdmin() {
       <form class="pickup-form" onsubmit="updateStock(event,${id})">
         <label for="stock-${id}">可售库存</label>
         <input id="stock-${id}" name="stockLeft" value="${Number(inventory.stockLeft)}" type="number" min="0" max="100000" step="1" required>
-        <button class="bt bt-i bt-sm" type="submit">更新估清库存</button>
+        <input name="reason" maxlength="200" placeholder="调整原因" required>
+        <button class="bt bt-i bt-sm" type="submit">更新库存</button>
         ${inventory.replenishmentSuggested ? '<strong class="stock-warning">建议补货</strong>' : ""}
       </form>` : '<p class="od">当前没有库存数据</p>';
     return `<article class="oc">
@@ -373,10 +543,13 @@ async function updateStock(event, id) {
   const form = event.currentTarget;
   const button = form.querySelector("button");
   const stockLeft = form.elements.stockLeft.valueAsNumber;
-  if (button.disabled || !Number.isSafeInteger(stockLeft) || stockLeft < 0) return;
+  const reason = form.elements.reason.value.trim();
+  if (button.disabled || !Number.isSafeInteger(stockLeft) || stockLeft < 0 || !reason) return;
   button.disabled = true;
   try {
-    const result = await api(`/api/menu/dishes/${id}/stock?stockLeft=${stockLeft}`, { method: "PUT" });
+    const result = await api(`/api/menu/inventory/${id}/quantity`, {
+      method: "PUT", body: JSON.stringify({ stockLeft, reason })
+    });
     if (result.code !== 0) { toast(result.message, "er"); return; }
     toast("可售库存已更新");
     await loadDishesAdmin();
@@ -534,16 +707,21 @@ async function saveProfile() {
 Object.assign(window, {
   onCounterChange, switchTab, onLoginSuccess, filterMerchant, loadMerchantOrders, merchantOp,
   loadDishesAdmin, showDishForm, hideDishForm, editDish, saveDish, toggleShelf, updateStock,
+  loadInventory, saveInventoryQuantity, restockInventory, saveAvailability, setSoldOut, toggleInventoryHistory,
   onPublishMerchantChange, loadMenuDishSelect, publishDailyMenu, showProfileEdit,
   hideProfileEdit, saveProfile,
   onDemoUpdate() {
     if (CT === "dishes-admin") loadDishesAdmin();
+    if (CT === "inventory") loadInventory();
   },
   onLogout() {
     ++ordersVersion;
     ++menuVersion;
+    ++inventoryVersion;
     DA_DISHES = [];
     MA_DISHES = [];
+    INVENTORY = [];
+    syncMerchantScope();
     switchTab("merchant");
   }
 });

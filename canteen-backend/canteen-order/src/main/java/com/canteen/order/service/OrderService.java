@@ -48,6 +48,7 @@ public class OrderService {
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final MenuDishClient menuDishClient;
+    private final MenuInventoryClient menuInventoryClient;
     private final MenuMerchantClient menuMerchantClient;
     private final MenuDailyClient menuDailyClient;
     private final MenuServiceClient menuServiceClient;
@@ -95,6 +96,15 @@ public class OrderService {
             }
             if (!Integer.valueOf(1).equals(dish.getOnShelf())) {
                 throw new BusinessException(ResultCode.MENU_DISH_OFF_SHELF);
+            }
+            var inventory = requireData(menuInventoryClient.getInventory(dish.getId()), ResultCode.MENU_DISH_NOT_FOUND);
+            LocalTime now = LocalTime.now(clock);
+            boolean outsideWindow = inventory.getAvailabilityFrom() != null && now.isBefore(inventory.getAvailabilityFrom())
+                    || inventory.getAvailabilityUntil() != null && !now.isBefore(inventory.getAvailabilityUntil());
+            if (Boolean.TRUE.equals(inventory.getSoldOut()) || inventory.getStockLeft() == null
+                    || inventory.getStockLeft() < requested.getValue() || !Boolean.TRUE.equals(inventory.getAvailable())
+                    || outsideWindow) {
+                throw new BusinessException(ResultCode.MENU_STOCK_INSUFFICIENT, "菜品已售罄或当前不在供应时段");
             }
             var item = new OrderItem();
             item.setDishId(dish.getId());

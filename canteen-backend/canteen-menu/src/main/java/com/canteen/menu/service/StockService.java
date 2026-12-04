@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,10 @@ public class StockService {
         }
         List<DailyMenuItem> rows = lockStocks(quantities, date);
         if (rows.size() != quantities.size()) {
+            return false;
+        }
+        LocalTime now = LocalTime.now();
+        if (rows.stream().anyMatch(row -> !availableAt(row, now))) {
             return false;
         }
         var keys = stockKeys(request, date, rows);
@@ -158,6 +163,8 @@ public class StockService {
 
     public record StockView(long dishId, int stockLeft, int threshold, boolean replenishmentSuggested) {}
 
+    public record StockChange(int stockBefore, int stockAfter, StockView view) {}
+
     public record MerchantStockAnalysis(long merchantId, long stockLeft, long estimatedSold,
                                         long replenishmentSuggested, long knownCaloriesKcal,
                                         long knownProteinGrams, long unitsWithoutFullNutrition,
@@ -240,6 +247,11 @@ public class StockService {
 
     @Transactional
     public StockView estimateStock(long dishId, int stockLeft) {
+        return setStock(dishId, stockLeft).view();
+    }
+
+    @Transactional
+    public StockChange setStock(long dishId, int stockLeft) {
         if (stockLeft < 0 || stockLeft > 100000) {
             throw new IllegalArgumentException("stockLeft must be between 0 and 100000");
         }
@@ -248,13 +260,57 @@ public class StockService {
         if (row == null) {
             throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND, "菜品未列入今日菜单");
         }
+        int before = row.getStockLeft() == null ? 0 : row.getStockLeft();
         int priorAdjustment = row.getStockAdjustment() == null ? 0 : row.getStockAdjustment();
-        menuItems.recordEstimate(row.getId(), stockLeft, priorAdjustment + stockLeft - row.getStockLeft());
+        if (menuItems.recordEstimate(row.getId(), stockLeft, priorAdjustment + stockLeft - before) != 1) {
+            throw new IllegalStateException("Could not set stock for dish " + dishId);
+        }
+        if (stockLeft > 0 && Boolean.TRUE.equals(row.getSoldOut())) {
+            menuItems.updateSoldOut(row.getId(), false);
+        }
+        updateStockCache(date, dishId, stockLeft);
+        return new StockChange(before, stockLeft, getStockView(dishId));
+    }
+
+    @Transactional
+    public StockChange restock(long dishId, int quantity) {
+        if (quantity < 1 || quantity > 100000) {
+            throw new IllegalArgumentException("quantity must be between 1 and 100000");
+        }
+        var date = LocalDate.now();
+        var row = menuItems.lockStock(dishId, date);
+        if (row == null) {
+            throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND, "菜品未列入今日菜单");
+        }
+        int before = row.getStockLeft() == null ? 0 : row.getStockLeft();
+        int after = Math.addExact(before, quantity);
+        if (after > 100000) {
+            throw new IllegalArgumentException("stockLeft must not exceed 100000");
+        }
+        int priorAdjustment = row.getStockAdjustment() == null ? 0 : row.getStockAdjustment();
+        if (menuItems.recordEstimate(row.getId(), after, priorAdjustment + quantity) != 1) {
+            throw new IllegalStateException("Could not restock dish " + dishId);
+        }
+        if (Boolean.TRUE.equals(row.getSoldOut())) {
+            menuItems.updateSoldOut(row.getId(), false);
+        }
+        updateStockCache(date, dishId, after);
+        return new StockChange(before, after, getStockView(dishId));
+    }
+
+    private void updateStockCache(LocalDate date, long dishId, int stockLeft) {
         String key = cacheKey(date, dishId);
         var priorCache = redis.opsForValue().get(key);
         redis.opsForValue().set(key, String.valueOf(stockLeft), CACHE_LIFETIME);
         restoreCacheAfterRollback(key, priorCache);
-        return getStockView(dishId);
+    }
+
+    private static boolean availableAt(DailyMenuItem row, LocalTime now) {
+        if (Boolean.TRUE.equals(row.getSoldOut())) {
+            return false;
+        }
+        return (row.getAvailabilityFrom() == null || !now.isBefore(row.getAvailabilityFrom()))
+                && (row.getAvailabilityUntil() == null || now.isBefore(row.getAvailabilityUntil()));
     }
 
     private static void verifyReservation(StockReservationMapper.Reservation reservation,

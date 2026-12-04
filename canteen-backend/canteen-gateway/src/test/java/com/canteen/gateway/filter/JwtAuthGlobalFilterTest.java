@@ -35,7 +35,7 @@ class JwtAuthGlobalFilterTest {
 
         filter = new JwtAuthGlobalFilter(jwtTokenProvider, redis);
         ReflectionTestUtils.setField(filter, "whitelist",
-                List.of("/api/user/auth/**", "/api/order/orders/pickup-windows", "/ws/screen/**", "/actuator/**"));
+                List.of("/api/menu/**", "/api/user/auth/**", "/api/order/orders/pickup-windows", "/ws/screen/**", "/actuator/**"));
     }
 
     @Test
@@ -63,10 +63,22 @@ class JwtAuthGlobalFilterTest {
     }
 
     @Test
+    @DisplayName("顾客菜单公开读取仍可匿名访问")
+    void testDailyMenuReadPassesWithoutToken() {
+        var exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/menu/daily?merchantId=1").build());
+
+        filter.filter(exchange, chain).block();
+
+        verify(chain).filter(any());
+        verifyNoInteractions(jwtTokenProvider);
+    }
+
+    @Test
     @DisplayName("缺少 Authorization header 返回 401")
     void testMissingAuthHeader() {
         var exchange = MockServerWebExchange.from(
-                MockServerHttpRequest.get("/api/menu/dishes").build());
+                MockServerHttpRequest.get("/api/menu/inventory?merchantId=1").build());
 
         filter.filter(exchange, chain).block();
 
@@ -79,7 +91,7 @@ class JwtAuthGlobalFilterTest {
     void testInvalidToken() {
         when(jwtTokenProvider.validate("bad")).thenReturn(false);
         var exchange = MockServerWebExchange.from(
-                MockServerHttpRequest.get("/api/menu/dishes")
+                MockServerHttpRequest.get("/api/menu/inventory?merchantId=1")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer bad").build());
 
         filter.filter(exchange, chain).block();

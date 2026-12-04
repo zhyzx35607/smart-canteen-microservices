@@ -95,6 +95,9 @@ CREATE TABLE IF NOT EXISTS `daily_menu_item` (
     `stock_left` INT NOT NULL DEFAULT 0,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `stock_adjustment` INT NOT NULL DEFAULT 0,
+    `sold_out` TINYINT NOT NULL DEFAULT 0,
+    `availability_from` TIME DEFAULT NULL,
+    `availability_until` TIME DEFAULT NULL,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_menu_dish` (`daily_menu_id`, `dish_id`),
@@ -170,6 +173,28 @@ CREATE TABLE IF NOT EXISTS `stock_reservation` (
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS `inventory_adjustment` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `menu_item_id` BIGINT NOT NULL,
+    `dish_id` BIGINT NOT NULL,
+    `merchant_id` BIGINT NOT NULL,
+    `operator_id` BIGINT DEFAULT NULL,
+    `action` VARCHAR(32) NOT NULL,
+    `reason` VARCHAR(255) NOT NULL,
+    `stock_before` INT NOT NULL DEFAULT 0,
+    `stock_after` INT NOT NULL DEFAULT 0,
+    `sold_out_before` TINYINT NOT NULL DEFAULT 0,
+    `sold_out_after` TINYINT NOT NULL DEFAULT 0,
+    `availability_from_before` TIME DEFAULT NULL,
+    `availability_until_before` TIME DEFAULT NULL,
+    `availability_from_after` TIME DEFAULT NULL,
+    `availability_until_after` TIME DEFAULT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_inventory_adjustment_dish` (`dish_id`, `created_at`),
+    KEY `idx_inventory_adjustment_merchant` (`merchant_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Fictional reference data. User accounts are created through registration.
 INSERT IGNORE INTO `merchant` (`id`, `name`, `counter_id`) VALUES
 (1, '星云川味档口', 'C01'),
@@ -192,8 +217,8 @@ SET @demo_sell_end_sec = LEAST(@demo_sell_start_sec + 10800, 86399);
 INSERT IGNORE INTO `daily_menu` (`merchant_id`, `biz_date`, `sell_start`, `sell_end`)
 SELECT `id`, CURDATE(), SEC_TO_TIME(@demo_sell_start_sec), SEC_TO_TIME(@demo_sell_end_sec) FROM `merchant`;
 
-INSERT IGNORE INTO `daily_menu_item` (`daily_menu_id`, `dish_id`, `stock_init`, `stock_left`)
-SELECT dm.`id`, d.`id`, 30, 30
+INSERT IGNORE INTO `daily_menu_item` (`daily_menu_id`, `dish_id`, `stock_init`, `stock_left`, `availability_from`, `availability_until`)
+SELECT dm.`id`, d.`id`, 30, 30, dm.`sell_start`, dm.`sell_end`
 FROM `daily_menu` dm
 JOIN `dish` d ON d.`merchant_id` = dm.`merchant_id`
 WHERE dm.`biz_date` = CURDATE();
