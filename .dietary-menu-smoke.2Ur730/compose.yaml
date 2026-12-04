@@ -1,25 +1,25 @@
 services:
   nacos:
     image: nacos/nacos-server:v2.3.2-slim
-    container_name: dietary-menu-smoke-1796359851-2714499-nacos
+    container_name: dietary-menu-smoke-1796361704-2760929-nacos
     environment:
       MODE: standalone
       JVM_XMS: 256m
       JVM_XMX: 512m
     ports:
-      - "127.0.0.1:35481:8848"
-      - "127.0.0.1:36481:9848"
+      - "127.0.0.1:40823:8848"
+      - "127.0.0.1:41823:9848"
     volumes:
       - nacos-data:/home/nacos/data
   mysql:
     image: mysql:8.0
-    container_name: dietary-menu-smoke-1796359851-2714499-mysql
+    container_name: dietary-menu-smoke-1796361704-2760929-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: f4b95bdbb430c68efc2430e39e020eb2600ce284a4651f8f
+      MYSQL_ROOT_PASSWORD: 0fc8283385680b2cdf17f79b325b51a7914503f84900fb00
       MYSQL_CHARSET: utf8mb4
       MYSQL_COLLATION: utf8mb4_unicode_ci
     ports:
-      - "127.0.0.1:49311:3306"
+      - "127.0.0.1:39001:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - "/data/factory-workspaces/auto-20261207-canteen-dietary-menu/canteen-backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro"
@@ -31,24 +31,24 @@ services:
       retries: 60
   redis:
     image: redis:7-alpine
-    container_name: dietary-menu-smoke-1796359851-2714499-redis
+    container_name: dietary-menu-smoke-1796361704-2760929-redis
     ports:
-      - "127.0.0.1:49025:6379"
+      - "127.0.0.1:45999:6379"
   rocketmq-namesrv:
     image: apache/rocketmq:5.1.4
-    container_name: dietary-menu-smoke-1796359851-2714499-rocketmq-namesrv
+    container_name: dietary-menu-smoke-1796361704-2760929-rocketmq-namesrv
     ports:
-      - "127.0.0.1:49709:9876"
+      - "127.0.0.1:47569:9876"
     command: sh mqnamesrv
   rocketmq-broker:
     image: apache/rocketmq:5.1.4
-    container_name: dietary-menu-smoke-1796359851-2714499-rocketmq-broker
+    container_name: dietary-menu-smoke-1796361704-2760929-rocketmq-broker
     environment:
       NAMESRV_ADDR: rocketmq-namesrv:9876
     ports:
-      - "127.0.0.1:55029:55029"
+      - "127.0.0.1:49191:49191"
     volumes:
-      - "/data/factory-workspaces/auto-20261207-canteen-dietary-menu/.dietary-menu-smoke.85Fe1R/broker.conf:/home/rocketmq/rocketmq-5.1.4/conf/broker.conf:ro"
+      - "/data/factory-workspaces/auto-20261207-canteen-dietary-menu/.dietary-menu-smoke.2Ur730/broker.conf:/home/rocketmq/rocketmq-5.1.4/conf/broker.conf:ro"
     command: sh mqbroker -n rocketmq-namesrv:9876 -c /home/rocketmq/rocketmq-5.1.4/conf/broker.conf
     depends_on:
       - rocketmq-namesrv
