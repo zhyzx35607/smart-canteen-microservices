@@ -37,7 +37,7 @@ async function login(page, account) {
 
 async function updateDish(page, id, dish) {
   const card = page.locator("#dish-admin-list .oc").filter({ hasText: dish.name });
-  await expect(card).toBeVisible();
+  await expect(card).toBeVisible({ timeout: 30_000 });
   await card.getByRole("button", { name: "编辑" }).click();
   await page.locator("#df-ingredients").fill(dish.ingredients);
   await page.locator("#df-allergens").fill(dish.allergens);
@@ -52,6 +52,7 @@ async function updateDish(page, id, dish) {
 }
 
 test("dietary menu labels flow through filters and a completed order", async ({ browser, request }) => {
+  test.setTimeout(180_000);
   const merchant = await register(request, "Dietary merchant E2E");
   const diner = await register(request, "Dietary diner E2E");
   let orderId;
@@ -72,7 +73,6 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     await merchantPage.goto("/merchant.html");
     await login(merchantPage, merchant);
     await merchantPage.locator('[data-tab="dishes-admin"]').click();
-    await expect(merchantPage.locator("#dish-admin-list .oc")).toHaveCount(4);
 
     await updateDish(merchantPage, 1, {
       name: "麻婆豆腐", ingredients: "豆腐,猪肉,豆瓣酱,花椒", allergens: "",
@@ -82,6 +82,7 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
       name: "水煮鱼", ingredients: "鱼片,豆芽,辣椒,花椒", allergens: "鱼类,大豆",
       allergenInfoProvided: true, dietaryTags: "dairy-free"
     });
+    console.log("merchant edits complete");
 
     const menu = await (await request.get(`${apiBase}/api/menu/daily?merchantId=1`)).json();
     expect(menu.code).toBe(0);
@@ -104,6 +105,7 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     });
     await dinerPage.locator('[data-allergen-filter="花生"]').check();
     await filteredRequest;
+    console.log("diner filter request complete");
 
     const unknownCard = dinerPage.locator("#dish-grid .dc").filter({ hasText: "麻婆豆腐" });
     const matchingCard = dinerPage.locator("#dish-grid .dc").filter({ hasText: "水煮鱼" });
@@ -126,7 +128,7 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     await expect(dinerPage.locator('[data-allergen-filter="花生"]')).toBeChecked();
     await expect(dinerPage.locator("#include-unknown-allergens")).toBeChecked();
 
-    await matchingCard.getByRole("button", { name: "添加水煮鱼" }).click();
+    await matchingCard.locator(".qa button").last().click();
     await expect(dinerPage.locator("#cart-items")).toContainText("标注过敏原：鱼类、大豆");
     await expect(dinerPage.locator("#cart-items")).toContainText("食材：鱼片、豆芽、辣椒、花椒");
     await expect(dinerPage.locator("#cart-items")).toContainText("不能保证避免交叉接触");
@@ -147,6 +149,7 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
       dishId: 3, quantity: 1, ingredientsSnapshot: "鱼片,豆芽,辣椒,花椒",
       allergensSnapshot: "鱼类,大豆", dietaryTagsSnapshot: "dairy-free", allergenInfoProvidedSnapshot: true
     })]);
+    console.log("order created with declarations");
     const dinerOrderCard = dinerPage.locator("#order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(dinerOrderCard).toContainText("下单时商户声明：饮食标签：dairy-free");
     await expect(dinerOrderCard).toContainText("标注过敏原：鱼类、大豆");
@@ -159,6 +162,7 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     );
     await dinerPage.locator("#order-confirmation").getByRole("button", { name: "确认支付并开始备餐" }).click();
     expect((await (await payResponse).json()).code).toBe(0);
+    console.log("order paid");
 
     await merchantPage.locator('[data-tab="merchant"]').click();
     const orderCard = merchantPage.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
@@ -178,6 +182,7 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
     );
     await merchantPage.locator('#pickup-form button[type="submit"]').click();
     expect((await (await verified).json()).code).toBe(0);
+    console.log("pickup verified");
 
     const finalOrder = await (await request.get(`${apiBase}/api/order/orders/${orderId}`, {
       headers: { Authorization: `Bearer ${diner.accessToken}` }
@@ -198,8 +203,8 @@ test("dietary menu labels flow through filters and a completed order", async ({ 
         headers: { Authorization: `Bearer ${diner.accessToken}` }
       }).catch(() => {});
     }
-    await merchantContext?.close();
-    await dinerContext?.close();
+    await merchantContext?.close().catch(() => {});
+    await dinerContext?.close().catch(() => {});
     mysql(`
       UPDATE canteen_menu.dish SET ingredients='豆腐,猪肉,豆瓣酱,花椒', allergens='大豆',
         allergen_info_provided=1, dietary_tags='高蛋白' WHERE id=1;

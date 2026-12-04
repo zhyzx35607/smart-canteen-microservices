@@ -213,12 +213,15 @@ wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "Gatew
 
 export E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT"
 export MYSQL_CONTAINER="${PROJECT}-mysql"
-export PLAYWRIGHT_BROWSERS_PATH="$RUN_DIR/playwright-browsers"
 export npm_config_cache="$RUN_DIR/npm-cache"
 export VITE_API_BASE="$E2E_API_BASE_URL"
 
-echo "Installing frontend dependencies and Chromium into the temporary workspace directory."
+echo "Installing frontend dependencies."
 (cd "$ROOT/frontend" && npm ci --no-audit --no-fund)
-(cd "$ROOT/frontend" && npx playwright install chromium)
+PLAYWRIGHT_CHROMIUM_PATH="$(cd "$ROOT/frontend" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
+if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
+  echo "Playwright Chromium is missing at $PLAYWRIGHT_CHROMIUM_PATH. Use a preinstalled browser cache or set PLAYWRIGHT_BROWSERS_PATH to one." >&2
+  exit 1
+fi
 echo "Running the merchant-to-diner browser flow."
 (cd "$ROOT/frontend" && npm run test:e2e -- --grep "dietary menu labels flow through filters and a completed order")
