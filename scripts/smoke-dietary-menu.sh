@@ -138,8 +138,8 @@ volumes:
 EOF
 
 wait_for_url() {
-  local url="$1" label="$2" logfile="${3:-}" attempt
-  for attempt in $(seq 1 120); do
+  local url="$1" label="$2" logfile="${3:-}" max_attempts="${4:-120}" attempt
+  for attempt in $(seq 1 "$max_attempts"); do
     if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
       echo "$label is ready"
       return 0
@@ -152,7 +152,8 @@ wait_for_url() {
 }
 
 start_service() {
-  local module="$1" port="$2" jar="$ROOT/canteen-backend/$module/target/$module-1.0.0.jar"
+  local module="$1" port="$2"
+  local jar="$ROOT/canteen-backend/$module/target/$module-1.0.0.jar"
   if [[ ! -f "$jar" ]]; then
     echo "Missing packaged service: $jar" >&2
     return 1
@@ -174,7 +175,7 @@ start_service() {
 echo "Starting an isolated local service stack for the dietary menu smoke test."
 COMPOSE_STARTED=1
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d
-wait_for_url "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/console/health/readiness" "Nacos"
+wait_for_url "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/console/health/readiness" "Nacos" "" 360
 for attempt in $(seq 1 120); do
   if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null 2>&1; then break; fi
   sleep 2
@@ -195,7 +196,7 @@ if [[ ! -f "$ROOT/canteen-backend/canteen-user/target/canteen-user-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-pickup/target/canteen-pickup-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-gateway/target/canteen-gateway-1.0.0.jar" ]]; then
   (cd "$ROOT/canteen-backend" && mvn --batch-mode --no-transfer-progress \
-    -Dmaven.repo.local="$RUN_DIR/maven-repo" -DskipTests package)
+    -DskipTests package)
 else
   echo "Using existing packaged Java service jars."
 fi
