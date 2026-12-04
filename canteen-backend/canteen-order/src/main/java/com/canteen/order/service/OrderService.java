@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -54,6 +55,7 @@ public class OrderService {
     private final OrderStateMachine orderStateMachine;
     private final StringRedisTemplate stringRedisTemplate;
     private final RocketMQConfig rocketMQConfig;
+    private final Clock clock;
 
     @Transactional
     public OrderVO placeOrder(Long userId, PlaceOrderRequest req, String idempotencyKey) {
@@ -113,7 +115,7 @@ public class OrderService {
         order.setTotalCents(total);
         order.setPaidCents(0);
         order.setRefundedCents(0);
-        order.setPlacedAt(LocalDateTime.now());
+        order.setPlacedAt(LocalDateTime.now(clock));
         order.setIdempotencyKey(keyHash);
         order.setRequestFingerprint(fingerprint);
         try {
@@ -124,6 +126,10 @@ public class OrderService {
                 throw duplicate;
             }
             return replay(committed, fingerprint);
+        }
+
+        if (orderMapper.reservePickupWindow(req.getMerchantId(), LocalDate.now(clock), req.getPickupWindow()) != 1) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, "所选取餐时段已约满");
         }
 
         for (var item : items) {
@@ -181,7 +187,7 @@ public class OrderService {
         }
         order.setStatus(status);
         order.setPaidCents(order.getTotalCents());
-        order.setPaidAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
+        order.setPaidAt(LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
         orderMapper.updateById(order);
         notifyPreparation(order);
         return toVO(order);
@@ -213,7 +219,7 @@ public class OrderService {
         Order order = lockOrder(orderId);
         requireMerchant(order, merchantId);
         order.setStatus(orderStateMachine.transition(order.getStatus(), event));
-        order.setAcceptedAt(LocalDateTime.now());
+        order.setAcceptedAt(LocalDateTime.now(clock));
         orderMapper.updateById(order);
         return toVO(order);
     }
@@ -228,7 +234,7 @@ public class OrderService {
         Order order = lockOrder(orderId);
         requireMerchant(order, merchantId);
         order.setStatus(orderStateMachine.transition(order.getStatus(), "ready"));
-        order.setReadyAt(LocalDateTime.now());
+        order.setReadyAt(LocalDateTime.now(clock));
 
         String seqKey = "pickup:code:seq:" + order.getCounterId();
         Long seq = Objects.requireNonNull(stringRedisTemplate.opsForValue().increment(seqKey));
@@ -242,13 +248,21 @@ public class OrderService {
 
     @Transactional
     public OrderVO cancelOrder(Long orderId, String reason) {
-        return cancelOrder(orderId, reason, null);
+        return cancelOrder(orderId, reason, null, "admin", null);
     }
 
     @Transactional
     public OrderVO cancelOrder(Long orderId, String reason, Long userId) {
+        return cancelOrder(orderId, reason, userId, userId == null ? "admin" : null, null);
+    }
+
+    @Transactional
+    public OrderVO cancelOrder(Long orderId, String reason, Long userId, String role, Long merchantId) {
         Order order = lockOrder(orderId);
-        if (userId != null && !Objects.equals(order.getUserId(), userId)) {
+        if ("merchant".equalsIgnoreCase(role)) {
+            if (merchantId == null) throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+            requireMerchant(order, merchantId);
+        } else if (!"admin".equalsIgnoreCase(role) && (userId == null || !Objects.equals(order.getUserId(), userId))) {
             throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
         }
         if (Order.STATUS_CANCELLED.equals(order.getStatus()) || "CANCELED".equals(order.getStatus())) {
@@ -265,7 +279,7 @@ public class OrderService {
             return;
         }
         order.setStatus(orderStateMachine.transition(order.getStatus(), "pickup"));
-        order.setPickedAt(LocalDateTime.now());
+        order.setPickedAt(LocalDateTime.now(clock));
         orderMapper.updateById(order);
     }
 
@@ -279,14 +293,19 @@ public class OrderService {
     }
 
     private boolean isExpired(Order order) {
-        return !order.getPlacedAt().plus(PAYMENT_WINDOW).isAfter(LocalDateTime.now());
+        return !order.getPlacedAt().plus(PAYMENT_WINDOW).isAfter(LocalDateTime.now(clock));
     }
 
     private void close(Order order, String event, String reason) {
         order.setStatus(orderStateMachine.transition(order.getStatus(), event));
-        order.setCanceledAt(LocalDateTime.now());
+        order.setCanceledAt(LocalDateTime.now(clock));
         order.setCancelReason(reason);
         order.setRefundedCents(order.getPaidCents());
+        if (order.getPickupWindow() != null
+                && orderMapper.releasePickupWindow(order.getMerchantId(), order.getPlacedAt().toLocalDate(),
+                order.getPickupWindow()) != 1) {
+            throw new IllegalStateException("Could not release pickup window for order " + order.getId());
+        }
         List<StockDeductRequest.StockItem> stockItems = orderItems(order.getId()).stream()
                 .map(item -> new StockDeductRequest.StockItem(item.getDishId(), item.getQuantity()))
                 .toList();
@@ -368,6 +387,7 @@ public class OrderService {
         return toVO(requireOrder(orderMapper.selectById(orderId)), orderItems(orderId));
     }
 
+    @Transactional
     public PickupWindowsVO getPickupWindows(Long merchantId) {
         var menu = menuDailyClient.getTodayMenu(merchantId);
         if (menu == null || menu.getData() == null) {
@@ -385,22 +405,81 @@ public class OrderService {
                  slotStart += PICKUP_WINDOW_MINUTES * 60) {
                 LocalTime from = LocalTime.ofSecondOfDay(slotStart);
                 LocalTime to = from.plusMinutes(PICKUP_WINDOW_MINUTES);
-                if (!to.isAfter(LocalTime.now())) continue;
+                if (!to.isAfter(LocalTime.now(clock))) continue;
                 String fromText = from.format(PICKUP_TIME);
                 String toText = to.format(PICKUP_TIME);
                 String value = fromText + "-" + toText;
-                long booked = orderMapper.selectCount(new LambdaQueryWrapper<Order>()
-                        .eq(Order::getMerchantId, merchantId)
-                        .eq(Order::getPickupWindow, value)
-                        .ge(Order::getPlacedAt, LocalDate.now().atStartOfDay())
-                        .lt(Order::getPlacedAt, LocalDate.now().plusDays(1).atStartOfDay())
-                        .notIn(Order::getStatus, Order.STATUS_CANCELLED, Order.STATUS_TIMEOUT_CLOSED));
-                int remaining = Math.max(0, PICKUP_WINDOW_CAPACITY - Math.toIntExact(booked));
+                LocalDate businessDate = dailyMenu.getBizDate() == null ? LocalDate.now(clock) : dailyMenu.getBizDate();
+                orderMapper.ensurePickupWindowCapacity(merchantId, businessDate, value, PICKUP_WINDOW_CAPACITY);
+                var capacity = orderMapper.findPickupWindowCapacity(merchantId, businessDate, value);
+                int maxCapacity = capacity == null ? PICKUP_WINDOW_CAPACITY : capacity.capacity();
+                int reserved = capacity == null ? 0 : capacity.reservedCount();
+                int remaining = Math.max(0, maxCapacity - reserved);
                 slots.add(new PickupWindowsVO.Slot(fromText, toText, fromText + "–" + toText,
-                        value, remaining, PICKUP_WINDOW_CAPACITY));
+                        value, remaining, maxCapacity));
             }
         }
-        return new PickupWindowsVO(dailyMenu.getBizDate() == null ? LocalDate.now() : dailyMenu.getBizDate(), slots);
+        return new PickupWindowsVO(dailyMenu.getBizDate() == null ? LocalDate.now(clock) : dailyMenu.getBizDate(), slots);
+    }
+
+    @Transactional
+    public PickupWindowsVO updatePickupWindowCapacity(Long merchantId, String pickupWindow, int capacity) {
+        LocalDate businessDate = LocalDate.now(clock);
+        boolean isCurrentSlot = getPickupWindows(merchantId).getSlots().stream()
+                .anyMatch(slot -> slot.getValue().equals(pickupWindow));
+        if (!isCurrentSlot) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, "取餐时段不可用");
+        }
+        orderMapper.ensurePickupWindowCapacity(merchantId, businessDate, pickupWindow, PICKUP_WINDOW_CAPACITY);
+        orderMapper.updatePickupWindowCapacity(merchantId, businessDate, pickupWindow, capacity);
+        var updated = orderMapper.findPickupWindowCapacity(merchantId, businessDate, pickupWindow);
+        if (updated == null || updated.capacity() != capacity) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, "新容量不能低于已预约数量");
+        }
+        return getPickupWindows(merchantId);
+    }
+
+    @Transactional
+    public OrderVO substituteOrderItem(Long orderId, Long merchantId, SubstituteOrderItemRequest request) {
+        Order order = lockOrder(orderId);
+        requireMerchant(order, merchantId);
+        if (!Order.STATUS_PAID.equals(order.getStatus()) && !Order.STATUS_PREPARING.equals(order.getStatus())) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, "订单已不能更换菜品");
+        }
+
+        List<OrderItem> items = orderItems(orderId);
+        OrderItem item = items.stream().filter(entry -> Objects.equals(entry.getDishId(), request.getDishId()))
+                .findFirst().orElseThrow(() -> new BusinessException(ResultCode.MENU_DISH_NOT_FOUND));
+        var substitute = requireData(menuDishClient.getDish(request.getSubstituteDishId()), ResultCode.MENU_DISH_NOT_FOUND);
+        if (!Objects.equals(substitute.getMerchantId(), order.getMerchantId())
+                || !Integer.valueOf(1).equals(substitute.getOnShelf())) {
+            throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND);
+        }
+
+        var currentItems = items.stream().map(entry -> new StockDeductRequest.StockItem(entry.getDishId(), entry.getQuantity())).toList();
+        var replacementItems = new TreeMap<Long, Integer>();
+        for (OrderItem entry : items) {
+            Long dishId = Objects.equals(entry.getId(), item.getId()) ? substitute.getId() : entry.getDishId();
+            replacementItems.merge(dishId, entry.getQuantity(), Math::addExact);
+        }
+        var replacement = new StockReplaceRequest();
+        replacement.setOrderId(orderId);
+        replacement.setBusinessDate(order.getPlacedAt().toLocalDate().toString());
+        replacement.setCurrentItems(currentItems);
+        replacement.setReplacementItems(replacementItems.entrySet().stream()
+                .map(entry -> new StockDeductRequest.StockItem(entry.getKey(), entry.getValue())).toList());
+        Result<Boolean> stockChanged = menuServiceClient.replace(replacement);
+        if (stockChanged == null || stockChanged.getCode() != 0) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+        }
+        if (!Boolean.TRUE.equals(stockChanged.getData())) {
+            throw new BusinessException(ResultCode.MENU_STOCK_INSUFFICIENT);
+        }
+
+        item.setDishId(substitute.getId());
+        item.setDishNameSnapshot(substitute.getName());
+        orderItemMapper.updateById(item);
+        return toVO(order, items);
     }
 
     public Page<OrderVO> listOrders(Long userId, int page, int size) {

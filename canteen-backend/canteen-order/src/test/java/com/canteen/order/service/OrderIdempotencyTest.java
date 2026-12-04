@@ -16,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.time.Clock;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,7 +39,7 @@ class OrderIdempotencyTest {
 
     @BeforeEach void setUp() {
         service = new OrderService(orderMapper, itemMapper, dishClient, merchantClient, dailyMenuClient, menuClient,
-                pickupClient, states, redis, rocketMQ);
+                pickupClient, states, redis, rocketMQ, Clock.systemDefaultZone());
     }
 
     private PlaceOrderRequest request(int quantity) {

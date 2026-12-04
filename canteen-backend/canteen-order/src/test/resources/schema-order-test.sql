@@ -33,3 +33,14 @@ CREATE TABLE IF NOT EXISTS order_item (
     quantity INT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS pickup_window_capacity (
+    merchant_id BIGINT NOT NULL,
+    biz_date DATE NOT NULL,
+    pickup_window VARCHAR(11) NOT NULL,
+    capacity INT NOT NULL DEFAULT 12,
+    reserved_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (merchant_id, biz_date, pickup_window)
+);

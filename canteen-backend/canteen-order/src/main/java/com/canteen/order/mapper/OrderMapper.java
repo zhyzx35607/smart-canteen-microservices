@@ -16,31 +16,44 @@ public interface OrderMapper extends BaseMapper<Order> {
     Order lockById(Long id);
 
     @Insert("""
-            INSERT INTO pickup_window_capacity (merchant_id, biz_date, pickup_window, capacity)
-            VALUES (#{merchantId}, #{date}, #{pickupWindow}, #{capacity})
+            INSERT INTO pickup_window_capacity (merchant_id, biz_date, pickup_window, capacity, reserved_count)
+            VALUES (#{merchantId}, #{date}, #{pickupWindow}, #{capacity}, 0)
             ON DUPLICATE KEY UPDATE capacity = capacity
             """)
     int ensurePickupWindowCapacity(@Param("merchantId") long merchantId, @Param("date") LocalDate date,
                                   @Param("pickupWindow") String pickupWindow, @Param("capacity") int capacity);
 
     @Select("""
-            SELECT capacity FROM pickup_window_capacity
+            SELECT capacity, reserved_count AS reservedCount FROM pickup_window_capacity
             WHERE merchant_id = #{merchantId} AND biz_date = #{date} AND pickup_window = #{pickupWindow}
-            FOR UPDATE
             """)
-    Integer lockPickupWindowCapacity(@Param("merchantId") long merchantId, @Param("date") LocalDate date,
-                                     @Param("pickupWindow") String pickupWindow);
+    PickupWindowCapacity findPickupWindowCapacity(@Param("merchantId") long merchantId, @Param("date") LocalDate date,
+                                                   @Param("pickupWindow") String pickupWindow);
 
-    @Select("""
-            SELECT capacity FROM pickup_window_capacity
+    record PickupWindowCapacity(int capacity, int reservedCount) {}
+
+    @Update("""
+            UPDATE pickup_window_capacity
+            SET reserved_count = reserved_count + 1
             WHERE merchant_id = #{merchantId} AND biz_date = #{date} AND pickup_window = #{pickupWindow}
+              AND reserved_count < capacity
             """)
-    Integer findPickupWindowCapacity(@Param("merchantId") long merchantId, @Param("date") LocalDate date,
-                                     @Param("pickupWindow") String pickupWindow);
+    int reservePickupWindow(@Param("merchantId") long merchantId, @Param("date") LocalDate date,
+                            @Param("pickupWindow") String pickupWindow);
+
+    @Update("""
+            UPDATE pickup_window_capacity
+            SET reserved_count = reserved_count - 1
+            WHERE merchant_id = #{merchantId} AND biz_date = #{date} AND pickup_window = #{pickupWindow}
+              AND reserved_count > 0
+            """)
+    int releasePickupWindow(@Param("merchantId") long merchantId, @Param("date") LocalDate date,
+                            @Param("pickupWindow") String pickupWindow);
 
     @Update("""
             UPDATE pickup_window_capacity SET capacity = #{capacity}
             WHERE merchant_id = #{merchantId} AND biz_date = #{date} AND pickup_window = #{pickupWindow}
+              AND #{capacity} >= reserved_count
             """)
     int updatePickupWindowCapacity(@Param("merchantId") long merchantId, @Param("date") LocalDate date,
                                   @Param("pickupWindow") String pickupWindow, @Param("capacity") int capacity);

@@ -123,7 +123,9 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
                     && !path.equals("/api/menu/auth/login")
                     && !path.equals("/api/menu/auth/register"))
                 || path.matches("/api/pickup/queues/[^/]+/call/?")
-                || (path.startsWith("/api/order/orders/") && path.matches(".+/(accept|start|ready)/?"));
+                || (path.equals("/api/pickup/pickups/verify"))
+                || (path.equals("/api/order/orders/pickup-windows"))
+                || (path.startsWith("/api/order/orders/") && path.matches(".+/(accept|start|ready|substitute)/?"));
     }
 
     private boolean isWhitelisted(String path) {

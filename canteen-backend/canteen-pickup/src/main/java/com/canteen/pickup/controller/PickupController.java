@@ -29,7 +29,11 @@ public class PickupController {
     }
 
     @PostMapping("/pickups/verify")
-    public Result<Void> verify(@Valid @RequestBody VerifyRequest req) {
+    public Result<Void> verify(@RequestHeader("X-User-Role") String role, @Valid @RequestBody VerifyRequest req) {
+        if (!"merchant".equalsIgnoreCase(role) && !"admin".equalsIgnoreCase(role)) {
+            throw new com.canteen.common.exception.BusinessException(
+                    com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
+        }
         pickupQueueService.verify(req);
         return Result.success();
     }

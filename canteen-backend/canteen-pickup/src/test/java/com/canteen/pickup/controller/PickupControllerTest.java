@@ -56,4 +56,15 @@ class PickupControllerTest {
                 .andExpect(jsonPath("$.data.orderId").value(1))
                 .andExpect(jsonPath("$.data.pickupCode").value("C01000001"));
     }
+
+    @Test
+    @DisplayName("POST /pickups/verify - 商家核销取餐码")
+    void testVerifyRequiresMerchantRole() throws Exception {
+        mockMvc.perform(post("/pickups/verify")
+                        .header("X-User-Role", "merchant")
+                        .contentType("application/json")
+                        .content("{\"pickupCode\":\"C01000001\",\"counterId\":\"C01\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+    }
 }

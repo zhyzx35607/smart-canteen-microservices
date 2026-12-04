@@ -135,6 +135,19 @@ CREATE TABLE IF NOT EXISTS `orders` (
     UNIQUE KEY `uk_order_idempotency` (`user_id`, `idempotency_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `pickup_window_capacity` (
+    `merchant_id` BIGINT NOT NULL,
+    `biz_date` DATE NOT NULL,
+    `pickup_window` VARCHAR(11) NOT NULL,
+    `capacity` INT NOT NULL DEFAULT 12,
+    `reserved_count` INT NOT NULL DEFAULT 0,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`merchant_id`, `biz_date`, `pickup_window`),
+    CONSTRAINT `chk_pickup_window_capacity` CHECK (`capacity` >= 0),
+    CONSTRAINT `chk_pickup_window_reserved` CHECK (`reserved_count` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `order_item` (
     `id` BIGINT NOT NULL AUTO_INCREMENT,
     `order_id` BIGINT NOT NULL,
@@ -184,3 +197,19 @@ SELECT dm.`id`, d.`id`, 30, 30
 FROM `daily_menu` dm
 JOIN `dish` d ON d.`merchant_id` = dm.`merchant_id`
 WHERE dm.`biz_date` = CURDATE();
+
+-- Half-hour pickup slots are derived from each menu's sell window and seeded with a 12-order capacity.
+INSERT IGNORE INTO `canteen_order`.`pickup_window_capacity` (`merchant_id`, `biz_date`, `pickup_window`, `capacity`, `reserved_count`)
+SELECT dm.`merchant_id`, dm.`biz_date`,
+       CONCAT(DATE_FORMAT(TIMESTAMPADD(MINUTE, slots.`n` * 30, dm.`sell_start`), '%H:%i'), '-',
+              DATE_FORMAT(TIMESTAMPADD(MINUTE, (slots.`n` + 1) * 30, dm.`sell_start`), '%H:%i')),
+       12, 0
+FROM `daily_menu` dm
+CROSS JOIN (
+    SELECT ones.`n` + tens.`n` * 10 AS `n`
+    FROM (SELECT 0 AS `n` UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+          UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) ones
+    CROSS JOIN (SELECT 0 AS `n` UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4) tens
+) slots
+WHERE dm.`biz_date` = CURDATE()
+  AND TIMESTAMPADD(MINUTE, (slots.`n` + 1) * 30, dm.`sell_start`) <= dm.`sell_end`;

@@ -3,8 +3,10 @@ package com.canteen.order.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.canteen.common.result.Result;
 import com.canteen.order.dto.OrderVO;
+import com.canteen.order.dto.PickupWindowCapacityRequest;
 import com.canteen.order.dto.PickupWindowsVO;
 import com.canteen.order.dto.PlaceOrderRequest;
+import com.canteen.order.dto.SubstituteOrderItemRequest;
 import com.canteen.order.service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +22,20 @@ public class OrderController {
     @GetMapping("/pickup-windows")
     public Result<PickupWindowsVO> pickupWindows(@RequestParam Long merchantId) {
         return Result.success(orderService.getPickupWindows(merchantId));
+    }
+
+    @PutMapping("/pickup-windows")
+    public Result<PickupWindowsVO> updatePickupWindowCapacity(
+            @RequestHeader("X-User-Role") String role,
+            @RequestHeader("X-Merchant-Id") Long authenticatedMerchantId,
+            @RequestParam Long merchantId,
+            @Valid @RequestBody PickupWindowCapacityRequest req) {
+        requireMerchantRole(role);
+        if ("merchant".equalsIgnoreCase(role) && !authenticatedMerchantId.equals(merchantId)) {
+            throw new com.canteen.common.exception.BusinessException(
+                    com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
+        }
+        return Result.success(orderService.updatePickupWindowCapacity(merchantId, req.getPickupWindow(), req.getCapacity()));
     }
 
     @PostMapping
@@ -85,11 +101,22 @@ public class OrderController {
         return Result.success(orderService.readyForPickup(id, merchantId));
     }
 
+    @PutMapping("/{id}/substitute")
+    public Result<OrderVO> substituteOrderItem(@RequestHeader("X-User-Role") String role,
+                                               @RequestHeader("X-Merchant-Id") Long merchantId,
+                                               @PathVariable Long id,
+                                               @Valid @RequestBody SubstituteOrderItemRequest req) {
+        requireMerchantRole(role);
+        return Result.success(orderService.substituteOrderItem(id, merchantId, req));
+    }
+
     @PutMapping("/{id}/cancel")
     public Result<OrderVO> cancelOrder(@RequestHeader("X-User-Id") Long userId,
+                                       @RequestHeader(value = "X-User-Role", required = false) String role,
+                                       @RequestHeader(value = "X-Merchant-Id", required = false) Long merchantId,
                                        @PathVariable Long id,
                                        @RequestParam(defaultValue = "用户主动取消") String reason) {
-        return Result.success(orderService.cancelOrder(id, reason, userId));
+        return Result.success(orderService.cancelOrder(id, reason, userId, role, merchantId));
     }
 
     private void requireMerchantRole(String role) {

@@ -4,6 +4,7 @@ import com.canteen.common.result.Result;
 import com.canteen.order.dto.OrderVO;
 import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.dto.StockDeductRequest;
+import com.canteen.order.dto.StockReplaceRequest;
 import com.canteen.order.entity.Order;
 import com.canteen.order.feign.MenuDishClient;
 import com.canteen.order.feign.MenuDailyClient;
@@ -18,7 +19,11 @@ import org.junit.jupiter.api.Test;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.cloud.stream.function.StreamBridge;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -28,8 +33,10 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +47,7 @@ import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
+@Import(OrderServiceIntegrationTest.FixedClockConfiguration.class)
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:testdb;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
         "spring.datasource.driver-class-name=org.h2.Driver",
@@ -60,8 +68,17 @@ import static org.mockito.Mockito.when;
 @Sql(scripts = "classpath:schema-order-test.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class OrderServiceIntegrationTest {
 
-    private static final LocalTime PICKUP_START = LocalTime.now().withMinute((LocalTime.now().getMinute() / 30) * 30)
-            .withSecond(0).withNano(0);
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FixedClockConfiguration {
+        @Bean
+        @Primary
+        Clock fixedOrderClock() {
+            ZoneId zone = ZoneId.systemDefault();
+            return Clock.fixed(LocalDate.now(zone).atTime(9, 15).atZone(zone).toInstant(), zone);
+        }
+    }
+
+    private static final LocalTime PICKUP_START = LocalTime.of(10, 0);
     private static final String PICKUP_START_TEXT = PICKUP_START.format(DateTimeFormatter.ofPattern("HH:mm"));
     private static final String PICKUP_END_TEXT = PICKUP_START.plusMinutes(30).format(DateTimeFormatter.ofPattern("HH:mm"));
     private static final String PICKUP_WINDOW = PICKUP_START_TEXT + "-" + PICKUP_END_TEXT;
@@ -271,6 +288,73 @@ class OrderServiceIntegrationTest {
         var placed = orderService.placeOrder(1L, buildRequest(), "itg-window-001");
         assertThat(placed.getTotalCents()).isEqualTo(2400);
         assertThat(orderService.getPickupWindows(1L).getSlots().get(0).getRemaining()).isEqualTo(remainingBefore - 1);
+    }
+
+    @Test
+    @DisplayName("集成: 商家换菜时库存预留与订单快照同步更新")
+    void substitutionReplacesReservedStockAndKeepsQuotedTotal() {
+        MenuDishClient.DishInfo original = new MenuDishClient.DishInfo();
+        original.setId(1L);
+        original.setName("麻婆豆腐");
+        original.setPriceCents(1200);
+        original.setMerchantId(1L);
+        original.setOnShelf(1);
+        MenuDishClient.DishInfo substitute = new MenuDishClient.DishInfo();
+        substitute.setId(2L);
+        substitute.setName("回锅肉");
+        substitute.setPriceCents(1800);
+        substitute.setMerchantId(1L);
+        substitute.setOnShelf(1);
+        when(menuDishClient.getDish(1L)).thenReturn(Result.success(original));
+        when(menuDishClient.getDish(2L)).thenReturn(Result.success(substitute));
+        when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
+        when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
+        when(menuServiceClient.replace(any())).thenReturn(Result.success(true));
+        when(streamBridge.send(any(), any())).thenReturn(true);
+
+        OrderVO placed = orderService.placeOrder(1L, buildRequest(), "itg-substitute-001");
+        orderService.payOrder(placed.getId(), 1L);
+        var preparing = orderService.startPreparing(placed.getId());
+        var request = new com.canteen.order.dto.SubstituteOrderItemRequest();
+        request.setDishId(1L);
+        request.setSubstituteDishId(2L);
+
+        OrderVO updated = orderService.substituteOrderItem(placed.getId(), 1L, request);
+
+        assertThat(preparing.getStatus()).isEqualTo(Order.STATUS_PREPARING);
+        assertThat(updated.getTotalCents()).isEqualTo(2400);
+        assertThat(updated.getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getDishId()).isEqualTo(2L);
+            assertThat(item.getDishNameSnapshot()).isEqualTo("回锅肉");
+        });
+        org.mockito.ArgumentCaptor<StockReplaceRequest> stockChange =
+                org.mockito.ArgumentCaptor.forClass(StockReplaceRequest.class);
+        org.mockito.Mockito.verify(menuServiceClient).replace(stockChange.capture());
+        assertThat(stockChange.getValue().getCurrentItems()).containsExactly(new StockDeductRequest.StockItem(1L, 2));
+        assertThat(stockChange.getValue().getReplacementItems()).containsExactly(new StockDeductRequest.StockItem(2L, 2));
+    }
+
+    @Test
+    @DisplayName("集成: 商家缺货取消释放窗口预约")
+    void merchantCancellationReleasesPickupWindowReservation() {
+        MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
+        dish.setId(1L);
+        dish.setName("麻婆豆腐");
+        dish.setPriceCents(1200);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(1L)).thenReturn(Result.success(dish));
+        when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
+        when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
+        when(menuServiceClient.restore(any())).thenReturn(Result.success());
+        when(streamBridge.send(any(), any())).thenReturn(true);
+
+        int remainingBefore = orderService.getPickupWindows(1L).getSlots().get(0).getRemaining();
+        OrderVO placed = orderService.placeOrder(1L, buildRequest(), "itg-merchant-cancel-001");
+        OrderVO canceled = orderService.cancelOrder(placed.getId(), "缺货", 99L, "merchant", 1L);
+
+        assertThat(canceled.getStatus()).isEqualTo(Order.STATUS_CANCELLED);
+        assertThat(canceled.getCancelReason()).isEqualTo("缺货");
+        assertThat(orderService.getPickupWindows(1L).getSlots().get(0).getRemaining()).isEqualTo(remainingBefore);
     }
 
     @Test

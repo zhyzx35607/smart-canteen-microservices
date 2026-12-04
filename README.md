@@ -342,7 +342,7 @@ npm run dev -- --host 0.0.0.0
 MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/e2e.sh http://localhost:8080
 ```
 
-脚本使用本地数据库里的 C01 演示菜单，注册一次性顾客账号、计算订单金额、支付、将该账号提升为本地演示厨房身份、标记 Ready，并用返回的取餐码核销。它只应对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
+脚本使用本地数据库里的 C01 演示菜单，验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、Ready 取餐码、商家取消和核销；最后卖空一道菜并确认此前的订单仍保留。已取餐的成功订单保留在本地演示数据库中，因此只对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
 
 ---
 
@@ -444,7 +444,7 @@ npx playwright install chromium
 MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e
 ```
 
-Playwright 会启动自己的 Vite 页面并用真实浏览器创建商家账号和菜品、检查 API 持久化，再在顾客页面测试搜索、过敏原过滤与详情。由于每日菜单当天只能发布一次，测试会临时把新菜加入本地当天菜单，结束时删除测试账号、菜品和菜单关联；请只对本地演示数据库运行。
+Playwright 会启动自己的 Vite 页面并访问真实 Java API。测试覆盖菜单搜索与过敏原详情，也会从顾客页面选餐、验证库存数量上限、预约窗口并取消测试订单。现有菜单浏览测试会临时创建菜品及菜单关联，并在结束时清理；请只对本地演示数据库运行。
 
 部署与并发验证步骤详见 [`docs/部署与压测.md`](docs/部署与压测.md)。概要命令：
 
@@ -531,9 +531,12 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 
 | 类型 | 数据 |
 |------|------|
-| 用户 | 合成演示账号，启动时由本地初始化数据提供 |
-| 商户 | 星云园区第一餐厅 (C01)、云杉餐厅 (C02)、晨曦餐厅 (C03) |
-| 菜品 | 香菇青菜饭 (1200分)、番茄牛腩 (1800分)、清蒸鲈鱼 (2500分)、香煎鸡排 (2200分)、菌菇拌饭 (1500分)、牛肉米线 (1600分)、杂酱面 (1200分) |
+| 用户 | 通过注册创建；初始化不写入演示密码 |
+| 商户与菜品 | C01 川味、C02 粤味、C03 面食；8 道虚构菜品，含价格、过敏原和营养信息 |
+| 每日菜单与库存 | 当前日期的菜单按数据库时间生成可售时间，每道菜初始及剩余库存各 30 份 |
+| 取餐时段 | 每日菜单售卖时间拆为半小时窗口，每个窗口初始容量 12 单；取消订单会释放名额 |
+
+已有数据库升级到窗口预约容量时，先按原步骤应用 `canteen-order/src/main/resources/db/V003__add_pickup_window.sql`，再应用 `V004__seed_pickup_window_capacity.sql`。全新数据库会由 `scripts/init-db.sql` 创建表并预置当天窗口。
 
 ---
 
@@ -546,7 +549,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `mvn test` |
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
-| 浏览器菜单冒烟 | 商家创建菜品，顾客筛选并查看营养/过敏原，需本地演示服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
+| 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 
 ### 测试文件明细
 

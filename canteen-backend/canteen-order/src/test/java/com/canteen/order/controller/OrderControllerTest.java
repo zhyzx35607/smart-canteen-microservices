@@ -112,7 +112,7 @@ class OrderControllerTest {
         OrderVO vo = new OrderVO();
         vo.setId(1L);
         vo.setStatus("CANCELED");
-        when(orderService.cancelOrder(eq(1L), anyString(), eq(1L))).thenReturn(vo);
+        when(orderService.cancelOrder(eq(1L), anyString(), eq(1L), isNull(), isNull())).thenReturn(vo);
 
         mockMvc.perform(put("/orders/1/cancel")
                         .header("X-User-Id", "1").param("reason", "不想要了"))

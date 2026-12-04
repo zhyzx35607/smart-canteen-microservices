@@ -3,6 +3,7 @@ package com.canteen.order.feign;
 import com.canteen.common.config.InternalTokenInterceptor;
 import com.canteen.common.result.Result;
 import com.canteen.order.dto.StockDeductRequest;
+import com.canteen.order.dto.StockReplaceRequest;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,6 +21,9 @@ public interface MenuServiceClient {
 
     @PostMapping("/deduct")
     Result<Boolean> deduct(@RequestBody StockDeductRequest req);
+
+    @PostMapping("/replace")
+    Result<Boolean> replace(@RequestBody StockReplaceRequest req);
 
     @PostMapping("/restore")
     Result<Void> restore(@RequestBody StockDeductRequest req);
