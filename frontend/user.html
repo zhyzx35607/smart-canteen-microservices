@@ -15,6 +15,16 @@
 .pickup-code-card{flex-wrap:wrap}
 .pickup-code-card .pickup-copy{border:1px solid var(--b);border-radius:14px;background:#fff;color:var(--t);padding:3px 10px;cursor:pointer;font:inherit}
 .pickup-code-card .pickup-copy:hover{border-color:var(--p);color:var(--p)}
+.merchant-label-notice{margin:.65rem 0;padding:.65rem .8rem;border:1px solid #e5c77a;border-radius:8px;background:#fff8df;color:#684f13;font-size:.82em;line-height:1.5}
+.cart-review-item{flex-wrap:wrap;gap:.3rem .65rem}
+.cart-review-declarations{flex:1 0 100%;color:var(--tl);font-size:.78em;line-height:1.45}
+.declared-none{background:#e9f1f7;color:#36546b}
+.declared-none-warning{border-color:#52748b;background:#edf5fa;color:#29475d}
+.dish-declaration-notes{margin:.35rem 0;color:var(--tl);font-size:.78em;line-height:1.45}
+.profile-preferences{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--b)}
+.profile-preferences .filter-row{margin:.75rem 0}
+.profile-auth-note{color:var(--tl);font-size:.85em}
+.filter-explanation{margin:0;color:var(--tl);font-size:.8em;line-height:1.45}
 </style>
 </head>
 <body>
@@ -64,6 +74,7 @@
           <label><input type="checkbox" data-allergen-filter="麸质"> 麸质</label>
           <label><input type="checkbox" data-allergen-filter="大豆"> 大豆</label>
           <label><input type="checkbox" data-allergen-filter="甲壳类"> 甲壳类</label>
+          <label class="include-unknown-option"><input id="include-unknown-allergens" type="checkbox"> 也显示过敏原信息未填写的菜品</label>
         </div>
         <div class="filter-row">
           <strong>饮食偏好</strong>
@@ -76,7 +87,9 @@
           <label for="protein-min">蛋白质至少</label>
           <input id="protein-min" type="number" min="0" step="1" placeholder="克" aria-label="蛋白质下限（克）">
         </div>
+        <p class="filter-explanation">选择避开过敏原后，过敏原信息未填写的菜品默认隐藏；勾选后会显示，但这不表示菜品安全。</p>
       </div>
+      <p class="merchant-label-notice">商户提供的饮食与过敏原信息仅供参考，不能保证避免交叉接触。如有严重过敏，请先向工作人员确认。</p>
       <div class="dg" id="dish-grid"></div>
       <p class="quantity-limit-note">每道菜最多可预订 100 份，实际数量受当前库存限制。</p>
     </div>
@@ -128,6 +141,29 @@
           </div>
         </div>
       </div>
+      <section class="profile-preferences" aria-labelledby="profile-preferences-title">
+        <h3 id="profile-preferences-title">饮食偏好与过敏原筛选</h3>
+        <p id="profile-auth-note" class="profile-auth-note">这些偏好保存在此设备，可用于菜单筛选；不需要登录。</p>
+        <div class="filter-row">
+          <strong>饮食偏好</strong>
+          <label><input type="checkbox" data-profile-dietary="vegetarian"> 素食</label>
+          <label><input type="checkbox" data-profile-dietary="vegan"> 纯素</label>
+          <label><input type="checkbox" data-profile-dietary="gluten-free"> 无麸质</label>
+          <label><input type="checkbox" data-profile-dietary="dairy-free"> 无乳制品</label>
+        </div>
+        <div class="filter-row">
+          <strong>避开过敏原</strong>
+          <label><input type="checkbox" data-profile-allergen="花生"> 花生</label>
+          <label><input type="checkbox" data-profile-allergen="牛奶"> 牛奶</label>
+          <label><input type="checkbox" data-profile-allergen="鸡蛋"> 鸡蛋</label>
+          <label><input type="checkbox" data-profile-allergen="麸质"> 麸质</label>
+          <label><input type="checkbox" data-profile-allergen="大豆"> 大豆</label>
+          <label><input type="checkbox" data-profile-allergen="甲壳类"> 甲壳类</label>
+        </div>
+        <div class="filter-row">
+          <label><input id="profile-include-unknown-allergens" type="checkbox"> 避开过敏原时，也显示过敏原信息未填写的菜品</label>
+        </div>
+      </section>
     </div>
   </div>
 

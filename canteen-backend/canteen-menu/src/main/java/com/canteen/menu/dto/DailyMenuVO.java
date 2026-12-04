@@ -31,6 +31,7 @@ public class DailyMenuVO {
         private String ingredients;
         private String allergens;
         private String dietaryTags;
+        private Boolean allergenInfoProvided;
         private Integer caloriesKcal;
         private Integer proteinGrams;
         private Integer carbsGrams;

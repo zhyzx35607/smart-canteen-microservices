@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RUN_ID="$(date +%s)-$$"
+PROJECT="dietary-menu-smoke-${RUN_ID}"
+RUN_DIR="$(mktemp -d "$ROOT/.dietary-menu-smoke.XXXXXX")"
+COMPOSE_FILE="$RUN_DIR/compose.yaml"
+COMPOSE_STARTED=0
+NODE_MODULES_WERE_PRESENT=0
+DIST_WAS_PRESENT=0
+SERVICE_PIDS=()
+
+[[ -d "$ROOT/frontend/node_modules" ]] && NODE_MODULES_WERE_PRESENT=1
+[[ -d "$ROOT/frontend/dist" ]] && DIST_WAS_PRESENT=1
+
+free_port() {
+  python3 -c 'import socket; sock=socket.socket(); sock.bind(("127.0.0.1",0)); print(sock.getsockname()[1]); sock.close()'
+}
+
+MYSQL_PORT="$(free_port)"
+REDIS_PORT="$(free_port)"
+NACOS_HTTP_PORT="$(free_port)"
+while ! python3 - "$NACOS_HTTP_PORT" <<'PY'
+import socket, sys
+sock = socket.socket()
+try:
+    sock.bind(("127.0.0.1", int(sys.argv[1]) + 1000))
+except OSError:
+    raise SystemExit(1)
+finally:
+    sock.close()
+PY
+do NACOS_HTTP_PORT="$(free_port)"; done
+NACOS_GRPC_PORT="$((NACOS_HTTP_PORT + 1000))"
+NAMESRV_PORT="$(free_port)"
+BROKER_PORT="$(free_port)"
+GATEWAY_PORT="$(free_port)"
+USER_PORT="$(free_port)"
+MENU_PORT="$(free_port)"
+ORDER_PORT="$(free_port)"
+PICKUP_PORT="$(free_port)"
+export MYSQL_PORT REDIS_PORT NACOS_HTTP_PORT NACOS_GRPC_PORT NAMESRV_PORT BROKER_PORT
+export MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(openssl rand -hex 24)}"
+export JWT_SECRET="${JWT_SECRET:-$(openssl rand -base64 48 | tr -d '\n')}"
+export INTERNAL_TOKEN="${INTERNAL_TOKEN:-$(openssl rand -hex 32)}"
+export ROOT
+
+cleanup() {
+  local status=$?
+  trap - EXIT INT TERM
+  for pid in "${SERVICE_PIDS[@]}"; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for pid in "${SERVICE_PIDS[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+  if [[ "$COMPOSE_STARTED" == 1 ]]; then
+    docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down --remove-orphans -v >/dev/null || status=1
+  fi
+  if [[ "$NODE_MODULES_WERE_PRESENT" == 0 ]]; then rm -rf "$ROOT/frontend/node_modules"; fi
+  if [[ "$DIST_WAS_PRESENT" == 0 ]]; then rm -rf "$ROOT/frontend/dist"; fi
+  rm -rf "$RUN_DIR"
+  exit "$status"
+}
+trap cleanup EXIT INT TERM
+
+cat > "$RUN_DIR/broker.conf" <<EOF
+brokerClusterName = DefaultCluster
+brokerName = broker-a
+brokerId = 0
+deleteWhen = 04
+fileReservedTime = 48
+brokerRole = ASYNC_MASTER
+flushDiskType = ASYNC_FLUSH
+brokerIP1 = 127.0.0.1
+listenPort = $BROKER_PORT
+EOF
+
+cat > "$COMPOSE_FILE" <<EOF
+services:
+  nacos:
+    image: nacos/nacos-server:v2.3.2-slim
+    container_name: ${PROJECT}-nacos
+    environment:
+      MODE: standalone
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+    ports:
+      - "127.0.0.1:${NACOS_HTTP_PORT}:8848"
+      - "127.0.0.1:${NACOS_GRPC_PORT}:9848"
+    volumes:
+      - nacos-data:/home/nacos/data
+  mysql:
+    image: mysql:8.0
+    container_name: ${PROJECT}-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_CHARSET: utf8mb4
+      MYSQL_COLLATION: utf8mb4_unicode_ci
+    ports:
+      - "127.0.0.1:${MYSQL_PORT}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - "${ROOT}/canteen-backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro"
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+  redis:
+    image: redis:7-alpine
+    container_name: ${PROJECT}-redis
+    ports:
+      - "127.0.0.1:${REDIS_PORT}:6379"
+  rocketmq-namesrv:
+    image: apache/rocketmq:5.1.4
+    container_name: ${PROJECT}-rocketmq-namesrv
+    ports:
+      - "127.0.0.1:${NAMESRV_PORT}:9876"
+    command: sh mqnamesrv
+  rocketmq-broker:
+    image: apache/rocketmq:5.1.4
+    container_name: ${PROJECT}-rocketmq-broker
+    environment:
+      NAMESRV_ADDR: rocketmq-namesrv:9876
+    ports:
+      - "127.0.0.1:${BROKER_PORT}:${BROKER_PORT}"
+    volumes:
+      - "$RUN_DIR/broker.conf:/home/rocketmq/rocketmq-5.1.4/conf/broker.conf:ro"
+    command: sh mqbroker -n rocketmq-namesrv:9876 -c /home/rocketmq/rocketmq-5.1.4/conf/broker.conf
+    depends_on:
+      - rocketmq-namesrv
+volumes:
+  nacos-data:
+  mysql-data:
+EOF
+
+wait_for_url() {
+  local url="$1" label="$2" logfile="${3:-}" attempt
+  for attempt in $(seq 1 120); do
+    if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
+      echo "$label is ready"
+      return 0
+    fi
+    sleep 2
+  done
+  [[ -n "$logfile" ]] && tail -80 "$logfile" >&2 || true
+  echo "Timed out waiting for $label at $url" >&2
+  return 1
+}
+
+start_service() {
+  local module="$1" port="$2" jar="$ROOT/canteen-backend/$module/target/$module-1.0.0.jar"
+  if [[ ! -f "$jar" ]]; then
+    echo "Missing packaged service: $jar" >&2
+    return 1
+  fi
+  env \
+    SERVER_PORT="$port" \
+    NACOS_ADDR="127.0.0.1:$NACOS_HTTP_PORT" \
+    NACOS_NAMESPACE="" \
+    SPRING_CLOUD_NACOS_DISCOVERY_IP="127.0.0.1" \
+    MYSQL_HOST=127.0.0.1 MYSQL_PORT="$MYSQL_PORT" MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_PASSWORD" \
+    REDIS_HOST=127.0.0.1 REDIS_PORT="$REDIS_PORT" \
+    ROCKETMQ_NAMESRV="127.0.0.1:$NAMESRV_PORT" \
+    JWT_SECRET="$JWT_SECRET" INTERNAL_TOKEN="$INTERNAL_TOKEN" \
+    java -Djava.io.tmpdir="$RUN_DIR/java-tmp" -jar "$jar" >"$RUN_DIR/$module.log" 2>&1 &
+  SERVICE_PIDS+=("$!")
+  wait_for_url "http://127.0.0.1:$port/actuator/health" "$module" "$RUN_DIR/$module.log"
+}
+
+echo "Starting an isolated local service stack for the dietary menu smoke test."
+COMPOSE_STARTED=1
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d
+wait_for_url "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/console/health/readiness" "Nacos"
+for attempt in $(seq 1 120); do
+  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null 2>&1; then break; fi
+  sleep 2
+done
+docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null
+
+curl -fsS -X POST "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/cs/configs" \
+  --data-urlencode "dataId=common.yaml" \
+  --data-urlencode "group=DEFAULT_GROUP" \
+  --data-urlencode "content@$ROOT/canteen-backend/scripts/common.yaml" >/dev/null
+
+mkdir -p "$RUN_DIR/java-tmp"
+export ROCKETMQ_NAMESRV="127.0.0.1:$NAMESRV_PORT"
+echo "Packaging the current Java services."
+if [[ ! -f "$ROOT/canteen-backend/canteen-user/target/canteen-user-1.0.0.jar" \
+  || ! -f "$ROOT/canteen-backend/canteen-menu/target/canteen-menu-1.0.0.jar" \
+  || ! -f "$ROOT/canteen-backend/canteen-order/target/canteen-order-1.0.0.jar" \
+  || ! -f "$ROOT/canteen-backend/canteen-pickup/target/canteen-pickup-1.0.0.jar" \
+  || ! -f "$ROOT/canteen-backend/canteen-gateway/target/canteen-gateway-1.0.0.jar" ]]; then
+  (cd "$ROOT/canteen-backend" && mvn --batch-mode --no-transfer-progress \
+    -Dmaven.repo.local="$RUN_DIR/maven-repo" -DskipTests package)
+else
+  echo "Using existing packaged Java service jars."
+fi
+
+start_service canteen-user "$USER_PORT"
+start_service canteen-menu "$MENU_PORT"
+start_service canteen-order "$ORDER_PORT"
+start_service canteen-pickup "$PICKUP_PORT"
+start_service canteen-gateway "$GATEWAY_PORT"
+wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "Gateway menu route"
+
+export E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT"
+export MYSQL_CONTAINER="${PROJECT}-mysql"
+export PLAYWRIGHT_BROWSERS_PATH="$RUN_DIR/playwright-browsers"
+export npm_config_cache="$RUN_DIR/npm-cache"
+export VITE_API_BASE="$E2E_API_BASE_URL"
+
+echo "Installing frontend dependencies and Chromium into the temporary workspace directory."
+(cd "$ROOT/frontend" && npm ci --no-audit --no-fund)
+(cd "$ROOT/frontend" && npx playwright install chromium)
+echo "Running the merchant-to-diner browser flow."
+(cd "$ROOT/frontend" && npm run test:e2e -- --grep "dietary menu labels flow through filters and a completed order")

@@ -37,6 +37,8 @@ public class Dish {
     private String ingredients;
     private String allergens;
     private String dietaryTags;
+    /** True when the merchant explicitly reviewed and declared allergen information. */
+    private Boolean allergenInfoProvided;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

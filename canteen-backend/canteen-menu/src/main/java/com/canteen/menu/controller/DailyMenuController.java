@@ -21,8 +21,13 @@ public class DailyMenuController {
     }
 
     @GetMapping
-    public Result<DailyMenuVO> getTodayMenu(@RequestParam(required = false) Long merchantId) {
-        return Result.success(dailyMenuService.getTodayMenu(merchantId));
+    public Result<DailyMenuVO> getTodayMenu(
+            @RequestParam(required = false) Long merchantId,
+            @RequestParam(required = false) String dietaryTags,
+            @RequestParam(required = false) String excludedAllergens,
+            @RequestParam(defaultValue = "false") boolean includeUnknownAllergens) {
+        return Result.success(dailyMenuService.getTodayMenu(merchantId, dietaryTags, excludedAllergens,
+                includeUnknownAllergens));
     }
 
     @GetMapping("/{id}")

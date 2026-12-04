@@ -24,6 +24,18 @@ function splitValues(value) {
   return String(value || "").split(/[,，]/).map(entry => entry.trim()).filter(Boolean);
 }
 
+function allergenInfoProvided(dish) {
+  if (dish.allergenInfoProvided === true || dish.allergenInfoProvided === 1 || dish.allergenInfoProvided === "true") return true;
+  if (dish.allergenInfoProvided === false || dish.allergenInfoProvided === 0 || dish.allergenInfoProvided === "false") return false;
+  return splitValues(dish.allergens).length > 0;
+}
+
+function allergenDeclarationLabel(dish) {
+  if (!allergenInfoProvided(dish)) return "商家尚未提供";
+  const allergens = splitValues(dish.allergens);
+  return allergens.length ? `已声明：${allergens.map(escapeHtml).join("、")}` : "已核对 · 未发现需声明的过敏原";
+}
+
 function readNutritionValue(id) {
   const value = document.getElementById(id).value;
   return value === "" ? null : Number(value);
@@ -503,7 +515,6 @@ function renderDishesAdmin() {
     const name = escapeHtml(dish.name);
     const merchant = escapeHtml(MERCHANTS[dish.merchantId]?.name);
     const ingredients = splitValues(dish.ingredients);
-    const allergens = splitValues(dish.allergens);
     const inventory = dish.inventory;
     const nutrition = [
       dish.caloriesKcal == null ? "" : `${dish.caloriesKcal} 千卡`,
@@ -525,8 +536,8 @@ function renderDishesAdmin() {
     return `<article class="oc">
       <div class="oh"><strong>${name} <small>${merchant}</small></strong><strong>¥${(dish.priceCents / 100).toFixed(2)}</strong></div>
       <p class="od">${onShelf ? "上架中" : "已下架"} · 库存预警阈值 ${Number(dish.threshold ?? 5)}</p>
-      <p class="od">食材：${ingredients.length ? ingredients.map(escapeHtml).join("、") : "未填写"}</p>
-      <p class="od">过敏原：${allergens.length ? allergens.map(escapeHtml).join("、") : "未填写"}</p>
+      <p class="od">食材与配料：${ingredients.length ? ingredients.map(escapeHtml).join("、") : "未填写"}</p>
+      <p class="od">过敏原声明：${allergenDeclarationLabel(dish)}</p>
       <p class="od">饮食标签：${splitValues(dish.dietaryTags).map(escapeHtml).join("、") || "未填写"}</p>
       <p class="od">营养：${nutrition.length ? nutrition.map(escapeHtml).join(" · ") : "未填写"}</p>
       ${stock}
@@ -567,6 +578,7 @@ function showDishForm() {
   document.getElementById("df-threshold").value = "5";
   document.getElementById("df-ingredients").value = "";
   document.getElementById("df-allergens").value = "";
+  document.getElementById("df-allergen-info-provided").checked = false;
   document.getElementById("df-dietary-tags").value = "";
   ["df-calories", "df-protein", "df-carbs", "df-fat", "df-fiber", "df-sodium", "df-sugar"]
     .forEach(id => { document.getElementById(id).value = ""; });
@@ -586,6 +598,7 @@ function editDish(id) {
   document.getElementById("df-threshold").value = di.threshold || 5;
   document.getElementById("df-ingredients").value = di.ingredients || "";
   document.getElementById("df-allergens").value = di.allergens || "";
+  document.getElementById("df-allergen-info-provided").checked = allergenInfoProvided(di);
   document.getElementById("df-dietary-tags").value = di.dietaryTags || "";
   document.getElementById("df-calories").value = di.caloriesKcal ?? "";
   document.getElementById("df-protein").value = di.proteinGrams ?? "";
@@ -599,13 +612,20 @@ function editDish(id) {
 
 async function saveDish() {
   var id = document.getElementById("df-id").value;
+  const allergens = document.getElementById("df-allergens").value.trim();
+  const hasAllergenDeclaration = document.getElementById("df-allergen-info-provided").checked;
+  if (allergens && !hasAllergenDeclaration) {
+    toast("填写了过敏原时，请勾选已核对过敏原信息", "er");
+    return;
+  }
   var body = {
     merchantId: parseInt(document.getElementById("df-merchant").value),
     name: document.getElementById("df-name").value.trim(),
     priceCents: parseInt(document.getElementById("df-price").value),
     threshold: parseInt(document.getElementById("df-threshold").value) || 5,
     ingredients: document.getElementById("df-ingredients").value.trim(),
-    allergens: document.getElementById("df-allergens").value.trim(),
+    allergens,
+    allergenInfoProvided: hasAllergenDeclaration,
     dietaryTags: document.getElementById("df-dietary-tags").value.trim(),
     caloriesKcal: readNutritionValue("df-calories"),
     proteinGrams: readNutritionValue("df-protein"),
@@ -727,6 +747,9 @@ Object.assign(window, {
 });
 
 initDemoControls();
+document.getElementById("df-allergens").addEventListener("input", event => {
+  if (event.currentTarget.value.trim()) document.getElementById("df-allergen-info-provided").checked = true;
+});
 document.getElementById("call-next").addEventListener("click", event => callPickup(event.currentTarget));
 document.getElementById("pickup-form").addEventListener("submit", verifyPickup);
 const topics = counters.flatMap(counter => [`/topic/screen/${counter}`, `/topic/eta/${counter}`]);

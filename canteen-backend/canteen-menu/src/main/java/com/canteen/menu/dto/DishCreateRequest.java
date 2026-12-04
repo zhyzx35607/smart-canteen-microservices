@@ -63,4 +63,7 @@ public class DishCreateRequest {
 
     @Size(max = 300)
     private String dietaryTags;
+
+    /** A true value with an empty allergens string means the merchant declared no listed allergens. */
+    private Boolean allergenInfoProvided;
 }

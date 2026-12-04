@@ -84,6 +84,7 @@ class DishServiceTest {
         req.setIngredients("noodles, peanuts");
         req.setAllergens("peanuts, wheat");
         req.setDietaryTags("vegetarian");
+        req.setAllergenInfoProvided(true);
         req.setCaloriesKcal(520);
         req.setProteinGrams(18);
         req.setCarbsGrams(64);
@@ -93,6 +94,8 @@ class DishServiceTest {
         ArgumentCaptor<Dish> saved = ArgumentCaptor.forClass(Dish.class);
         verify(dishMapper).insert(saved.capture());
         assertEquals("peanuts, wheat", saved.getValue().getAllergens());
+        assertTrue(saved.getValue().getAllergenInfoProvided());
+        assertTrue(vo.getAllergenInfoProvided());
         assertEquals("noodles, peanuts", vo.getIngredients());
         assertEquals(520, vo.getCaloriesKcal());
         assertEquals(64, vo.getCarbsGrams());

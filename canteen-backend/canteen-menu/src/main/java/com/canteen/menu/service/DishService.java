@@ -58,6 +58,7 @@ public class DishService {
 
         Dish dish = new Dish();
         BeanUtil.copyProperties(req, dish);
+        dish.setAllergenInfoProvided(Boolean.TRUE.equals(req.getAllergenInfoProvided()));
         dish.setOnShelf(1);
         dishMapper.insert(dish);
 
@@ -94,6 +95,7 @@ public class DishService {
         if (req.getIngredients() != null) dish.setIngredients(req.getIngredients());
         if (req.getAllergens() != null) dish.setAllergens(req.getAllergens());
         if (req.getDietaryTags() != null) dish.setDietaryTags(req.getDietaryTags());
+        if (req.getAllergenInfoProvided() != null) dish.setAllergenInfoProvided(req.getAllergenInfoProvided());
         dishMapper.updateById(dish);
 
         log.info("Dish updated: id={}", id);
@@ -134,6 +136,7 @@ public class DishService {
     private DishVO toVO(Dish dish) {
         DishVO vo = new DishVO();
         BeanUtil.copyProperties(dish, vo);
+        vo.setAllergenInfoProvided(Boolean.TRUE.equals(dish.getAllergenInfoProvided()));
         return vo;
     }
 }

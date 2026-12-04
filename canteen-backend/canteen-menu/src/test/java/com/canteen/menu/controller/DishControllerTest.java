@@ -98,6 +98,7 @@ class DishControllerTest {
         vo.setIngredients("noodles, peanuts");
         vo.setAllergens("peanuts, wheat");
         vo.setDietaryTags("vegetarian");
+        vo.setAllergenInfoProvided(true);
         vo.setCaloriesKcal(520);
         vo.setProteinGrams(18);
         vo.setCarbsGrams(64);
@@ -108,12 +109,13 @@ class DishControllerTest {
                         .content("""
                                 {"merchantId":1,"name":"Peanut noodles","priceCents":900,
                                  "ingredients":"noodles, peanuts","allergens":"peanuts, wheat",
-                                 "dietaryTags":"vegetarian","caloriesKcal":520,
+                                 "dietaryTags":"vegetarian","allergenInfoProvided":true,"caloriesKcal":520,
                                  "proteinGrams":18,"carbsGrams":64}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ingredients").value("noodles, peanuts"))
                 .andExpect(jsonPath("$.data.allergens").value("peanuts, wheat"))
+                .andExpect(jsonPath("$.data.allergenInfoProvided").value(true))
                 .andExpect(jsonPath("$.data.caloriesKcal").value(520))
                 .andExpect(jsonPath("$.data.carbsGrams").value(64));
     }

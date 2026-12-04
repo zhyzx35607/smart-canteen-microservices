@@ -21,12 +21,28 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Locale;
 import java.util.*;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class DailyMenuService {
+
+    private static final Map<String, Set<String>> DIETARY_ALIASES = Map.of(
+            "vegetarian", Set.of("vegetarian", "素食", "纯素", "vegan"),
+            "vegan", Set.of("vegan", "纯素"),
+            "gluten-free", Set.of("gluten-free", "无麸质"),
+            "dairy-free", Set.of("dairy-free", "无乳", "无乳制品")
+    );
+    private static final Map<String, Set<String>> ALLERGEN_ALIASES = Map.of(
+            "花生", Set.of("花生", "peanut"),
+            "牛奶", Set.of("牛奶", "乳制品", "奶制品", "milk", "dairy"),
+            "鸡蛋", Set.of("鸡蛋", "蛋类", "egg"),
+            "麸质", Set.of("麸质", "小麦", "gluten", "wheat"),
+            "大豆", Set.of("大豆", "黄豆", "soy", "soya", "soybean"),
+            "甲壳类", Set.of("甲壳类", "虾", "蟹", "shellfish", "crustacean", "shrimp", "prawn", "crab")
+    );
 
     private final DailyMenuMapper dailyMenuMapper;
     private final DailyMenuItemMapper dailyMenuItemMapper;
@@ -80,6 +96,11 @@ public class DailyMenuService {
     }
 
     public DailyMenuVO getTodayMenu(Long merchantId) {
+        return getTodayMenu(merchantId, null, null, false);
+    }
+
+    public DailyMenuVO getTodayMenu(Long merchantId, String dietaryTags, String excludedAllergens,
+                                    boolean includeUnknownAllergens) {
         LocalDate today = LocalDate.now();
         DailyMenu menu = dailyMenuMapper.selectOne(
                 new LambdaQueryWrapper<DailyMenu>()
@@ -88,7 +109,19 @@ public class DailyMenuService {
         if (menu == null) {
             return null;
         }
-        return getMenuDetail(menu.getId());
+        DailyMenuVO result = getMenuDetail(menu.getId());
+        Set<String> requiredTags = parseLabels(dietaryTags);
+        Set<String> excluded = parseLabels(excludedAllergens);
+        if (!requiredTags.isEmpty() || !excluded.isEmpty()) {
+            result.setItems(result.getItems().stream().filter(item -> {
+                Set<String> itemTags = parseLabels(item.getDietaryTags());
+                if (!matchesAll(itemTags, requiredTags, DIETARY_ALIASES)) return false;
+                if (excluded.isEmpty()) return true;
+                if (!Boolean.TRUE.equals(item.getAllergenInfoProvided())) return includeUnknownAllergens;
+                return !matchesAny(parseLabels(item.getAllergens()), excluded, ALLERGEN_ALIASES);
+            }).toList());
+        }
+        return result;
     }
 
     public DailyMenuVO getMenuDetail(Long menuId) {
@@ -119,6 +152,7 @@ public class DailyMenuService {
                 itemVO.setIngredients(dish.getIngredients());
                 itemVO.setAllergens(dish.getAllergens());
                 itemVO.setDietaryTags(dish.getDietaryTags());
+                itemVO.setAllergenInfoProvided(Boolean.TRUE.equals(dish.getAllergenInfoProvided()));
                 itemVO.setCaloriesKcal(dish.getCaloriesKcal());
                 itemVO.setProteinGrams(dish.getProteinGrams());
                 itemVO.setCarbsGrams(dish.getCarbsGrams());
@@ -144,5 +178,26 @@ public class DailyMenuService {
         }
         vo.setItems(itemVOs);
         return vo;
+    }
+
+    private Set<String> parseLabels(String labels) {
+        if (labels == null || labels.isBlank()) return Set.of();
+        Set<String> parsed = new HashSet<>();
+        for (String label : labels.split("[,，;；|]")) {
+            String normalized = label.trim().toLowerCase(Locale.ROOT);
+            if (!normalized.isEmpty()) parsed.add(normalized);
+        }
+        return parsed;
+    }
+
+    private boolean matchesAll(Set<String> declared, Set<String> requested, Map<String, Set<String>> aliases) {
+        return requested.stream().allMatch(value -> matchesAny(declared, Set.of(value), aliases));
+    }
+
+    private boolean matchesAny(Set<String> declared, Set<String> requested, Map<String, Set<String>> aliases) {
+        return requested.stream().anyMatch(value -> {
+            Set<String> values = aliases.getOrDefault(value, Set.of(value));
+            return declared.stream().anyMatch(label -> values.stream().anyMatch(label::contains));
+        });
     }
 }

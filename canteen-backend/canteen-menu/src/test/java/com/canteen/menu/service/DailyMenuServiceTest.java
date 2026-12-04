@@ -19,6 +19,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -73,5 +75,44 @@ class DailyMenuServiceTest {
         assertEquals("peanuts", menuItem.getAllergens());
         assertEquals(520, menuItem.getCaloriesKcal());
         assertEquals(18, menuItem.getProteinGrams());
+    }
+
+    @Test
+    void dietaryFilterExcludesDeclaredAllergensAndLetsDinerChooseUnknownDeclarations() {
+        DailyMenu menu = new DailyMenu();
+        menu.setId(4L);
+        menu.setMerchantId(1L);
+        menu.setBizDate(LocalDate.now());
+        when(menuMapper.selectById(4L)).thenReturn(menu);
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+        when(merchantMapper.selectById(1L)).thenReturn(new Merchant());
+
+        DailyMenuItem declaredItem = new DailyMenuItem();
+        declaredItem.setDishId(1L);
+        DailyMenuItem unknownItem = new DailyMenuItem();
+        unknownItem.setDishId(2L);
+        when(itemMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(declaredItem, unknownItem));
+
+        Dish declaredDish = new Dish();
+        declaredDish.setName("Vegetarian bowl");
+        declaredDish.setPriceCents(850);
+        declaredDish.setDietaryTags("vegetarian,gluten-free");
+        declaredDish.setAllergens("");
+        declaredDish.setAllergenInfoProvided(true);
+        Dish unknownDish = new Dish();
+        unknownDish.setName("Vegetarian soup");
+        unknownDish.setPriceCents(700);
+        unknownDish.setDietaryTags("vegetarian");
+        unknownDish.setAllergenInfoProvided(false);
+        when(dishMapper.selectById(1L)).thenReturn(declaredDish);
+        when(dishMapper.selectById(2L)).thenReturn(unknownDish);
+
+        var safeOnly = service.getTodayMenu(1L, "vegetarian", "peanuts", false);
+        var includingUnknown = service.getTodayMenu(1L, "vegetarian", "peanuts", true);
+
+        assertEquals(List.of("Vegetarian bowl"), safeOnly.getItems().stream().map(i -> i.getDishName()).toList());
+        assertEquals(2, includingUnknown.getItems().size());
+        assertFalse(includingUnknown.getItems().get(1).getAllergenInfoProvided());
+        assertTrue(includingUnknown.getItems().get(0).getAllergenInfoProvided());
     }
 }
