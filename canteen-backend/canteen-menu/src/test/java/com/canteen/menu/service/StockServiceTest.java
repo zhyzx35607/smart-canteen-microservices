@@ -55,6 +55,13 @@ class StockServiceTest {
         return row;
     }
 
+    private Dish dish(long dishId, int onShelf) {
+        var dish = new Dish();
+        dish.setId(dishId);
+        dish.setOnShelf(onShelf);
+        return dish;
+    }
+
     private StockReplaceRequest replacementRequest(long orderId) {
         var request = new StockReplaceRequest();
         request.setOrderId(orderId);
@@ -73,6 +80,7 @@ class StockServiceTest {
     @Test void deductReturnsFalseWhenRedisRejectsReservation() {
         when(reservations.lock(1)).thenReturn(null);
         when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(3));
+        when(dishes.selectBatchIds(anyCollection())).thenReturn(List.of(dish(1, 1)));
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(0L);
         assertFalse(service.deduct(request(1, 4)));
         verify(menuItems, never()).adjustStock(anyLong(), anyInt());
@@ -90,9 +98,30 @@ class StockServiceTest {
         verify(menuItems, never()).adjustStock(anyLong(), anyInt());
     }
 
+    @Test void deductRejectsOffShelfDishBeforeRedisReservation() {
+        when(reservations.lock(12)).thenReturn(null);
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(12));
+        when(dishes.selectBatchIds(anyCollection())).thenReturn(List.of(dish(1, 0)));
+
+        assertFalse(service.deduct(request(12, 1)));
+
+        verifyNoInteractions(redis);
+        verify(menuItems, never()).adjustStock(anyLong(), anyInt());
+    }
+
+    @Test void deductRejectsZeroDatabaseStockBeforeRedisReservation() {
+        when(reservations.lock(13)).thenReturn(null);
+        when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(0));
+
+        assertFalse(service.deduct(request(13, 1)));
+
+        verifyNoInteractions(redis);
+    }
+
     @Test void deductCreatesReservationAndAdjustsDatabase() {
         when(reservations.lock(2)).thenReturn(null);
         when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(10));
+        when(dishes.selectBatchIds(anyCollection())).thenReturn(List.of(dish(1, 1)));
         when(menuItems.adjustStock(eq(1L), eq(-3))).thenReturn(1);
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(1L);
         assertTrue(service.deduct(request(2, 3)));

@@ -46,10 +46,18 @@ class MenuServiceIntegrationTest {
         return row;
     }
 
+    private com.canteen.menu.entity.Dish dish(long id) {
+        var dish = new com.canteen.menu.entity.Dish();
+        dish.setId(id);
+        dish.setOnShelf(1);
+        return dish;
+    }
+
     @Test void deductAndRestorePreserveDatabaseProjection() {
         var request = request(101, new StockDeductRequest.StockItem(1L, 3));
         when(reservations.lock(101)).thenReturn(null);
         when(items.lockStock(1L, LocalDate.now())).thenReturn(row(1, 1, 100));
+        when(dishes.selectBatchIds(anyCollection())).thenReturn(List.of(dish(1)));
         when(items.adjustStock(eq(1L), eq(-3))).thenReturn(1);
         when(items.adjustStock(eq(1L), eq(3))).thenReturn(1);
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(1L);
@@ -70,6 +78,7 @@ class MenuServiceIntegrationTest {
         when(reservations.lock(102)).thenReturn(null);
         when(items.lockStock(1L, LocalDate.now())).thenReturn(row(1, 1, 10));
         when(items.lockStock(2L, LocalDate.now())).thenReturn(row(2, 2, 5));
+        when(dishes.selectBatchIds(anyCollection())).thenReturn(List.of(dish(1), dish(2)));
         when(items.adjustStock(eq(1L), eq(-2))).thenReturn(1);
         when(items.adjustStock(eq(2L), eq(-1))).thenReturn(1);
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(1L);
@@ -87,6 +96,7 @@ class MenuServiceIntegrationTest {
         when(reservations.lock(103)).thenReturn(null);
         when(items.lockStock(1L, LocalDate.now())).thenReturn(row(1, 1, 10));
         when(items.lockStock(2L, LocalDate.now())).thenReturn(row(2, 2, 5));
+        when(dishes.selectBatchIds(anyCollection())).thenReturn(List.of(dish(1), dish(2)));
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(0L);
         assertFalse(service.deduct(request));
         verify(items, never()).adjustStock(anyLong(), anyInt());

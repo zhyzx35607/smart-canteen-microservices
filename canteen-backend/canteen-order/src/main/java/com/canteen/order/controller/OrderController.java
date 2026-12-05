@@ -27,14 +27,11 @@ public class OrderController {
     @PutMapping("/pickup-windows")
     public Result<PickupWindowsVO> updatePickupWindowCapacity(
             @RequestHeader("X-User-Role") String role,
-            @RequestHeader("X-Merchant-Id") Long authenticatedMerchantId,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId,
             @RequestParam Long merchantId,
             @Valid @RequestBody PickupWindowCapacityRequest req) {
-        requireMerchantRole(role);
-        if ("merchant".equalsIgnoreCase(role) && !authenticatedMerchantId.equals(merchantId)) {
-            throw new com.canteen.common.exception.BusinessException(
-                    com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
-        }
+        requireMerchantRole(role, authenticatedMerchantId);
+        requireMerchantScope(role, authenticatedMerchantId, merchantId);
         return Result.success(orderService.updatePickupWindowCapacity(merchantId, req.getPickupWindow(), req.getCapacity()));
     }
 
@@ -53,10 +50,12 @@ public class OrderController {
     @GetMapping("/{id}")
     public Result<OrderVO> getOrder(@RequestHeader(value = "X-User-Id", required = false) Long userId,
                                     @RequestHeader(value = "X-User-Role", required = false) String role,
+                                    @RequestHeader(value = "X-Merchant-Id", required = false) Long merchantId,
                                     @PathVariable Long id) {
         OrderVO order = orderService.getOrderDetail(id);
-        boolean staff = role != null && (role.equalsIgnoreCase("merchant") || role.equalsIgnoreCase("admin"));
-        if (!staff && (userId == null || !userId.equals(order.getUserId()))) {
+        if ("merchant".equalsIgnoreCase(role)) {
+            requireMerchantScope(role, merchantId, order.getMerchantId());
+        } else if (!"admin".equalsIgnoreCase(role) && (userId == null || !userId.equals(order.getUserId()))) {
             throw new com.canteen.common.exception.BusinessException(
                     com.canteen.common.result.ResultCode.ORDER_NOT_FOUND);
         }
@@ -66,11 +65,19 @@ public class OrderController {
     @GetMapping
     public Result<Page<OrderVO>> listOrders(@RequestHeader(value = "X-User-Id", required = false) Long userId,
                                             @RequestHeader(value = "X-User-Role", required = false) String role,
+                                            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId,
                                             @RequestParam(defaultValue = "1") int page,
                                             @RequestParam(defaultValue = "20") int size,
                                             @RequestParam(required = false) Long merchantId) {
         boolean staff = role != null && (role.equalsIgnoreCase("merchant") || role.equalsIgnoreCase("admin"));
-        if ("merchant".equalsIgnoreCase(role) && merchantId == null) {
+        if ("merchant".equalsIgnoreCase(role)) {
+            if (authenticatedMerchantId == null) {
+                throw new com.canteen.common.exception.BusinessException(
+                        com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
+            }
+            requireMerchantScope(role, authenticatedMerchantId, merchantId == null ? authenticatedMerchantId : merchantId);
+            merchantId = authenticatedMerchantId;
+        } else if (!"admin".equalsIgnoreCase(role) && userId == null) {
             throw new com.canteen.common.exception.BusinessException(
                     com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
         }
@@ -79,34 +86,34 @@ public class OrderController {
 
     @PutMapping("/{id}/accept")
     public Result<OrderVO> acceptOrder(@RequestHeader("X-User-Role") String role,
-                                       @RequestHeader("X-Merchant-Id") Long merchantId,
+                                       @RequestHeader(value = "X-Merchant-Id", required = false) Long merchantId,
                                        @PathVariable Long id) {
-        requireMerchantRole(role);
+        requireMerchantRole(role, merchantId);
         return Result.success(orderService.acceptOrder(id, merchantId));
     }
 
     @PutMapping("/{id}/start")
     public Result<OrderVO> startPreparing(@RequestHeader("X-User-Role") String role,
-                                           @RequestHeader("X-Merchant-Id") Long merchantId,
+                                           @RequestHeader(value = "X-Merchant-Id", required = false) Long merchantId,
                                            @PathVariable Long id) {
-        requireMerchantRole(role);
+        requireMerchantRole(role, merchantId);
         return Result.success(orderService.startPreparing(id, merchantId));
     }
 
     @PutMapping("/{id}/ready")
     public Result<OrderVO> readyForPickup(@RequestHeader("X-User-Role") String role,
-                                           @RequestHeader("X-Merchant-Id") Long merchantId,
+                                           @RequestHeader(value = "X-Merchant-Id", required = false) Long merchantId,
                                            @PathVariable Long id) {
-        requireMerchantRole(role);
+        requireMerchantRole(role, merchantId);
         return Result.success(orderService.readyForPickup(id, merchantId));
     }
 
     @PutMapping("/{id}/substitute")
     public Result<OrderVO> substituteOrderItem(@RequestHeader("X-User-Role") String role,
-                                               @RequestHeader("X-Merchant-Id") Long merchantId,
+                                               @RequestHeader(value = "X-Merchant-Id", required = false) Long merchantId,
                                                @PathVariable Long id,
                                                @Valid @RequestBody SubstituteOrderItemRequest req) {
-        requireMerchantRole(role);
+        requireMerchantRole(role, merchantId);
         return Result.success(orderService.substituteOrderItem(id, merchantId, req));
     }
 
@@ -119,8 +126,20 @@ public class OrderController {
         return Result.success(orderService.cancelOrder(id, reason, userId, role, merchantId));
     }
 
-    private void requireMerchantRole(String role) {
+    private void requireMerchantRole(String role, Long merchantId) {
         if (!"merchant".equalsIgnoreCase(role) && !"admin".equalsIgnoreCase(role)) {
+            throw new com.canteen.common.exception.BusinessException(
+                    com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
+        }
+        if ("merchant".equalsIgnoreCase(role) && merchantId == null) {
+            throw new com.canteen.common.exception.BusinessException(
+                    com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
+        }
+    }
+
+    private void requireMerchantScope(String role, Long authenticatedMerchantId, Long requestedMerchantId) {
+        if ("merchant".equalsIgnoreCase(role)
+                && (authenticatedMerchantId == null || !authenticatedMerchantId.equals(requestedMerchantId))) {
             throw new com.canteen.common.exception.BusinessException(
                     com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
         }

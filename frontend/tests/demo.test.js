@@ -158,6 +158,21 @@ describe("idempotent checkout and inventory", () => {
     expect(state.dishes[0].stock).toBe(30);
   });
 
+  it("updates pickup capacity and substitutes stock on a live merchant order", () => {
+    const order = post("/api/order/orders", orderBody).data;
+    demoRequest(state, `/api/order/orders/${order.id}/pay`, { method: "PUT" });
+    demoRequest(state, `/api/order/orders/${order.id}/accept`, { method: "PUT" });
+    const capacity = demoRequest(state, "/api/order/orders/pickup-windows?merchantId=1", {
+      method: "PUT", body: { pickupWindow: "11:30-12:00", capacity: 13 }
+    }, 1000);
+    expect(capacity.data.slots[0]).toMatchObject({ capacity: 13, remaining: 12 });
+    const changed = demoRequest(state, `/api/order/orders/${order.id}/substitute`, {
+      method: "PUT", body: { dishId: 1, substituteDishId: 2 }
+    }, 1000);
+    expect(changed.data.items[0]).toMatchObject({ dishId: 2, dishNameSnapshot: "彗星菌菇饭" });
+    expect(state.dishes.slice(0, 2).map(dish => dish.stock)).toEqual([32, 22]);
+  });
+
   it("restores inventory on cancellation", () => {
     const order = post("/api/order/orders", orderBody).data;
     demoRequest(state, `/api/order/orders/${order.id}/cancel`, { method: "PUT" });

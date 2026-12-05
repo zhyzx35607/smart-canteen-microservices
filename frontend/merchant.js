@@ -726,6 +726,7 @@ async function saveProfile() {
 
 Object.assign(window, {
   onCounterChange, switchTab, onLoginSuccess, filterMerchant, loadMerchantOrders, merchantOp,
+  openSubstituteForm, hideSubstituteForm, saveSubstitution, cancelUnavailableOrder,
   loadDishesAdmin, showDishForm, hideDishForm, editDish, saveDish, toggleShelf, updateStock,
   loadInventory, saveInventoryQuantity, restockInventory, saveAvailability, setSoldOut, toggleInventoryHistory,
   onPublishMerchantChange, loadMenuDishSelect, publishDailyMenu, showProfileEdit,
@@ -752,6 +753,7 @@ document.getElementById("df-allergens").addEventListener("input", event => {
 });
 document.getElementById("call-next").addEventListener("click", event => callPickup(event.currentTarget));
 document.getElementById("pickup-form").addEventListener("submit", verifyPickup);
+document.getElementById("save-substitute").addEventListener("click", saveSubstitution);
 const topics = counters.flatMap(counter => [`/topic/screen/${counter}`, `/topic/eta/${counter}`]);
 subscribeQueues(topics, topic => {
   if (CT === "merchant" && (!topic || topic.endsWith("/" + MC))) loadMerchantOrders();

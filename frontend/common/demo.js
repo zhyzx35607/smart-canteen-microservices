@@ -19,7 +19,7 @@ const seedDishes = [
 export function createDemo(now = Date.now()) {
   const dishes = seedDishes.map(dish => ({ ...dish, threshold: 5, onShelf: 1, soldOut: false, availabilityFrom: null, availabilityUntil: null }));
   return {
-    dishes, orders: [], inventoryHistory: {}, nextOrderId: 1, nextDishId: dishes.length + 1, requests: {},
+    dishes, orders: [], inventoryHistory: {}, pickupCapacities: {}, nextOrderId: 1, nextDishId: dishes.length + 1, requests: {},
     profile: { id: 1, nickname: "星云访客", role: "user" },
     rush: false, lastTick: now
   };
@@ -62,11 +62,12 @@ function availablePickupSlots(state, merchantId, now) {
   const date = new Date(now).toISOString().slice(0, 10);
   return pickupSlots.map(([start, end]) => {
     const value = `${start}-${end}`;
+    const capacity = Number(state.pickupCapacities[`${merchantId}:${value}`] ?? pickupCapacity);
     const booked = state.orders.filter(order => order.merchantId === merchantId
       && order.pickupWindow === value
       && new Date(order.createdAt).toISOString().slice(0, 10) === date
       && !["CANCELLED", "TIMEOUT_CLOSED"].includes(order.status)).length;
-    return { start, end, label: `${start}–${end}`, remaining: Math.max(0, pickupCapacity - booked), capacity: pickupCapacity };
+    return { start, end, label: `${start}–${end}`, value, remaining: Math.max(0, capacity - booked), capacity };
   });
 }
 
@@ -132,7 +133,7 @@ function place(state, data, key, now, simulated = false) {
   return success(order);
 }
 
-function transition(state, order, action, now) {
+function transition(state, order, action, now, reason = "") {
   if (!order) return failure("订单不存在", 404);
   if (action === "pay" && order.paidAt != null) return success(order);
   if (order.status === "CREATED" && action === "pay") {
@@ -140,6 +141,7 @@ function transition(state, order, action, now) {
     order.status = "PAID";
   } else if (["CREATED", "PAID"].includes(order.status) && action === "cancel") {
     order.status = "CANCELLED";
+    if (reason) order.cancelReason = reason;
     for (const item of order.items) state.dishes.find(dish => dish.id === item.dishId).stock += item.quantity;
   } else if (order.status === "PAID" && ["accept", "start"].includes(action)) {
     order.startedAt = now;
@@ -177,7 +179,34 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
   }
   if (service === "order" && resource === "orders") {
     if (method === "POST") return place(state, data, new Headers(headers).get("Idempotency-Key"), now);
-    if (method === "PUT") return transition(state, order, action, now);
+    if (method === "PUT" && id === "pickup-windows") {
+      if (!windows[merchantId - 1]) return failure("窗口不存在", 404);
+      const slot = availablePickupSlots(state, merchantId, now).find(entry => entry.value === data.pickupWindow);
+      if (!slot || !Number.isSafeInteger(data.capacity) || data.capacity < 1 || data.capacity > 500) return failure("取餐时段或容量无效");
+      const booked = slot.capacity - slot.remaining;
+      if (data.capacity < booked) return failure("新容量不能低于已预约数量", 409);
+      state.pickupCapacities[`${merchantId}:${data.pickupWindow}`] = data.capacity;
+      return success({ date: new Date(now).toISOString().slice(0, 10), slots: availablePickupSlots(state, merchantId, now) });
+    }
+    if (method === "PUT" && action === "substitute") {
+      if (!order || !["PAID", "PREPARING"].includes(order.status)) return failure("订单已不能更换菜品", 409);
+      const item = order.items.find(entry => entry.dishId === Number(data.dishId));
+      const original = state.dishes.find(entry => entry.id === Number(data.dishId));
+      const replacement = state.dishes.find(entry => entry.id === Number(data.substituteDishId)
+        && entry.merchantId === order.merchantId && entry.onShelf === 1);
+      if (!item || !original || !replacement) return failure("替代菜品不可用", 404);
+      if (replacement.stock < item.quantity || replacement.soldOut || !inAvailabilityWindow(replacement, now)) return failure("替代菜品库存不足", 409);
+      replacement.stock -= item.quantity;
+      original.stock += item.quantity;
+      item.dishId = replacement.id;
+      item.dishNameSnapshot = replacement.name;
+      item.ingredientsSnapshot = replacement.ingredients;
+      item.allergensSnapshot = replacement.allergens;
+      item.dietaryTagsSnapshot = replacement.dietaryTags;
+      item.allergenInfoProvidedSnapshot = replacement.allergenInfoProvided;
+      return success(order);
+    }
+    if (method === "PUT") return transition(state, order, action, now, params.get("reason") || "");
     if (method === "GET" && id === "pickup-windows") {
       if (!windows[merchantId - 1]) return failure("窗口不存在", 404);
       return success({ date: new Date(now).toISOString().slice(0, 10), slots: availablePickupSlots(state, merchantId, now) });
@@ -327,6 +356,7 @@ function announce() {
 function read() {
   const state = JSON.parse(localStorage.getItem(STATE_KEY) || "null") ?? createDemo();
   state.inventoryHistory ||= {};
+  state.pickupCapacities ||= {};
   for (const dish of state.dishes) {
     dish.soldOut ??= false;
     dish.availabilityFrom ??= null;

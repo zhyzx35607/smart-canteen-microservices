@@ -57,7 +57,9 @@ public class StockService {
             return false;
         }
         LocalTime now = LocalTime.now();
-        if (rows.stream().anyMatch(row -> !availableAt(row, now))) {
+        if (rows.stream().anyMatch(row -> !availableAt(row, now)
+                || row.getStockLeft() == null || row.getStockLeft() <= 0)
+                || !allDishesOnShelf(quantities.keySet())) {
             return false;
         }
         var keys = stockKeys(request, date, rows);
@@ -325,6 +327,14 @@ public class StockService {
                 .map(dishId -> menuItems.lockStock(dishId, date))
                 .filter(Objects::nonNull)
                 .toList();
+    }
+
+    private boolean allDishesOnShelf(java.util.Collection<Long> dishIds) {
+        var onShelfIds = dishMapper.selectBatchIds(dishIds).stream()
+                .filter(dish -> Integer.valueOf(1).equals(dish.getOnShelf()))
+                .map(dish -> dish.getId())
+                .collect(java.util.stream.Collectors.toSet());
+        return onShelfIds.containsAll(dishIds);
     }
 
     private void change(DailyMenuItem row, int delta) {

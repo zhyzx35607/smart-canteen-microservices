@@ -222,7 +222,7 @@ INSERT IGNORE INTO `dish` (`id`, `merchant_id`, `name`, `price_cents`, `threshol
 UPDATE `dish` SET `allergen_info_provided` = 1 WHERE `allergens` IS NOT NULL AND TRIM(`allergens`) <> '';
 
 -- Demo lunch menus are available immediately after a fresh local database starts.
-SET @demo_sell_start_sec = LEAST(CEIL(TIME_TO_SEC(CURTIME()) / 1800) * 1800, 84600);
+SET @demo_sell_start_sec = LEAST(FLOOR(TIME_TO_SEC(CURTIME()) / 1800) * 1800, 75600);
 SET @demo_sell_end_sec = LEAST(@demo_sell_start_sec + 10800, 86399);
 INSERT IGNORE INTO `daily_menu` (`merchant_id`, `biz_date`, `sell_start`, `sell_end`)
 SELECT `id`, CURDATE(), SEC_TO_TIME(@demo_sell_start_sec), SEC_TO_TIME(@demo_sell_end_sec) FROM `merchant`;

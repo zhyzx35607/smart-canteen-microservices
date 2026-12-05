@@ -21,7 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -133,5 +133,30 @@ class OrderControllerTest {
                         .param("size", "20"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
+    }
+
+    @Test
+    void merchantQueueIsScopedToAuthenticatedMerchant() throws Exception {
+        Page<OrderVO> page = new Page<>(1, 20, 0);
+        page.setRecords(List.of());
+        when(orderService.listOrders(null, 1L, 1, 20)).thenReturn(page);
+
+        mockMvc.perform(get("/orders")
+                        .header("X-User-Role", "merchant")
+                        .header("X-Merchant-Id", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+        verify(orderService).listOrders(null, 1L, 1, 20);
+    }
+
+    @Test
+    void merchantCannotRequestAnotherMerchantsQueue() throws Exception {
+        mockMvc.perform(get("/orders")
+                        .header("X-User-Role", "merchant")
+                        .header("X-Merchant-Id", "1")
+                        .param("merchantId", "2"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(50002));
+        verifyNoInteractions(orderService);
     }
 }
