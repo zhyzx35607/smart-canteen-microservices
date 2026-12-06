@@ -8,7 +8,7 @@ const sampleMenu = JSON.parse(readFileSync(new URL("../../dietary-menu/示例菜
 
 function mysql(sql) {
   const password = process.env.MYSQL_PASSWORD;
-  if (!password) throw new Error("The dietary smoke script must provide MYSQL_PASSWORD.");
+  if (!password) throw new Error("请通过 MYSQL_PASSWORD 环境变量提供本地数据库密码。");
   return execFileSync("docker", [
     "exec", "-i", "-e", "MYSQL_PWD", mysqlContainer, "mysql", "-uroot", "-N", "-B"
   ], {
@@ -127,7 +127,7 @@ test("商家标注经忌口筛选进入购物车并完成下单取餐", async ({
     });
     await dinerPage.locator('[data-allergen-filter="花生"]').check();
     await filteredRequest;
-    console.log("diner filter request complete");
+    console.log("顾客设置花生忌口并完成筛选");
 
     const peanutDish = sampleMenu.find(dish => dish.allergens.includes("花生"));
     const matchingDish = sampleMenu.find(dish => dish.allergenInfoProvided && !dish.allergens.includes("花生"));
