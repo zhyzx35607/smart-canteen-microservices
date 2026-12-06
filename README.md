@@ -16,6 +16,7 @@
 - [技术栈](#技术栈)
 - [系统架构](#系统架构)
 - [仓库结构](#仓库结构)
+- [常点菜与历史订单复购](#常点菜与历史订单复购)
 - [快速开始 — 本地开发](#快速开始--本地开发)
 - [使用 IntelliJ IDEA 运行和测试](#使用-intellij-idea-运行和测试)
 - [K3S 集群部署](#k3s-集群部署)
@@ -161,6 +162,12 @@
 
 启动现有 Java 服务和前端的本地步骤见[本地快速开始](#快速开始--本地开发)。顾客下单到窗口核销的浏览器操作，以及本地厨房账号准备方式，见[预约点餐与取餐码演示](meal-preorder/README.md)。
 
+### 常点菜与历史订单复购
+
+用户可以在今日菜单或订单详情中收藏菜品，并在“常点菜”入口按当前账号查看收藏。历史订单中的“再来一单”会重新读取今日菜价和库存，分别列出停售、缺货或库存不足的菜品；顾客确认并调整数量后，系统只会把可售菜品加入现有购物车。之后仍由顾客按原有流程提交订单和支付，复购操作本身不会创建订单、扣库存或扣款。
+
+真实服务和浏览器冒烟验证见下方“运行订单复购冒烟脚本”。
+
 ---
 
 ## 快速开始 — 本地开发
@@ -226,7 +233,7 @@ export GRAFANA_PASSWORD="$(openssl rand -hex 24)"
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-Prometheus targets are available at `http://localhost:9090/targets`. Grafana provisions a Smart Canteen dashboard at `http://localhost:3000`. Backend processes should listen on ports 8080–8084 for host-based metric collection.
+Prometheus 指标目标列表位于 `http://localhost:9090/targets`。Grafana 会在 `http://localhost:3000` 提供智慧食堂仪表盘。为采集主机指标，Java 服务应监听 8080–8084 端口。
 
 ### 2. Nacos 配置
 
@@ -301,6 +308,13 @@ cd canteen-backend
 mvn clean package -DskipTests
 ```
 
+首次将已有本地数据库升级到包含常点菜收藏的版本时，先执行订单服务 V006 数据库迁移；全新数据库由 `init-db.sql` 创建所需表。
+
+```bash
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
+  < canteen-backend/canteen-order/src/main/resources/db/V006__user_favorite_dish.sql
+```
+
 ### 4. 启动服务
 
 严格按顺序启动——先 4 个业务服务，最后网关（网关启动时从 Nacos 发现下游）：
@@ -342,7 +356,15 @@ npm run dev -- --host 0.0.0.0
 MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/e2e.sh http://localhost:8080
 ```
 
-脚本使用本地数据库里的 C01 演示菜单，验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、Ready 取餐码、商家取消和核销；最后卖空一道菜并确认此前的订单仍保留。已取餐的成功订单保留在本地演示数据库中，因此只对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
+脚本使用本地数据库里的 C01 演示菜单，验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、备餐完成后的取餐码、商家取消和核销；最后卖空一道菜并确认此前的订单仍保留。已取餐的成功订单保留在本地演示数据库中，因此只对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
+
+### 7. 运行订单复购冒烟脚本
+
+按上文启动基础设施、五个 Java 服务和前端依赖，并确保本地 `canteen-mysql` 容器可访问。该脚本会通过真实网关和浏览器验证收藏、历史订单复购预览、价格变化、停售提示及购物车确认；它会恢复示例菜品数据并清理测试账号和订单，不会支付或创建复购订单。
+
+```bash
+MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/smoke_order_again.sh
+```
 
 ---
 
@@ -550,6 +572,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
+| 常点菜与历史订单复购 | 真实服务和浏览器验证收藏、重新计价、停售提示、加入购物车且未创建新订单 | `MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/smoke_order_again.sh` |
 
 ### 测试文件明细
 
