@@ -105,7 +105,7 @@ function preferenceSummary(dish) {
   const ingredients = dishIngredients(dish);
   const allergenSummary = allergenInfoProvided(dish)
     ? (splitValues(dish.allergens).length ? `标注过敏原：${splitValues(dish.allergens).join("、")}` : "商户已声明未标注过敏原")
-    : "过敏原信息未填写";
+    : "过敏原信息未提供";
   return [
     tags.length ? `饮食标签：${tags.join("、")}` : "饮食标签未提供",
     ingredients.length ? `食材：${ingredients.join("、")}` : "食材说明未提供",
@@ -202,7 +202,7 @@ function filteredDishes() {
 
 function allergenBadges(dish) {
   const allergens = splitValues(dish.allergens);
-  if (!allergenInfoProvided(dish)) return '<span class="diet-badge unknown">过敏原信息未填写</span>';
+  if (!allergenInfoProvided(dish)) return '<span class="diet-badge unknown">过敏原信息未提供</span>';
   return allergens.length
     ? allergens.map(value => `<span class="diet-badge allergen-badge">含${escapeHtml(value)}</span>`).join("")
     : '<span class="diet-badge declared-none">已声明未标注过敏原</span>';
@@ -233,7 +233,7 @@ function openDishDetails(id) {
     <h2 id="dish-detail-title">${escapeHtml(dish.dishName)}</h2>
     <p class="detail-subtitle">¥${(dish.priceCents / 100).toFixed(2)} · 每份营养参考值</p>
     ${!allergenInfoProvided(dish)
-      ? '<div class="allergen-warning" role="alert">过敏原信息未填写，请向工作人员确认</div>'
+      ? '<div class="allergen-warning" role="alert">过敏原信息未提供，请向工作人员确认</div>'
       : allergens.length
         ? `<div class="allergen-warning" role="alert">商户声明含有：${allergens.map(escapeHtml).join("、")}</div>`
         : '<div class="allergen-warning declared-none-warning">商户已声明未标注过敏原</div>'}
@@ -576,7 +576,7 @@ function renderOrderItems(o) {
     const hasDeclarationSnapshot = Object.values(declarationSnapshot).some(value => value != null);
     const declaration = hasDeclarationSnapshot
       ? preferenceSummary(declarationSnapshot).map(escapeHtml).join(" · ")
-      : "下单时未保存菜品声明";
+      : "下单时菜品声明信息未提供";
     return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${orderAgain.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small></div>`;
   }).join("") + '</div>' + merchantLabelNotice();
 }

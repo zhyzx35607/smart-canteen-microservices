@@ -40,6 +40,10 @@
 .inventory-history th,.inventory-history td{text-align:left;padding:6px;border-bottom:1px solid var(--b)}
 .allergen-review{display:flex!important;align-items:center;gap:7px;color:var(--t)!important}
 .allergen-review input{width:auto!important;margin:0}
+.allergen-options{display:flex;flex-wrap:wrap;gap:8px 16px;margin:8px 0 12px;padding:10px 12px;border:1px solid var(--b);border-radius:var(--rs)}
+.allergen-options legend{padding:0 5px;color:var(--tl);font-size:.82em}
+.allergen-options label{display:inline-flex;align-items:center;gap:5px;margin:0;color:var(--t);font-size:.85em}
+.allergen-options input{width:auto;margin:0}
 </style>
 </head>
 <body>
@@ -206,9 +210,18 @@
       <div class="fg">
         <label for="df-allergen-info-provided">过敏原声明</label>
         <label class="allergen-review"><input id="df-allergen-info-provided" type="checkbox"> 已核对本菜品的过敏原信息</label>
-        <label for="df-allergens">已声明过敏原（多个用逗号分隔）</label>
-        <input id="df-allergens" placeholder="例如：花生、牛奶；已核对且没有需声明项时留空">
-        <p class="od">未勾选表示商家尚未提供声明；勾选并留空表示已核对且没有需声明的过敏原。</p>
+        <fieldset class="allergen-options">
+          <legend>选择已标注的常见过敏原</legend>
+          <label><input type="checkbox" data-common-allergen="花生"> 花生</label>
+          <label><input type="checkbox" data-common-allergen="牛奶"> 牛奶</label>
+          <label><input type="checkbox" data-common-allergen="鸡蛋"> 鸡蛋</label>
+          <label><input type="checkbox" data-common-allergen="麸质"> 麸质</label>
+          <label><input type="checkbox" data-common-allergen="大豆"> 大豆</label>
+          <label><input type="checkbox" data-common-allergen="甲壳类"> 甲壳类</label>
+        </fieldset>
+        <label for="df-allergens">自定义过敏原标注（多个用逗号分隔）</label>
+        <input id="df-allergens" placeholder="例如：芝麻、芒果；已核对且没有需声明项时留空">
+        <p class="od">未勾选表示商家尚未提供过敏原信息；勾选并留空表示已核对且没有需声明的过敏原。</p>
         <p class="od">请如实标注；未列出的过敏原不代表菜品不含，也不能保证避免厨房中的交叉接触。</p>
       </div>
       <div class="fg"><label for="df-dietary-tags">饮食标签（用逗号分隔）</label><input id="df-dietary-tags" placeholder="例如：素食、纯素、无麸质、无乳制品"></div>

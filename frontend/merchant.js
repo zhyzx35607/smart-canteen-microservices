@@ -21,7 +21,33 @@ var MA_DISHES = []; // 菜单发布菜品列表
 var INVENTORY = [];
 
 function splitValues(value) {
-  return String(value || "").split(/[,，]/).map(entry => entry.trim()).filter(Boolean);
+  return String(value || "").split(/[,，;；|]/).map(entry => entry.trim()).filter(Boolean);
+}
+
+function setDishAllergens(value) {
+  const allergens = splitValues(value);
+  const common = new Set(allergens.map(allergen => allergen.toLocaleLowerCase()));
+  document.querySelectorAll("[data-common-allergen]").forEach(input => {
+    input.checked = common.has(input.dataset.commonAllergen.toLocaleLowerCase());
+  });
+  const commonLabels = new Set([...document.querySelectorAll("[data-common-allergen]")]
+    .map(input => input.dataset.commonAllergen.toLocaleLowerCase()));
+  document.getElementById("df-allergens").value = allergens
+    .filter(allergen => !commonLabels.has(allergen.toLocaleLowerCase())).join(", ");
+}
+
+function readDishAllergens() {
+  const values = [
+    ...[...document.querySelectorAll("[data-common-allergen]:checked")].map(input => input.dataset.commonAllergen),
+    ...splitValues(document.getElementById("df-allergens").value)
+  ];
+  const seen = new Set();
+  return values.filter(value => {
+    const key = value.toLocaleLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).join(",");
 }
 
 function allergenInfoProvided(dish) {
@@ -31,7 +57,7 @@ function allergenInfoProvided(dish) {
 }
 
 function allergenDeclarationLabel(dish) {
-  if (!allergenInfoProvided(dish)) return "商家尚未提供";
+  if (!allergenInfoProvided(dish)) return "过敏原信息未提供";
   const allergens = splitValues(dish.allergens);
   return allergens.length ? `已声明：${allergens.map(escapeHtml).join("、")}` : "已核对 · 未发现需声明的过敏原";
 }
@@ -577,7 +603,7 @@ function showDishForm() {
   document.getElementById("df-merchant").value = "1";
   document.getElementById("df-threshold").value = "5";
   document.getElementById("df-ingredients").value = "";
-  document.getElementById("df-allergens").value = "";
+  setDishAllergens("");
   document.getElementById("df-allergen-info-provided").checked = false;
   document.getElementById("df-dietary-tags").value = "";
   ["df-calories", "df-protein", "df-carbs", "df-fat", "df-fiber", "df-sodium", "df-sugar"]
@@ -597,7 +623,7 @@ function editDish(id) {
   document.getElementById("df-merchant").value = di.merchantId;
   document.getElementById("df-threshold").value = di.threshold || 5;
   document.getElementById("df-ingredients").value = di.ingredients || "";
-  document.getElementById("df-allergens").value = di.allergens || "";
+  setDishAllergens(di.allergens || "");
   document.getElementById("df-allergen-info-provided").checked = allergenInfoProvided(di);
   document.getElementById("df-dietary-tags").value = di.dietaryTags || "";
   document.getElementById("df-calories").value = di.caloriesKcal ?? "";
@@ -612,7 +638,7 @@ function editDish(id) {
 
 async function saveDish() {
   var id = document.getElementById("df-id").value;
-  const allergens = document.getElementById("df-allergens").value.trim();
+  const allergens = readDishAllergens();
   const hasAllergenDeclaration = document.getElementById("df-allergen-info-provided").checked;
   if (allergens && !hasAllergenDeclaration) {
     toast("填写了过敏原时，请勾选已核对过敏原信息", "er");
@@ -751,6 +777,9 @@ initDemoControls();
 document.getElementById("df-allergens").addEventListener("input", event => {
   if (event.currentTarget.value.trim()) document.getElementById("df-allergen-info-provided").checked = true;
 });
+document.querySelectorAll("[data-common-allergen]").forEach(input => input.addEventListener("change", event => {
+  if (event.currentTarget.checked) document.getElementById("df-allergen-info-provided").checked = true;
+}));
 document.getElementById("call-next").addEventListener("click", event => callPickup(event.currentTarget));
 document.getElementById("pickup-form").addEventListener("submit", verifyPickup);
 document.getElementById("save-substitute").addEventListener("click", saveSubstitution);

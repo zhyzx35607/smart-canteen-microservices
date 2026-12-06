@@ -76,7 +76,7 @@
           <label><input type="checkbox" data-allergen-filter="麸质"> 麸质</label>
           <label><input type="checkbox" data-allergen-filter="大豆"> 大豆</label>
           <label><input type="checkbox" data-allergen-filter="甲壳类"> 甲壳类</label>
-          <label class="include-unknown-option"><input id="include-unknown-allergens" type="checkbox"> 也显示过敏原信息未填写的菜品</label>
+          <label class="include-unknown-option"><input id="include-unknown-allergens" type="checkbox"> 也显示过敏原信息未提供的菜品</label>
         </div>
         <div class="filter-row">
           <strong>饮食偏好</strong>
@@ -89,7 +89,7 @@
           <label for="protein-min">蛋白质至少</label>
           <input id="protein-min" type="number" min="0" step="1" placeholder="克" aria-label="蛋白质下限（克）">
         </div>
-        <p class="filter-explanation">选择避开过敏原后，过敏原信息未填写的菜品默认隐藏；勾选后会显示，但这不表示菜品安全。</p>
+        <p class="filter-explanation">选择避开过敏原后，过敏原信息未提供的菜品默认隐藏；勾选后会显示，但这不表示菜品安全。</p>
       </div>
       <p class="merchant-label-notice">饮食与过敏原信息由商户提供；未列出的过敏原不代表菜品不含，也不能保证避免交叉接触。如有严重过敏，请先向工作人员确认。</p>
       <div class="dg" id="dish-grid"></div>
@@ -172,7 +172,7 @@
           <label><input type="checkbox" data-profile-allergen="甲壳类"> 甲壳类</label>
         </div>
         <div class="filter-row">
-          <label><input id="profile-include-unknown-allergens" type="checkbox"> 避开过敏原时，也显示过敏原信息未填写的菜品</label>
+          <label><input id="profile-include-unknown-allergens" type="checkbox"> 避开过敏原时，也显示过敏原信息未提供的菜品</label>
         </div>
       </section>
     </div>
