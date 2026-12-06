@@ -36,6 +36,7 @@
   - Redis Lua 脚本原子库存扣减，Redis ↔ MySQL 双写持久化
   - 订单状态机（PAID → PREPARING → PREPARING → READY_FOR_PICKUP → PICKED_UP），RocketMQ 延时 30 分钟超时自动取消
   - Redis List FIFO 取餐队列，STOMP WebSocket 实时推送大屏
+  - 商家维护菜品配料与过敏原声明，顾客保存忌口并筛选菜单；未提供声明的菜品会明确标识
   - 网关层：JWT 校验与黑名单、IP/用户级 Redis 计数限流、Sentinel 路由级限流、WebSocket 代理
 - **工程实践**：幂等键、TraceId 全链路追踪、统一响应体与异常处理、服务间内部 Token 认证、MyBatis-Plus 软删除
 - **K3S 生产部署**：Kustomize 资源清单，Secret/ConfigMap 分离敏感配置，健康检查与 WebSocket 会话亲和性
@@ -100,6 +101,7 @@
 ├── README.md
 ├── LICENSE
 ├── deploy/docker-compose.yml
+├── dietary-menu/                    # 忌口菜单示例与真实服务验收步骤
 ├── scripts/load_test_flash_sale.py
 ├── docs/                              # 设计文档
 │   ├── roadmap.md
@@ -167,6 +169,20 @@
 顾客可以从今日菜单或订单详情收藏菜品，并在“常点菜”入口查看当前账号的收藏。历史订单中的“再来一单”会重新读取当前售价和库存，标出停售、缺货或库存不足的菜品。顾客核对并调整数量后，可将可售菜品加入现有购物车，再按原有结算流程提交订单。
 
 真实服务接口包括 `GET /api/order/favorites`、`PUT/DELETE /api/order/favorites/{dishId}` 和 `GET /api/order/orders/{id}/again`。收藏按登录账号保存；复购预览只读取数据，确认后仍使用现有购物车和下单接口。
+
+### 菜品配料、过敏原与忌口筛选
+
+商家登录后进入「菜品管理」，新增或编辑菜品时填写「食材与配料说明」，勾选「已核对本菜品的过敏原信息」，再勾选常见过敏原，也可补充自定义标注并保存。已核对且没有需声明的过敏原时，勾选核对项并将标注留空；没有核对时不要勾选，系统会将菜品标为「信息未提供」。保存后刷新菜品列表可复核，现有价格、库存及每日菜单发布流程不变。
+
+顾客可在「今日菜单」勾选需要避开的过敏原，默认隐藏命中项和信息未提供的菜品；如希望查看未知菜品，可单独勾选「也显示过敏原信息未提供的菜品」。菜单页的饮食偏好和过敏原选择会记在当前设备，可在「个人中心」修改。菜品卡片、详情和购物车都会展示商家填写的配料和过敏原状态；筛选只读取商家提交的信息，不根据菜名推断过敏原。商家标注不保证没有未列出的过敏原或厨房交叉接触，筛选结果也不是医疗保证。
+
+开发者可在 [`dietary-menu/`](dietary-menu/) 查看三道验收示例菜和真实服务冒烟步骤。下列脚本会启动隔离的本地基础设施、Java 服务及 Playwright 浏览器，完成商家维护到用户下单的流程，并在退出时移除它启动的 Compose 容器和卷：
+
+```bash
+bash scripts/smoke-dietary-menu.sh
+```
+
+需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium；脚本会在本地构建服务并安装前端依赖。它使用独立的随机端口、数据库和临时配置，不连接共享演示数据库。
 
 ---
 
@@ -576,6 +592,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
+| 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
 | 常点菜与历史订单复购 | 真实服务和浏览器验证账号隔离、当前价格与库存、购物车及原有结算流程 | `MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/smoke_order_again.sh` |
 
 ### 测试文件明细
