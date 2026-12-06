@@ -1,0 +1,32 @@
+[
+  {
+    "dishId": 8,
+    "name": "花生香辣鸡",
+    "ingredients": "鸡腿肉,花生,辣椒,酱油",
+    "allergens": "花生,大豆,芝麻",
+    "commonAllergens": ["花生", "大豆"],
+    "customAllergens": ["芝麻"],
+    "allergenInfoProvided": true,
+    "dietaryTags": "高蛋白"
+  },
+  {
+    "dishId": 1,
+    "name": "麻婆豆腐",
+    "ingredients": "豆腐,猪肉,豆瓣酱,花椒",
+    "allergens": "大豆",
+    "commonAllergens": ["大豆"],
+    "customAllergens": [],
+    "allergenInfoProvided": true,
+    "dietaryTags": "高蛋白"
+  },
+  {
+    "dishId": 3,
+    "name": "水煮鱼",
+    "ingredients": "鱼片,豆芽,辣椒,花椒",
+    "allergens": "",
+    "commonAllergens": [],
+    "customAllergens": [],
+    "allergenInfoProvided": false,
+    "dietaryTags": "高蛋白"
+  }
+]
