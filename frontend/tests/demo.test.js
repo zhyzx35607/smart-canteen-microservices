@@ -78,6 +78,34 @@ describe("menu inventory", () => {
     });
   });
 
+  it("preserves declared allergens, a reviewed empty list, and unknown information in daily menus", () => {
+    const peanut = demoRequest(state, "/api/menu/daily?merchantId=1").data.items[0];
+    const secondMerchant = demoRequest(state, "/api/menu/daily?merchantId=2").data.items;
+    expect(peanut).toMatchObject({ allergens: "花生", allergenInfoProvided: true });
+    expect(secondMerchant.find(dish => dish.dishId === 3))
+      .toMatchObject({ allergens: "", allergenInfoProvided: false });
+    expect(secondMerchant.find(dish => dish.dishId === 4))
+      .toMatchObject({ allergens: "", allergenInfoProvided: true });
+  });
+
+  it("treats a legacy empty allergen list without a declaration flag as unknown", () => {
+    delete state.dishes.find(dish => dish.id === 4).allergenInfoProvided;
+    const dish = demoRequest(state, "/api/menu/daily?merchantId=2").data.items.find(item => item.dishId === 4);
+    expect(dish).toMatchObject({ allergens: "", allergenInfoProvided: false });
+  });
+
+  it("keeps an explicitly reviewed empty list when saving a dish in demo mode", () => {
+    const created = demoRequest(state, "/api/menu/dishes", {
+      method: "POST", body: {
+        merchantId: 1, name: "清蒸南瓜", priceCents: 800,
+        allergens: "", allergenInfoProvided: true
+      }
+    }).data;
+    const dish = demoRequest(state, "/api/menu/daily?merchantId=1").data.items
+      .find(item => item.dishId === created.id);
+    expect(dish).toMatchObject({ allergens: "", allergenInfoProvided: true });
+  });
+
   it("changes shelf availability", () => {
     demoRequest(state, "/api/menu/dishes/1/on-shelf", { method: "PUT" });
     expect(state.dishes[0].onShelf).toBe(0);

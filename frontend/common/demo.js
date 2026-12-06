@@ -8,13 +8,18 @@ const pickupSlots = [
 const pickupCapacity = 12;
 
 const seedDishes = [
-  { id: 1, merchantId: 1, name: "晨星椒香鸡饭", priceCents: 1580, stock: 32, prepSeconds: 65, ingredients: "鸡肉,花生,米饭", allergens: "花生", dietaryTags: "", caloriesKcal: 680, proteinGrams: 28, carbsGrams: 72, fatGrams: 26, fiberGrams: 4, sodiumMg: 870, sugarGrams: 5 },
-  { id: 2, merchantId: 1, name: "彗星菌菇饭", priceCents: 1280, stock: 24, prepSeconds: 48, ingredients: "菌菇,豆腐,米饭", allergens: "大豆", dietaryTags: "素食,纯素", caloriesKcal: 480, proteinGrams: 18, carbsGrams: 78, fatGrams: 8, fiberGrams: 10, sodiumMg: 650, sugarGrams: 4 },
-  { id: 3, merchantId: 2, name: "月湾豉汁蒸鱼", priceCents: 1680, stock: 24, prepSeconds: 72, ingredients: "鱼,豆豉,米饭", allergens: "鱼类,大豆", dietaryTags: "", caloriesKcal: 520, proteinGrams: 34, carbsGrams: 54, fatGrams: 16, fiberGrams: 3, sodiumMg: 790, sugarGrams: 3 },
-  { id: 4, merchantId: 2, name: "云港南瓜盅", priceCents: 880, stock: 16, prepSeconds: 42, ingredients: "南瓜,香菇,米饭", allergens: "", dietaryTags: "素食,纯素", caloriesKcal: 360, proteinGrams: 9, carbsGrams: 68, fatGrams: 6, fiberGrams: 8, sodiumMg: 430, sugarGrams: 9 },
-  { id: 5, merchantId: 3, name: "星河番茄牛肉面", priceCents: 1680, stock: 32, prepSeconds: 55, ingredients: "牛肉,小麦面,番茄", allergens: "麸质", dietaryTags: "", caloriesKcal: 610, proteinGrams: 32, carbsGrams: 76, fatGrams: 18, fiberGrams: 6, sodiumMg: 980, sugarGrams: 7 },
-  { id: 6, merchantId: 3, name: "极光青菜素面", priceCents: 1180, stock: 20, prepSeconds: 40, ingredients: "青菜,小麦面", allergens: "麸质", dietaryTags: "素食,纯素", caloriesKcal: 420, proteinGrams: 13, carbsGrams: 72, fatGrams: 7, fiberGrams: 9, sodiumMg: 560, sugarGrams: 4 }
+  { id: 1, merchantId: 1, name: "晨星椒香鸡饭", priceCents: 1580, stock: 32, prepSeconds: 65, ingredients: "鸡肉,花生,米饭", allergens: "花生", allergenInfoProvided: true, dietaryTags: "", caloriesKcal: 680, proteinGrams: 28, carbsGrams: 72, fatGrams: 26, fiberGrams: 4, sodiumMg: 870, sugarGrams: 5 },
+  { id: 2, merchantId: 1, name: "彗星菌菇饭", priceCents: 1280, stock: 24, prepSeconds: 48, ingredients: "菌菇,豆腐,米饭", allergens: "大豆", allergenInfoProvided: true, dietaryTags: "素食,纯素", caloriesKcal: 480, proteinGrams: 18, carbsGrams: 78, fatGrams: 8, fiberGrams: 10, sodiumMg: 650, sugarGrams: 4 },
+  { id: 3, merchantId: 2, name: "月湾豉汁蒸鱼", priceCents: 1680, stock: 24, prepSeconds: 72, ingredients: "鱼,豆豉,米饭", allergens: "", allergenInfoProvided: false, dietaryTags: "", caloriesKcal: 520, proteinGrams: 34, carbsGrams: 54, fatGrams: 16, fiberGrams: 3, sodiumMg: 790, sugarGrams: 3 },
+  { id: 4, merchantId: 2, name: "云港南瓜盅", priceCents: 880, stock: 16, prepSeconds: 42, ingredients: "南瓜,香菇,米饭", allergens: "", allergenInfoProvided: true, dietaryTags: "素食,纯素", caloriesKcal: 360, proteinGrams: 9, carbsGrams: 68, fatGrams: 6, fiberGrams: 8, sodiumMg: 430, sugarGrams: 9 },
+  { id: 5, merchantId: 3, name: "星河番茄牛肉面", priceCents: 1680, stock: 32, prepSeconds: 55, ingredients: "牛肉,小麦面,番茄", allergens: "麸质", allergenInfoProvided: true, dietaryTags: "", caloriesKcal: 610, proteinGrams: 32, carbsGrams: 76, fatGrams: 18, fiberGrams: 6, sodiumMg: 980, sugarGrams: 7 },
+  { id: 6, merchantId: 3, name: "极光青菜素面", priceCents: 1180, stock: 20, prepSeconds: 40, ingredients: "青菜,小麦面", allergens: "麸质", allergenInfoProvided: true, dietaryTags: "素食,纯素", caloriesKcal: 420, proteinGrams: 13, carbsGrams: 72, fatGrams: 7, fiberGrams: 9, sodiumMg: 560, sugarGrams: 4 }
 ];
+
+function allergenInfoProvided(dish) {
+  if (dish.allergenInfoProvided === true || dish.allergenInfoProvided === 1 || dish.allergenInfoProvided === "true") return true;
+  return String(dish.allergens || "").trim().length > 0;
+}
 
 export function createDemo(now = Date.now()) {
   const dishes = seedDishes.map(dish => ({ ...dish, threshold: 5, onShelf: 1, soldOut: false, availabilityFrom: null, availabilityUntil: null }));
@@ -337,12 +342,16 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
       }
       if (method === "POST") {
         const entry = { onShelf: 1, prepSeconds: 50, stock: 0, ...data, id: state.nextDishId++ };
+        entry.allergenInfoProvided = allergenInfoProvided(entry);
         state.dishes.push(entry);
         return success(entry);
       }
       if (method === "PUT" && dish) {
         if (action === "on-shelf") dish.onShelf = 1 - dish.onShelf;
-        else Object.assign(dish, data);
+        else {
+          Object.assign(dish, data);
+          dish.allergenInfoProvided = allergenInfoProvided(dish);
+        }
         return success(dish);
       }
       if (id) return dish ? success(dish) : failure("菜品不存在", 404);
@@ -360,11 +369,11 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
       return success({
         bizDate: new Date(now).toLocaleDateString("sv-SE"),
         items: state.dishes.filter(entry => entry.merchantId === merchantId && entry.onShelf)
-          .map(({ id: dishId, name: dishName, stock: stockLeft, soldOut, availabilityFrom, availabilityUntil, priceCents, ingredients, allergens, dietaryTags,
+          .map(({ id: dishId, name: dishName, stock: stockLeft, soldOut, availabilityFrom, availabilityUntil, priceCents, ingredients, allergens, allergenInfoProvided: declaredAllergenInfo, dietaryTags,
             caloriesKcal, proteinGrams, carbsGrams, fatGrams, fiberGrams, sodiumMg, sugarGrams }) => ({
             dishId, dishName, stockLeft, soldOut, availabilityFrom, availabilityUntil,
             available: stockLeft > 0 && soldOut !== true && inAvailabilityWindow({ availabilityFrom, availabilityUntil }, now),
-            priceCents, ingredients, allergens, dietaryTags,
+            priceCents, ingredients, allergens, allergenInfoProvided: allergenInfoProvided({ allergens, allergenInfoProvided: declaredAllergenInfo }), dietaryTags,
             caloriesKcal, proteinGrams, carbsGrams, fatGrams, fiberGrams, sodiumMg, sugarGrams
           }))
       });
