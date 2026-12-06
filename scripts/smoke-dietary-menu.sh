@@ -13,6 +13,7 @@ COMPOSE_STARTED=0
 NODE_MODULES_WERE_PRESENT=0
 DIST_WAS_PRESENT=0
 SERVICE_PIDS=()
+MENU_PID=""
 
 [[ -d "$ROOT/frontend/node_modules" ]] && NODE_MODULES_WERE_PRESENT=1
 [[ -d "$ROOT/frontend/dist" ]] && DIST_WAS_PRESENT=1
@@ -144,21 +145,28 @@ wait_for_url() {
   local url="$1" label="$2" logfile="${3:-}" max_attempts="${4:-120}" attempt
   for attempt in $(seq 1 "$max_attempts"); do
     if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
-      echo "$label is ready"
+      echo "$label 已就绪"
       return 0
     fi
     sleep 2
   done
   [[ -n "$logfile" ]] && tail -80 "$logfile" >&2 || true
-  echo "Timed out waiting for $label at $url" >&2
+  echo "等待 $label 就绪超时：$url" >&2
   return 1
 }
 
 start_service() {
-  local module="$1" port="$2"
+  local module="$1" port="$2" label
+  case "$module" in
+    canteen-user) label="用户服务" ;;
+    canteen-menu) label="菜单服务" ;;
+    canteen-order) label="订单服务" ;;
+    canteen-pickup) label="取餐服务" ;;
+    canteen-gateway) label="网关服务" ;;
+  esac
   local jar="$ROOT/canteen-backend/$module/target/$module-1.0.0.jar"
   if [[ ! -f "$jar" ]]; then
-    echo "Missing packaged service: $jar" >&2
+    echo "缺少已打包的服务：$jar" >&2
     return 1
   fi
   env \
@@ -172,13 +180,26 @@ start_service() {
     JWT_SECRET="$JWT_SECRET" INTERNAL_TOKEN="$INTERNAL_TOKEN" \
     java -Djava.io.tmpdir="$RUN_DIR/java-tmp" -jar "$jar" >"$RUN_DIR/$module.log" 2>&1 &
   SERVICE_PIDS+=("$!")
-  wait_for_url "http://127.0.0.1:$port/actuator/health" "$module" "$RUN_DIR/$module.log"
+  if [[ "$module" == "canteen-menu" ]]; then MENU_PID="${SERVICE_PIDS[${#SERVICE_PIDS[@]}-1]}"; fi
+  wait_for_url "http://127.0.0.1:$port/actuator/health" "$label" "$RUN_DIR/$module.log"
 }
 
-echo "Starting an isolated local service stack for the dietary menu smoke test."
+stop_menu_service() {
+  [[ -n "$MENU_PID" ]] || return 0
+  kill "$MENU_PID" 2>/dev/null || true
+  wait "$MENU_PID" 2>/dev/null || true
+  local remaining=() pid
+  for pid in "${SERVICE_PIDS[@]}"; do
+    [[ "$pid" == "$MENU_PID" ]] || remaining+=("$pid")
+  done
+  SERVICE_PIDS=("${remaining[@]}")
+  MENU_PID=""
+}
+
+echo "正在启动隔离的本地服务环境，执行忌口菜单冒烟验收。"
 COMPOSE_STARTED=1
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d
-wait_for_url "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/console/health/readiness" "Nacos" "" 360
+wait_for_url "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 360
 for attempt in $(seq 1 120); do
   if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null 2>&1; then break; fi
   sleep 2
@@ -192,7 +213,7 @@ curl -fsS -X POST "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/cs/configs" \
 
 mkdir -p "$RUN_DIR/java-tmp"
 export ROCKETMQ_NAMESRV="127.0.0.1:$NAMESRV_PORT"
-echo "Packaging the current Java services."
+echo "正在打包 Java 服务。"
 if [[ ! -f "$ROOT/canteen-backend/canteen-user/target/canteen-user-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-menu/target/canteen-menu-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-order/target/canteen-order-1.0.0.jar" \
@@ -201,7 +222,7 @@ if [[ ! -f "$ROOT/canteen-backend/canteen-user/target/canteen-user-1.0.0.jar" \
   (cd "$ROOT/canteen-backend" && mvn --batch-mode --no-transfer-progress \
     -DskipTests package)
 else
-  echo "Using existing packaged Java service jars."
+  echo "使用已打包的 Java 服务。"
 fi
 
 start_service canteen-user "$USER_PORT"
@@ -209,19 +230,36 @@ start_service canteen-menu "$MENU_PORT"
 start_service canteen-order "$ORDER_PORT"
 start_service canteen-pickup "$PICKUP_PORT"
 start_service canteen-gateway "$GATEWAY_PORT"
-wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "Gateway menu route"
+wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "网关菜单接口"
 
 export E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT"
 export MYSQL_CONTAINER="${PROJECT}-mysql"
 export npm_config_cache="$RUN_DIR/npm-cache"
 export VITE_API_BASE="$E2E_API_BASE_URL"
 
-echo "Installing frontend dependencies."
+echo "正在安装前端依赖。"
 (cd "$ROOT/frontend" && npm ci --no-audit --no-fund)
 PLAYWRIGHT_CHROMIUM_PATH="$(cd "$ROOT/frontend" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
 if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
-  echo "Playwright Chromium is missing at $PLAYWRIGHT_CHROMIUM_PATH. Use a preinstalled browser cache or set PLAYWRIGHT_BROWSERS_PATH to one." >&2
+  echo "未找到 Playwright Chromium：$PLAYWRIGHT_CHROMIUM_PATH。请先安装 Chromium，或设置 PLAYWRIGHT_BROWSERS_PATH 指向已有浏览器。" >&2
   exit 1
 fi
-echo "Running the merchant-to-diner browser flow."
-(cd "$ROOT/frontend" && npm run test:e2e -- --grep "dietary menu labels flow through filters and a completed order")
+echo "正在运行商家维护到顾客下单的浏览器流程。"
+(cd "$ROOT/frontend" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "商家标注经忌口筛选进入购物车并完成下单取餐")
+
+echo "正在重启菜单服务并核对已保存的标注。"
+stop_menu_service
+start_service canteen-menu "$MENU_PORT"
+curl -fsS "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" | python3 -c '
+import json, sys
+body = json.load(sys.stdin)
+assert body.get("code") == 0, body
+items = {int(item["dishId"]): item for item in body["data"]["items"]}
+peanut = items[8]
+clear = items[1]
+unknown = items[3]
+assert peanut.get("allergenInfoProvided") is True and "花生" in (peanut.get("allergens") or ""), peanut
+assert clear.get("allergenInfoProvided") is True and "花生" not in (clear.get("allergens") or ""), clear
+assert unknown.get("allergenInfoProvided") is False, unknown
+print("菜单服务重启后，含花生、已声明不含花生和信息未提供的标注均已保留。")
+'

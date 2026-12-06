@@ -35,6 +35,7 @@ volumes/
 .env
 .env.local
 *.local.yaml
+.dietary-menu-smoke.*/
 docx_content.txt
 *.docx
 ~$*
