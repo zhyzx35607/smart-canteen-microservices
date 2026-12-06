@@ -3,9 +3,13 @@ package com.canteen.order.controller;
 import com.canteen.common.result.Result;
 import com.canteen.order.dto.OrderVO;
 import com.canteen.order.dto.PlaceOrderRequest;
+import com.canteen.order.dto.OrderAgainVO;
+import com.canteen.order.dto.FavoriteVO;
 import com.canteen.order.mapper.OrderItemMapper;
 import com.canteen.order.mapper.OrderMapper;
+import com.canteen.order.mapper.FavoriteDishMapper;
 import com.canteen.order.service.OrderService;
+import com.canteen.order.service.OrderAgainService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -25,7 +29,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(OrderController.class)
+@WebMvcTest({OrderController.class, FavoriteController.class})
 class OrderControllerTest {
 
     @Autowired
@@ -37,12 +41,18 @@ class OrderControllerTest {
     @MockBean
     private OrderService orderService;
 
+    @MockBean
+    private OrderAgainService orderAgainService;
+
     // Prevent MyBatis @MapperScan, RedissonConfig, RedisConfig from failing context load
     @MockBean
     private OrderMapper orderMapper;
 
     @MockBean
     private OrderItemMapper orderItemMapper;
+
+    @MockBean
+    private FavoriteDishMapper favoriteDishMapper;
 
     @MockBean
     private RedissonClient redissonClient;
@@ -76,6 +86,25 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.id").value(1))
                 .andExpect(jsonPath("$.data.status").value("PLACED"));
+    }
+
+    @Test
+    @DisplayName("GET /favorites - 使用认证账号查询收藏")
+    void testListFavoritesForAuthenticatedUser() throws Exception {
+        FavoriteVO favorite = new FavoriteVO();
+        favorite.setDishId(7L);
+        favorite.setMerchantId(2L);
+        favorite.setDishName("白切鸡");
+        favorite.setCurrentPriceCents(2200);
+        favorite.setStockLeft(3);
+        favorite.setAvailable(true);
+        when(orderAgainService.listFavorites(42L)).thenReturn(List.of(favorite));
+
+        mockMvc.perform(get("/favorites").header("X-User-Id", "42"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].dishId").value(7))
+                .andExpect(jsonPath("$.data[0].currentPriceCents").value(2200));
+        verify(orderAgainService).listFavorites(42L);
     }
 
     @Test
@@ -133,6 +162,22 @@ class OrderControllerTest {
                         .param("size", "20"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
+    }
+
+    @Test
+    void orderAgainPreviewReceivesAuthenticatedUser() throws Exception {
+        OrderAgainVO preview = new OrderAgainVO();
+        preview.setSourceOrderId(91L);
+        preview.setMerchantId(2L);
+        preview.setItems(List.of());
+        when(orderAgainService.previewOrderAgain(42L, 91L)).thenReturn(preview);
+
+        mockMvc.perform(get("/orders/91/again").header("X-User-Id", "42"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sourceOrderId").value(91))
+                .andExpect(jsonPath("$.data.merchantId").value(2));
+
+        verify(orderAgainService).previewOrderAgain(42L, 91L);
     }
 
     @Test

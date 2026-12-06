@@ -1,0 +1,213 @@
+package com.canteen.order.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.canteen.common.exception.BusinessException;
+import com.canteen.common.result.ResultCode;
+import com.canteen.order.dto.FavoriteVO;
+import com.canteen.order.dto.OrderAgainVO;
+import com.canteen.order.entity.FavoriteDish;
+import com.canteen.order.entity.Order;
+import com.canteen.order.entity.OrderItem;
+import com.canteen.order.feign.MenuDishClient;
+import com.canteen.order.feign.MenuInventoryClient;
+import com.canteen.order.mapper.FavoriteDishMapper;
+import com.canteen.order.mapper.OrderItemMapper;
+import com.canteen.order.mapper.OrderMapper;
+import feign.FeignException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+
+@Service
+@RequiredArgsConstructor
+public class OrderAgainService {
+
+    private final FavoriteDishMapper favoriteDishMapper;
+    private final OrderMapper orderMapper;
+    private final OrderItemMapper orderItemMapper;
+    private final MenuDishClient menuDishClient;
+    private final MenuInventoryClient menuInventoryClient;
+
+    public List<FavoriteVO> listFavorites(Long userId) {
+        requireUser(userId);
+        List<FavoriteDish> favorites = favoriteDishMapper.selectList(new LambdaQueryWrapper<FavoriteDish>()
+                .eq(FavoriteDish::getUserId, userId)
+                .orderByDesc(FavoriteDish::getCreatedAt)
+                .orderByDesc(FavoriteDish::getId));
+        return favorites.stream().map(this::favoriteView).toList();
+    }
+
+    @Transactional
+    public FavoriteVO addFavorite(Long userId, Long dishId, Long merchantId) {
+        requireUser(userId);
+        if (dishId == null || dishId <= 0 || merchantId == null || merchantId <= 0) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
+
+        MenuDishClient.DishInfo dish = getDish(dishId);
+        if (dish == null || !Objects.equals(dish.getMerchantId(), merchantId)) {
+            throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND);
+        }
+
+        FavoriteDish favorite = favoriteDishMapper.selectOne(new LambdaQueryWrapper<FavoriteDish>()
+                .eq(FavoriteDish::getUserId, userId)
+                .eq(FavoriteDish::getDishId, dishId));
+        if (favorite == null) {
+            favorite = new FavoriteDish();
+            favorite.setUserId(userId);
+            favorite.setDishId(dishId);
+            favorite.setMerchantId(merchantId);
+            favorite.setDishNameSnapshot(dish.getName());
+            try {
+                favoriteDishMapper.insert(favorite);
+            } catch (DuplicateKeyException duplicate) {
+                favorite = favoriteDishMapper.selectOne(new LambdaQueryWrapper<FavoriteDish>()
+                        .eq(FavoriteDish::getUserId, userId)
+                        .eq(FavoriteDish::getDishId, dishId));
+                if (favorite == null) throw duplicate;
+            }
+        } else {
+            favorite.setMerchantId(merchantId);
+            favorite.setDishNameSnapshot(dish.getName());
+            favoriteDishMapper.updateById(favorite);
+        }
+        return favoriteView(favorite);
+    }
+
+    public void removeFavorite(Long userId, Long dishId) {
+        requireUser(userId);
+        if (dishId == null || dishId <= 0) {
+            throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND);
+        }
+        favoriteDishMapper.delete(new LambdaQueryWrapper<FavoriteDish>()
+                .eq(FavoriteDish::getUserId, userId)
+                .eq(FavoriteDish::getDishId, dishId));
+    }
+
+    public OrderAgainVO previewOrderAgain(Long userId, Long orderId) {
+        requireUser(userId);
+        Order order = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
+                .eq(Order::getId, orderId)
+                .eq(Order::getUserId, userId));
+        if (order == null) throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
+
+        List<OrderItem> orderItems = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .eq(OrderItem::getOrderId, orderId)
+                .orderByAsc(OrderItem::getId));
+        var aggregated = new LinkedHashMap<Long, OrderAgainVO.Item>();
+        var orderedQuantities = new LinkedHashMap<Long, Integer>();
+        var snapshots = new LinkedHashMap<Long, String>();
+        for (OrderItem orderItem : orderItems) {
+            long dishId = orderItem.getDishId();
+            orderedQuantities.merge(dishId, orderItem.getQuantity(), Math::addExact);
+            snapshots.putIfAbsent(dishId, orderItem.getDishNameSnapshot());
+        }
+
+        for (var entry : orderedQuantities.entrySet()) {
+            MenuDishClient.DishInfo dish = getDish(entry.getKey());
+            String name = dish != null && dish.getName() != null && !dish.getName().isBlank()
+                    ? dish.getName() : snapshots.getOrDefault(entry.getKey(), "已下架菜品");
+            CurrentAvailability availability = currentAvailability(dish, order.getMerchantId());
+
+            OrderAgainVO.Item item = new OrderAgainVO.Item();
+            item.setDishId(entry.getKey());
+            item.setDishName(name);
+            item.setCurrentPriceCents(dish == null || dish.getPriceCents() == null ? 0 : dish.getPriceCents());
+            item.setStockLeft(availability.stockLeft());
+            item.setAvailable(availability.available());
+            item.setReason(availability.reason());
+            item.setOriginalQuantity(entry.getValue());
+            item.setOrderedQuantity(entry.getValue());
+            item.setSelectedQuantity(availability.available()
+                    ? Math.min(100, Math.min(entry.getValue(), availability.stockLeft())) : 0);
+            aggregated.put(entry.getKey(), item);
+        }
+
+        OrderAgainVO response = new OrderAgainVO();
+        response.setSourceOrderId(order.getId());
+        response.setMerchantId(order.getMerchantId());
+        response.setItems(new ArrayList<>(aggregated.values()));
+        return response;
+    }
+
+    private FavoriteVO favoriteView(FavoriteDish favorite) {
+        MenuDishClient.DishInfo dish = getDish(favorite.getDishId());
+        CurrentAvailability availability = currentAvailability(dish, favorite.getMerchantId());
+
+        FavoriteVO response = new FavoriteVO();
+        response.setDishId(favorite.getDishId());
+        response.setMerchantId(favorite.getMerchantId());
+        response.setDishName(dish != null && dish.getName() != null && !dish.getName().isBlank()
+                ? dish.getName() : favorite.getDishNameSnapshot());
+        response.setCurrentPriceCents(dish == null || dish.getPriceCents() == null ? 0 : dish.getPriceCents());
+        response.setStockLeft(availability.stockLeft());
+        response.setAvailable(availability.available());
+        response.setReason(availability.reason());
+        return response;
+    }
+
+    private MenuDishClient.DishInfo getDish(Long dishId) {
+        try {
+            var response = menuDishClient.getDish(dishId);
+            if (response == null) throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+            if (response.getCode() == ResultCode.MENU_DISH_NOT_FOUND.getCode()) return null;
+            if (response.getCode() != ResultCode.SUCCESS.getCode()) {
+                throw new BusinessException(response.getCode(), response.getMessage());
+            }
+            return response.getData();
+        } catch (FeignException.BadRequest missingDish) {
+            return null;
+        }
+    }
+
+    private CurrentAvailability currentAvailability(MenuDishClient.DishInfo dish, Long expectedMerchantId) {
+        if (dish == null) return new CurrentAvailability(0, false, "菜品已下架");
+        if (expectedMerchantId != null && dish.getMerchantId() != null
+                && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
+            return new CurrentAvailability(0, false, "菜品已不属于原窗口");
+        }
+        if (!Integer.valueOf(1).equals(dish.getOnShelf())) {
+            return new CurrentAvailability(0, false, "菜品已停售");
+        }
+
+        MenuInventoryClient.InventoryInfo inventory;
+        try {
+            var response = menuInventoryClient.getInventory(dish.getId());
+            if (response == null) throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+            if (response.getCode() == ResultCode.MENU_DISH_NOT_FOUND.getCode()) {
+                return new CurrentAvailability(0, false, "今日没有可售库存");
+            }
+            if (response.getCode() != ResultCode.SUCCESS.getCode()) {
+                throw new BusinessException(response.getCode(), response.getMessage());
+            }
+            inventory = response.getData();
+        } catch (FeignException.BadRequest missingInventory) {
+            return new CurrentAvailability(0, false, "今日没有可售库存");
+        }
+        if (inventory == null) return new CurrentAvailability(0, false, "今日没有可售库存");
+
+        int stockLeft = inventory.getStockLeft() == null ? 0 : Math.max(0, inventory.getStockLeft());
+        if (Boolean.TRUE.equals(inventory.getSoldOut()) || stockLeft == 0) {
+            return new CurrentAvailability(stockLeft, false, "今日已售罄");
+        }
+        if (!Boolean.TRUE.equals(inventory.getAvailable())) {
+            return new CurrentAvailability(stockLeft, false, "当前不在供应时段");
+        }
+        return new CurrentAvailability(stockLeft, true, null);
+    }
+
+    private static void requireUser(Long userId) {
+        if (userId == null || userId <= 0) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
+    }
+
+    private record CurrentAvailability(int stockLeft, boolean available, String reason) {
+    }
+}

@@ -3,14 +3,17 @@ package com.canteen.order.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.canteen.common.result.Result;
 import com.canteen.order.dto.OrderVO;
+import com.canteen.order.dto.OrderAgainVO;
 import com.canteen.order.dto.PickupWindowCapacityRequest;
 import com.canteen.order.dto.PickupWindowsVO;
 import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.dto.SubstituteOrderItemRequest;
 import com.canteen.order.service.OrderService;
+import com.canteen.order.service.OrderAgainService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+
 
 @RestController
 @RequestMapping("/orders")
@@ -18,6 +21,13 @@ import org.springframework.web.bind.annotation.*;
 public class OrderController {
 
     private final OrderService orderService;
+    private final OrderAgainService orderAgainService;
+
+    @GetMapping("/{id}/again")
+    public Result<OrderAgainVO> previewOrderAgain(@RequestHeader(value = "X-User-Id", required = false) Long userId,
+                                                  @PathVariable Long id) {
+        return Result.success(orderAgainService.previewOrderAgain(userId, id));
+    }
 
     @GetMapping("/pickup-windows")
     public Result<PickupWindowsVO> pickupWindows(@RequestParam Long merchantId) {
