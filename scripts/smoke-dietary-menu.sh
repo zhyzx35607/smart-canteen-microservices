@@ -142,11 +142,16 @@ volumes:
 EOF
 
 wait_for_url() {
-  local url="$1" label="$2" logfile="${3:-}" max_attempts="${4:-120}" attempt
+  local url="$1" label="$2" logfile="${3:-}" max_attempts="${4:-120}" container="${5:-}" attempt
   for attempt in $(seq 1 "$max_attempts"); do
     if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
       echo "$label 已就绪"
       return 0
+    fi
+    if [[ -n "$container" && "$(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null || true)" != true ]]; then
+      docker logs --tail 30 "$container" >&2 || true
+      echo "$label 容器已退出，无法继续启动服务。" >&2
+      return 1
     fi
     sleep 2
   done
@@ -198,8 +203,9 @@ stop_menu_service() {
 
 echo "正在启动隔离的本地服务环境，执行忌口菜单冒烟验收。"
 COMPOSE_STARTED=1
-docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d
-wait_for_url "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 360
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d nacos
+wait_for_url "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 360 "$PROJECT-nacos"
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql redis rocketmq-namesrv rocketmq-broker
 for attempt in $(seq 1 120); do
   if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null 2>&1; then break; fi
   sleep 2
