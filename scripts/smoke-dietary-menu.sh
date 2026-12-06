@@ -39,6 +39,15 @@ do NACOS_HTTP_PORT="$(free_port)"; done
 NACOS_GRPC_PORT="$((NACOS_HTTP_PORT + 1000))"
 NAMESRV_PORT="$(free_port)"
 BROKER_PORT="$(free_port)"
+EXTERNAL_NACOS_ADDR="${DIETARY_NACOS_ADDR:-}"
+EXTERNAL_ROCKETMQ_NAMESRV="${DIETARY_ROCKETMQ_NAMESRV:-}"
+NACOS_ADDR="${EXTERNAL_NACOS_ADDR:-127.0.0.1:$NACOS_HTTP_PORT}"
+NACOS_HTTP_BASE="http://$NACOS_ADDR"
+ROCKETMQ_NAMESRV="${EXTERNAL_ROCKETMQ_NAMESRV:-127.0.0.1:$NAMESRV_PORT}"
+USE_EXTERNAL_NACOS=0
+USE_EXTERNAL_ROCKETMQ=0
+[[ -n "$EXTERNAL_NACOS_ADDR" ]] && USE_EXTERNAL_NACOS=1
+[[ -n "$EXTERNAL_ROCKETMQ_NAMESRV" ]] && USE_EXTERNAL_ROCKETMQ=1
 GATEWAY_PORT="$(free_port)"
 USER_PORT="$(free_port)"
 MENU_PORT="$(free_port)"
@@ -176,12 +185,12 @@ start_service() {
   fi
   env \
     SERVER_PORT="$port" \
-    NACOS_ADDR="127.0.0.1:$NACOS_HTTP_PORT" \
+    NACOS_ADDR="$NACOS_ADDR" \
     NACOS_NAMESPACE="" \
     SPRING_CLOUD_NACOS_DISCOVERY_IP="127.0.0.1" \
     MYSQL_HOST=127.0.0.1 MYSQL_PORT="$MYSQL_PORT" MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_PASSWORD" \
     REDIS_HOST=127.0.0.1 REDIS_PORT="$REDIS_PORT" \
-    ROCKETMQ_NAMESRV="127.0.0.1:$NAMESRV_PORT" \
+    ROCKETMQ_NAMESRV="$ROCKETMQ_NAMESRV" \
     JWT_SECRET="$JWT_SECRET" INTERNAL_TOKEN="$INTERNAL_TOKEN" \
     java -Djava.io.tmpdir="$RUN_DIR/java-tmp" -jar "$jar" >"$RUN_DIR/$module.log" 2>&1 &
   SERVICE_PIDS+=("$!")
@@ -203,22 +212,41 @@ stop_menu_service() {
 
 echo "正在启动隔离的本地服务环境，执行忌口菜单冒烟验收。"
 COMPOSE_STARTED=1
-docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d nacos
-wait_for_url "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 360 "$PROJECT-nacos"
-docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql redis rocketmq-namesrv rocketmq-broker
+if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d nacos
+  wait_for_url "$NACOS_HTTP_BASE/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 360 "$PROJECT-nacos"
+else
+  echo "正在复用 $NACOS_ADDR 的 Nacos；仅当 common.yaml 与仓库内容一致时才会继续。"
+  wait_for_url "$NACOS_HTTP_BASE/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 60
+  curl -fsS -G "$NACOS_HTTP_BASE/nacos/v1/cs/configs" \
+    --data-urlencode "dataId=common.yaml" \
+    --data-urlencode "group=DEFAULT_GROUP" >"$RUN_DIR/existing-common.yaml"
+  if ! cmp -s "$ROOT/canteen-backend/scripts/common.yaml" "$RUN_DIR/existing-common.yaml"; then
+    echo "现有 Nacos 的 common.yaml 与仓库配置不同；为避免覆盖共享配置，已停止验收。" >&2
+    exit 1
+  fi
+fi
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql redis
+if [[ "$USE_EXTERNAL_ROCKETMQ" == 0 ]]; then
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-namesrv rocketmq-broker
+else
+  echo "正在复用现有 RocketMQ：$ROCKETMQ_NAMESRV。"
+fi
 for attempt in $(seq 1 120); do
   if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null 2>&1; then break; fi
   sleep 2
 done
 docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null
 
-curl -fsS -X POST "http://127.0.0.1:$NACOS_HTTP_PORT/nacos/v1/cs/configs" \
-  --data-urlencode "dataId=common.yaml" \
-  --data-urlencode "group=DEFAULT_GROUP" \
-  --data-urlencode "content@$ROOT/canteen-backend/scripts/common.yaml" >/dev/null
+if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
+  curl -fsS -X POST "$NACOS_HTTP_BASE/nacos/v1/cs/configs" \
+    --data-urlencode "dataId=common.yaml" \
+    --data-urlencode "group=DEFAULT_GROUP" \
+    --data-urlencode "content@$ROOT/canteen-backend/scripts/common.yaml" >/dev/null
+fi
 
 mkdir -p "$RUN_DIR/java-tmp"
-export ROCKETMQ_NAMESRV="127.0.0.1:$NAMESRV_PORT"
+export ROCKETMQ_NAMESRV
 echo "正在打包 Java 服务。"
 if [[ ! -f "$ROOT/canteen-backend/canteen-user/target/canteen-user-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-menu/target/canteen-menu-1.0.0.jar" \

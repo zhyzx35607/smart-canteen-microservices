@@ -184,6 +184,14 @@ bash scripts/smoke-dietary-menu.sh
 
 需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium；脚本会在本地构建服务并安装前端依赖。它使用独立的随机端口、数据库和临时配置，不连接共享演示数据库。
 
+本机已有 Nacos 和 RocketMQ 时，也可复用它们以减少容器启动开销：设置 `DIETARY_NACOS_ADDR` 与 `DIETARY_ROCKETMQ_NAMESRV`（仅填地址和端口）。脚本只会读取并比对现有 `common.yaml`，内容不一致时会停止，不覆盖共享配置；MySQL、Redis 和验收数据仍在本次隔离的 Compose 环境中。使用本地快速开始中列出的默认端口时：
+
+```bash
+DIETARY_NACOS_ADDR=127.0.0.1:18848 \
+DIETARY_ROCKETMQ_NAMESRV=127.0.0.1:19876 \
+bash scripts/smoke-dietary-menu.sh
+```
+
 ---
 
 ## 快速开始 — 本地开发
