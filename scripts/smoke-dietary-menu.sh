@@ -192,7 +192,7 @@ start_service() {
     REDIS_HOST=127.0.0.1 REDIS_PORT="$REDIS_PORT" \
     ROCKETMQ_NAMESRV="$ROCKETMQ_NAMESRV" \
     JWT_SECRET="$JWT_SECRET" INTERNAL_TOKEN="$INTERNAL_TOKEN" \
-    java -Djava.io.tmpdir="$RUN_DIR/java-tmp" -jar "$jar" >"$RUN_DIR/$module.log" 2>&1 &
+    java -Xms64m -Xmx256m -Djava.io.tmpdir="$RUN_DIR/java-tmp" -jar "$jar" >"$RUN_DIR/$module.log" 2>&1 &
   SERVICE_PIDS+=("$!")
   if [[ "$module" == "canteen-menu" ]]; then MENU_PID="${SERVICE_PIDS[${#SERVICE_PIDS[@]}-1]}"; fi
   wait_for_url "http://127.0.0.1:$port/actuator/health" "$label" "$RUN_DIR/$module.log"
