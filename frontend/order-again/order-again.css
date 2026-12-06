@@ -1,0 +1,23 @@
+.order-again-review{margin:0 0 14px;padding:16px;border:1px solid #d8c7f2;border-radius:var(--rs);background:#fbf8ff;scroll-margin-top:12px}
+.order-again-heading,.order-again-favorite,.order-again-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.order-again-heading h3,.order-again-favorite h3{margin:0 0 5px;font-size:1rem}
+.order-again-heading p,.order-again-meta,.order-again-item-info small,.order-again-reason{margin:0;color:var(--tl);font-size:.84rem;line-height:1.5}
+.order-again-lines{margin-top:12px;border-top:1px solid var(--b)}
+.order-again-line{padding:12px 0;border-bottom:1px solid var(--b)}
+.order-again-line.unavailable{background:#fff8f4}
+.order-again-item-info{display:grid;gap:3px;min-width:0}
+.order-again-item-info small{color:#9b4a37}
+.order-again-quantity{display:flex;align-items:center;gap:7px;flex-shrink:0}
+.order-again-quantity button{width:32px;height:32px;border:1px solid var(--b);border-radius:50%;background:#fff;color:var(--p);font-size:1.1rem;cursor:pointer}
+.order-again-quantity button:disabled{color:#aaa;cursor:not-allowed}
+.order-again-quantity input{width:54px;padding:6px;border:1px solid var(--b);border-radius:7px;text-align:center}
+.order-again-total{text-align:right;padding:12px 0;color:var(--tl)}
+.order-again-total strong{color:var(--p);font-size:1.1rem}
+.order-again-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.order-again-result{display:flex;flex-wrap:wrap;gap:7px 12px;margin:8px 0;padding:10px 12px;border-radius:8px;font-size:.86rem}
+.order-again-result.success{background:#eef9f1;color:#216a39}
+.order-again-result.warning{background:#fff5e8;color:#805115}
+.order-again-result strong{flex-basis:100%}
+.order-again-favorite{padding:12px 0;border-bottom:1px solid var(--b)}
+.order-again-favorite .order-again-actions{justify-content:flex-end}
+@media(max-width:600px){.order-again-favorite,.order-again-line{align-items:flex-start;flex-direction:column}.order-again-favorite .order-again-actions{justify-content:flex-start}.order-again-heading{align-items:flex-start}}

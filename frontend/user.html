@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>用户端 - 智慧食堂</title>
 <link rel="stylesheet" href="common/style.css">
+<link rel="stylesheet" href="order-again/order-again.css">
 <style>
 /* 用户端专属的预约确认和取餐码样式 */
 .quantity-limit-note{margin-top:12px;color:var(--tl);font-size:.8em}
@@ -46,6 +47,7 @@
 <div class="tb">
   <div class="tbi ac" data-tab="menu" onclick="switchTab('menu')">🍜 今日菜单</div>
   <div class="tbi" data-tab="orders" onclick="switchTab('orders')">📋 我的订单</div>
+  <div class="tbi" data-tab="favorites" onclick="switchTab('favorites')">⭐ 常点菜</div>
   <div class="tbi" data-tab="profile" onclick="switchTab('profile')">👤 个人中心</div>
 </div>
 
@@ -117,11 +119,20 @@
         <button onclick="filterOrders('CLOSED')">已关闭</button>
       </div>
       <div id="order-confirmation" class="preorder-confirmation hidden" role="status" aria-live="polite"></div>
+      <section id="order-again-review" class="order-again-review hidden" aria-live="polite"></section>
       <div id="order-list"></div>
     </div>
   </div>
 
-  <!-- Tab 3: 个人中心 -->
+  <!-- Tab 3: 常点菜 -->
+  <div id="tab-favorites" class="hidden">
+    <div class="cd"><h2>⭐ 常点菜</h2>
+      <p class="order-again-meta">收藏按当前账号保存，可从这里快速加入购物车。</p>
+      <div id="favorite-list" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <!-- Tab 4: 个人中心 -->
   <div id="tab-profile" class="hidden">
     <div class="cd"><h2>👤 个人中心</h2>
       <div id="profile-content">

@@ -19,7 +19,7 @@ const seedDishes = [
 export function createDemo(now = Date.now()) {
   const dishes = seedDishes.map(dish => ({ ...dish, threshold: 5, onShelf: 1, soldOut: false, availabilityFrom: null, availabilityUntil: null }));
   return {
-    dishes, orders: [], inventoryHistory: {}, pickupCapacities: {}, nextOrderId: 1, nextDishId: dishes.length + 1, requests: {},
+    dishes, orders: [], favorites: {}, inventoryHistory: {}, pickupCapacities: {}, nextOrderId: 1, nextDishId: dishes.length + 1, requests: {},
     profile: { id: 1, nickname: "星云访客", role: "user" },
     rush: false, lastTick: now
   };
@@ -45,6 +45,25 @@ function inventoryView(dish, now) {
     replenishmentSuggested: dish.stock <= dish.threshold, soldOut: dish.soldOut === true,
     availabilityFrom: dish.availabilityFrom, availabilityUntil: dish.availabilityUntil,
     available: dish.onShelf === 1 && dish.stock > 0 && dish.soldOut !== true && inAvailabilityWindow(dish, now)
+  };
+}
+
+function currentDishAvailability(dish, now) {
+  if (!dish) return { available: false, reason: "菜品已下架" };
+  if (dish.onShelf !== 1) return { available: false, reason: "菜品已停售" };
+  if (dish.soldOut || Number(dish.stock) <= 0) return { available: false, reason: "库存不足" };
+  if (!inAvailabilityWindow(dish, now)) return { available: false, reason: "当前不在销售时段" };
+  return { available: true, reason: "" };
+}
+
+function favoriteView(state, favorite, now) {
+  const dish = state.dishes.find(entry => entry.id === Number(favorite.dishId));
+  const availability = currentDishAvailability(dish, now);
+  return {
+    dishId: Number(favorite.dishId), merchantId: Number(dish?.merchantId ?? favorite.merchantId),
+    dishName: dish?.name || favorite.dishName || "已下架菜品",
+    currentPriceCents: dish?.priceCents ?? null, stockLeft: Number(dish?.stock ?? 0),
+    available: availability.available, reason: availability.reason
   };
 }
 
@@ -177,8 +196,43 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
     if (method === "PUT") Object.assign(state.profile, data);
     return success(state.profile);
   }
+  if (service === "order" && resource === "favorites") {
+    state.favorites ||= {};
+    const owner = String(state.profile?.id ?? 1);
+    const saved = state.favorites[owner] || (state.favorites[owner] = []);
+    if (method === "GET" && !id) return success(saved.map(favorite => favoriteView(state, favorite, now)));
+    const dish = state.dishes.find(entry => entry.id === Number(id));
+    if (!dish) return failure("菜品不存在", 404);
+    if (method === "PUT") {
+      if (data.merchantId && Number(data.merchantId) !== Number(dish.merchantId)) return failure("窗口与菜品不匹配");
+      if (!saved.some(favorite => Number(favorite.dishId) === Number(id))) {
+        saved.push({ dishId: Number(id), merchantId: dish.merchantId, dishName: dish.name });
+      }
+      return success(favoriteView(state, saved.find(favorite => Number(favorite.dishId) === Number(id)), now));
+    }
+    if (method === "DELETE") {
+      state.favorites[owner] = saved.filter(favorite => Number(favorite.dishId) !== Number(id));
+      return success(true);
+    }
+    return failure("常点菜操作不可用", 404);
+  }
   if (service === "order" && resource === "orders") {
     if (method === "POST") return place(state, data, new Headers(headers).get("Idempotency-Key"), now);
+    if (method === "GET" && action === "again") {
+      if (!order) return failure("订单不存在", 404);
+      return success({
+        sourceOrderId: order.id, merchantId: order.merchantId,
+        items: order.items.map(item => {
+          const dish = state.dishes.find(entry => entry.id === Number(item.dishId));
+          const availability = currentDishAvailability(dish, now);
+          return {
+            dishId: Number(item.dishId), dishName: dish?.name || item.dishNameSnapshot || "已下架菜品",
+            originalQuantity: Number(item.quantity), currentPriceCents: dish?.priceCents ?? null,
+            stockLeft: Number(dish?.stock ?? 0), available: availability.available, reason: availability.reason
+          };
+        })
+      });
+    }
     if (method === "PUT" && id === "pickup-windows") {
       if (!windows[merchantId - 1]) return failure("窗口不存在", 404);
       const slot = availablePickupSlots(state, merchantId, now).find(entry => entry.value === data.pickupWindow);

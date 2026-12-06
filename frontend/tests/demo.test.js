@@ -123,6 +123,21 @@ describe("idempotent checkout and inventory", () => {
     expect(post("/api/order/orders", orderBody).data).toMatchObject({ status: "CREATED", pickupWindow: "11:30-12:00" });
   });
 
+  it("previews current reorder prices and keeps favorites separate by account", () => {
+    const placed = post("/api/order/orders", orderBody).data;
+    state.dishes[0].priceCents = 1790;
+    state.dishes[0].stock = 1;
+    const preview = demoRequest(state, `/api/order/orders/${placed.id}/again`);
+    expect(preview.data).toMatchObject({ sourceOrderId: placed.id, merchantId: 1,
+      items: [expect.objectContaining({ dishId: 1, originalQuantity: 2, currentPriceCents: 1790, stockLeft: 1, available: true })] });
+    demoRequest(state, "/api/order/favorites/1", { method: "PUT", body: { merchantId: 1 } });
+    expect(demoRequest(state, "/api/order/favorites").data[0]).toMatchObject({ dishId: 1, currentPriceCents: 1790, stockLeft: 1 });
+    state.profile.id = 2;
+    expect(demoRequest(state, "/api/order/favorites").data).toEqual([]);
+    expect(state.orders).toHaveLength(1);
+    expect(state.orders[0].status).toBe("CREATED");
+  });
+
   it("rejects a full or invalid pickup window before reserving food", () => {
     expect(post("/api/order/orders", { ...orderBody, pickupWindow: "10:00-10:30" }).code).toBe(409);
     expect(state.dishes[0].stock).toBe(32);

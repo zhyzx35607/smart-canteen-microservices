@@ -3,6 +3,7 @@ import { demoMode } from "./common/runtime.js";
 import { initDemoControls } from "./common/demo.js";
 import { subscribeQueues } from "./common/realtime.js";
 import { etaDeadline, formatEta } from "./common/queue.js";
+import { createOrderAgain } from "./order-again/index.js";
 
 // ===== 页面状态 =====
 var CT = "menu";
@@ -24,6 +25,33 @@ let lastConfirmedOrderId = null;
 const eta = new Map();
 const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var SM = 1; // 当前选中的商户
+const orderAgain = createOrderAgain({
+  api, toast,
+  hasUser: () => Boolean(session.user || demoMode()),
+  getCart: () => CART,
+  getMerchant: () => SM,
+  prepareMerchant: prepareOrderAgainMerchant,
+  addCart,
+  onCartAdded: () => {
+    switchTab("menu");
+    document.getElementById("cart-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});
+
+async function prepareOrderAgainMerchant(merchantId) {
+  const id = Number(merchantId);
+  if (!id || !MERCHANTS[id]) { toast("找不到对应窗口", "er"); return null; }
+  if (Object.keys(CART).length && SM !== id) {
+    toast("当前购物车属于其他窗口，请先清空后再添加", "er");
+    return null;
+  }
+  SM = id;
+  document.getElementById("menu-merchant-select").value = String(id);
+  const menu = await loadDishes({ allDishes: true });
+  if (!menu) return null;
+  await loadPickupWindows();
+  return DISHES;
+}
 
 function isDishAvailable(dish) {
   if (!dish || Number(dish.stockLeft ?? 0) <= 0 || dish.soldOut === true) return false;
@@ -214,6 +242,7 @@ function openDishDetails(id) {
     <div class="dish-facts">${nutritionFacts(dish)}</div>
     <h3>食材说明</h3>
     <p>${ingredients.length ? ingredients.map(escapeHtml).join("、") : "暂未提供"}</p>
+    ${orderAgain.favoriteButtonHtml(dish.dishId, SM, dish.dishName)}
     <button class="bt bt-p detail-action" type="button" onclick="closeDishDetails()">完成</button>`;
   document.getElementById("dish-detail-modal").classList.remove("hidden");
 }
@@ -226,9 +255,10 @@ function closeDishDetails() {
 function switchTab(t) {
   CT = t;
   document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
-  ["menu", "orders", "profile"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
+  ["menu", "orders", "favorites", "profile"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
   if (t === "menu") { loadDishes(); loadPickupWindows(); }
   if (t === "orders") loadOrders();
+  if (t === "favorites") orderAgain.loadFavorites();
   if (t === "profile") renderProfile();
 }
 
@@ -236,6 +266,7 @@ function switchTab(t) {
 function onLoginSuccess() {
   if (CT === "menu") loadDishes();
   if (CT === "orders") loadOrders();
+  orderAgain.loadFavorites();
   if (CT === "profile") renderProfile();
 }
 
@@ -253,22 +284,22 @@ function onMenuMerchantChange() {
 }
 
 // ===== 今日菜单 =====
-async function loadDishes() {
+async function loadDishes(options = {}) {
   const request = ++menuVersion;
   const filterParams = new URLSearchParams({
     merchantId: String(SM),
-    includeUnknownAllergens: String(document.getElementById("include-unknown-allergens").checked)
+    includeUnknownAllergens: options.allDishes ? "true" : String(document.getElementById("include-unknown-allergens").checked)
   });
-  const dietaryTags = [...document.querySelectorAll("[data-dietary-filter]:checked")].map(input => input.dataset.dietaryFilter);
-  const excludedAllergens = [...document.querySelectorAll("[data-allergen-filter]:checked")].map(input => input.dataset.allergenFilter);
+  const dietaryTags = options.allDishes ? [] : [...document.querySelectorAll("[data-dietary-filter]:checked")].map(input => input.dataset.dietaryFilter);
+  const excludedAllergens = options.allDishes ? [] : [...document.querySelectorAll("[data-allergen-filter]:checked")].map(input => input.dataset.allergenFilter);
   if (dietaryTags.length) filterParams.set("dietaryTags", dietaryTags.join(","));
   if (excludedAllergens.length) filterParams.set("excludedAllergens", excludedAllergens.join(","));
   const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0;
   var d = await api("/api/menu/daily?" + filterParams.toString());
-  if (request !== menuVersion) return;
+  if (request !== menuVersion) return null;
   if (d.code !== 0) {
     document.getElementById("dish-grid").innerHTML = '<div class="em"><div class="ic">🍽️</div><p>加载菜单失败：' + escapeHtml(d.message || "未知错误") + '</p></div>';
-    return;
+    return null;
   }
   var menu = d.data;
   if (!menu || !menu.items) {
@@ -278,7 +309,7 @@ async function loadDishes() {
     DISHES = [];
     CART = {};
     renderCart();
-    return;
+    return null;
   }
   if (menu.items.length === 0 && hasMenuFilters) {
     const cartDishes = DISHES.filter(dish => Object.hasOwn(CART, String(dish.dishId)));
@@ -286,7 +317,7 @@ async function loadDishes() {
     document.getElementById("daily-title").textContent = menu.bizDate ? "📅 " + menu.bizDate + (menu.merchantName ? " | " + menu.merchantName : "") : "";
     renderDishes();
     renderCart();
-    return;
+    return menu;
   }
   if (menu.items.length === 0) {
     document.getElementById("daily-title").textContent = "";
@@ -295,7 +326,7 @@ async function loadDishes() {
     DISHES = [];
     CART = {};
     renderCart();
-    return;
+    return menu;
   }
   const cartDishes = DISHES.filter(dish => Object.hasOwn(CART, String(dish.dishId)));
   DISHES = [...(menu.items || [])];
@@ -305,6 +336,7 @@ async function loadDishes() {
   reconcileCartToStock();
   document.getElementById("daily-title").textContent = menu.bizDate ? "📅 " + menu.bizDate + (menu.merchantName ? " | " + menu.merchantName : "") : "";
   renderDishes();
+  return menu;
 }
 
 function reconcileCartToStock() {
@@ -376,6 +408,7 @@ function renderDishes() {
       <p class="dish-declaration-notes">食材说明：${dishIngredients(dish).length ? dishIngredients(dish).map(escapeHtml).join("、") : "未提供"}</p>
       <div class="un">${dish.caloriesKcal == null ? "热量未提供" : `每份 ${escapeHtml(dish.caloriesKcal)} 千卡`}</div>
       <button class="bt bt-o bt-sm detail-action" type="button" onclick="openDishDetails(${id})">营养与食材详情</button>
+      ${orderAgain.favoriteButtonHtml(id, SM, dish.dishName)}
       <div class="qa">
         <button type="button" aria-label="减少${name}" onclick="addCart(${id},-1)" ${quantity ? "" : "disabled"}>−</button>
         <span>${quantity}</span>
@@ -387,7 +420,8 @@ function renderDishes() {
 
 function addCart(id, delta) {
   const dish = DISHES.find(entry => Number(entry.dishId) === id);
-  if (!dish || submitting) return;
+  if (!dish || submitting) return 0;
+  const before = CART[id] || 0;
   const available = isDishAvailable(dish)
     ? Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0))) : 0;
   const quantity = Math.max(0, Math.min(available, (CART[id] ?? 0) + delta));
@@ -395,6 +429,7 @@ function addCart(id, delta) {
   else delete CART[id];
   renderDishes();
   renderCart();
+  return Math.max(0, quantity - before);
 }
 
 function renderCart() {
@@ -542,7 +577,7 @@ function renderOrderItems(o) {
     const declaration = hasDeclarationSnapshot
       ? preferenceSummary(declarationSnapshot).map(escapeHtml).join(" · ")
       : "下单时未保存菜品声明";
-    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span><small>下单时商户声明：${declaration}</small></div>`;
+    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${orderAgain.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small></div>`;
   }).join("") + '</div>' + merchantLabelNotice();
 }
 
@@ -604,7 +639,7 @@ function renderOrders(os) {
       html += `<p data-eta-order="${Number(o.id)}" data-counter="${escapeHtml(o.counterId)}"></p>`;
     }
     html += renderOrderItems(o);
-    html += '<div class="ab">' + orderActions(o) + '</div></div>';
+    html += `<div class="ab">${orderActions(o)}<button class="bt bt-o bt-sm" type="button" data-order-again="${Number(o.id)}" aria-label="订单 ${Number(o.id)} 再来一单">🔁 再来一单</button></div></div>`;
     return html;
   }).join("");
 }
@@ -677,6 +712,7 @@ Object.assign(window, {
     hideOrderConfirmation();
     DISHES = [];
     activeOrders = [];
+    orderAgain.clear();
     eta.clear();
     renderCart();
     renderOrders([]);
@@ -685,6 +721,10 @@ Object.assign(window, {
 });
 
 initDemoControls();
+document.addEventListener("order-again:favorites-updated", () => {
+  renderDishes();
+  if (activeOrders.length) renderOrders(activeOrders);
+});
 document.getElementById("dish-search").addEventListener("input", renderDishes);
 document.getElementById("dish-available").addEventListener("change", renderDishes);
 document.querySelectorAll("[data-allergen-filter], [data-dietary-filter]").forEach(input => input.addEventListener("change", saveDinerPreferences));
@@ -704,4 +744,4 @@ subscribeQueues(topics, (topic, payload) => {
 setInterval(renderCountdowns, 1000);
 setInterval(loadOrders, 8000);
 setInterval(() => { if (CT === "menu" && !submitting) loadDishes(); }, 5000);
-initAuth().then(() => { if (!session.user) loadDishes(); loadPickupWindows(); });
+initAuth().then(() => { if (!session.user) loadDishes(); loadPickupWindows(); orderAgain.loadFavorites(); });
