@@ -3,6 +3,7 @@ const MAX_ITEM_QUANTITY = 100;
 export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, addCart, onCartAdded }) {
   const state = { favorites: [], review: null, added: [], failed: [] };
   const favoriteById = dishId => state.favorites.find(item => Number(item.dishId) === Number(dishId));
+  const itemKey = item => item.sourceOrderItemId ?? item.dishId;
   const money = cents => `¥${(Number(cents || 0) / 100).toFixed(2)}`;
 
   function syncFavoriteButtons() {
@@ -156,17 +157,18 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       const priceChangeLabel = priceChanged && hasOriginalPrice && hasCurrentPrice
         ? `<small class="order-again-price-change">原价 ${money(originalPrice)} · ${priceLabel} · ${currentPrice > originalPrice ? "涨价" : "降价"} ${money(Math.abs(currentPrice - originalPrice))}</small>`
         : `<span>${priceLabel}</span>`;
+      const key = Number(itemKey(item));
       const specification = item.specification || item.specificationName || item.originalSpecification;
       const specificationLabel = specification ? `<small class="order-again-specification">规格：${escapeText(specification)}</small>` : "";
       const removedLabel = item.removed ? '<small class="order-again-removed">已从本次复购移除</small>' : "";
-      return `<div class="order-again-line ${blocked ? "unavailable" : ""}" data-again-item="${Number(item.dishId)}">
+      return `<div class="order-again-line ${blocked ? "unavailable" : ""}" data-again-item="${key}" data-again-dish="${Number(item.dishId)}">
         <div class="order-again-item-info"><strong>${escapeText(item.dishName || "菜品")}</strong>${priceChangeLabel}${specificationLabel}
           <small>${escapeText(reason)}${item.available === true && item.stockLeft < Number(item.originalQuantity) ? ` · 原订单 ${Number(item.originalQuantity)} 份，现余 ${Number(item.stockLeft)} 份` : ""}</small>${removedLabel}
         </div>
-        <div class="order-again-quantity"><button type="button" data-again-step="-1" data-again-dish="${Number(item.dishId)}" aria-label="减少${escapeText(item.dishName || "菜品")}数量" ${blocked || item.selectedQuantity <= 0 ? "disabled" : ""}>−</button>
-          <input type="number" min="0" max="${max}" value="${item.selectedQuantity}" data-again-qty="${Number(item.dishId)}" aria-label="${escapeText(item.dishName || "菜品")}加入数量" ${blocked ? "disabled" : ""}>
-          <button type="button" data-again-step="1" data-again-dish="${Number(item.dishId)}" aria-label="增加${escapeText(item.dishName || "菜品")}数量" ${blocked || item.selectedQuantity >= max ? "disabled" : ""}>＋</button></div>
-        <button class="bt bt-o bt-sm order-again-remove" type="button" data-again-remove="${Number(item.dishId)}" aria-label="从本次复购移除${escapeText(item.dishName || "菜品")}" ${item.removed ? "disabled" : ""}>${item.removed ? "已移除" : "移除"}</button>
+        <div class="order-again-quantity"><button type="button" data-again-step="-1" data-again-line="${key}" aria-label="减少${escapeText(item.dishName || "菜品")}数量" ${blocked || item.selectedQuantity <= 0 ? "disabled" : ""}>−</button>
+          <input type="number" min="0" max="${max}" value="${item.selectedQuantity}" data-again-qty="${key}" aria-label="${escapeText(item.dishName || "菜品")}加入数量" ${blocked ? "disabled" : ""}>
+          <button type="button" data-again-step="1" data-again-line="${key}" aria-label="增加${escapeText(item.dishName || "菜品")}数量" ${blocked || item.selectedQuantity >= max ? "disabled" : ""}>＋</button></div>
+        <button class="bt bt-o bt-sm order-again-remove" type="button" data-again-remove="${key}" aria-label="从本次复购移除${escapeText(item.dishName || "菜品")}" ${item.removed ? "disabled" : ""}>${item.removed ? "已移除" : "移除"}</button>
       </div>`;
     }).join("");
     const total = state.review.items.reduce((sum, item) => sum + Number(item.currentPriceCents || 0) * (item.removed ? 0 : item.selectedQuantity), 0);
@@ -181,8 +183,8 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
     root.classList.remove("hidden");
   }
 
-  function setQuantity(dishId, quantity, rerender = true) {
-    const item = state.review?.items.find(entry => Number(entry.dishId) === Number(dishId));
+  function setQuantity(lineId, quantity, rerender = true) {
+    const item = state.review?.items.find(entry => Number(itemKey(entry)) === Number(lineId));
     if (!item || item.available !== true) return;
     item.selectedQuantity = Math.max(0, Math.min(item.stockLeft, Math.floor(Number(quantity) || 0)));
     item.removed = item.selectedQuantity === 0;
@@ -193,7 +195,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       root.querySelector("#order-again-total-value").textContent = money(total);
       const confirm = root.querySelector("[data-again-confirm]");
       confirm.disabled = state.added.length > 0 || !state.review.items.some(entry => !entry.removed && entry.selectedQuantity > 0);
-      const line = root.querySelector(`[data-again-item="${Number(dishId)}"]`);
+      const line = root.querySelector(`[data-again-item="${Number(lineId)}"]`);
       line.querySelector('[data-again-step="-1"]').disabled = item.selectedQuantity <= 0;
       line.querySelector('[data-again-step="1"]').disabled = item.selectedQuantity >= item.stockLeft;
       const remove = line.querySelector('[data-again-remove]');
@@ -263,14 +265,14 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
     if (event.target.closest("[data-again-close]")) { closeReview(); return; }
     const step = event.target.closest("[data-again-step]");
     if (step) {
-      const item = state.review?.items.find(entry => Number(entry.dishId) === Number(step.dataset.againDish));
-      if (item) setQuantity(item.dishId, item.selectedQuantity + Number(step.dataset.againStep));
+      const item = state.review?.items.find(entry => Number(itemKey(entry)) === Number(step.dataset.againLine));
+      if (item) setQuantity(itemKey(item), item.selectedQuantity + Number(step.dataset.againStep));
       return;
     }
     if (event.target.closest("[data-again-confirm]")) { confirmReview(); return; }
     const remove = event.target.closest("[data-again-remove]");
     if (remove) {
-      const item = state.review?.items.find(entry => Number(entry.dishId) === Number(remove.dataset.againRemove));
+      const item = state.review?.items.find(entry => Number(itemKey(entry)) === Number(remove.dataset.againRemove));
       if (item) {
         item.selectedQuantity = 0;
         item.removed = true;
