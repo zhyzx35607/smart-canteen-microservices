@@ -27,6 +27,19 @@
 .profile-auth-note{color:var(--tl);font-size:.85em}
 .filter-explanation{margin:0;color:var(--tl);font-size:.8em;line-height:1.45}
 .custom-allergen-input{width:min(20rem,100%);padding:6px 8px;border:1px solid var(--b);border-radius:6px;font:inherit}
+.window-hours-card{margin:12px 0 18px;padding:12px 14px;border:1px solid var(--b);border-radius:var(--rs);background:#fff}
+.window-hours-status{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px}
+.window-hours-label{font-size:.95em}
+.window-hours-description,.window-hours-meta{color:var(--tl);font-size:.84em}
+.window-hours-status.is-open .window-hours-label{color:#168447}
+.window-hours-status.is-paused .window-hours-label,.window-hours-status.is-unavailable .window-hours-label{color:var(--pd)}
+.window-hours-status.is-closed .window-hours-label{color:#8a6417}
+.window-hours-details{margin-top:8px;font-size:.86em}
+.window-hours-details summary{cursor:pointer;color:var(--i);font-weight:600}
+.window-hours-details .window-hours-status{align-items:flex-start;margin-top:8px}
+.window-hours-meta{display:grid;gap:3px;flex-basis:100%;line-height:1.5}
+.window-hours-cart-notice{margin:10px 0 0;padding:9px 12px;border:1px solid #e5c77a;border-radius:var(--rs);background:#fff8df;color:#684f13;font-size:.85em}
+.window-hours-cart-notice[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -68,6 +81,13 @@
         <label><input id="dish-available" type="checkbox"> 仅显示有库存</label>
         <span id="daily-title" style="color:var(--tl);font-size:.85em"></span>
       </div>
+      <section class="window-hours-card" aria-label="窗口营业状态">
+        <div id="window-hours-banner" aria-live="polite"><div class="window-hours-status is-unavailable"><strong class="window-hours-label">正在查询营业状态</strong></div></div>
+        <details class="window-hours-details" open>
+          <summary>今日营业时段与恢复时间</summary>
+          <div id="window-hours-detail"></div>
+        </details>
+      </section>
       <div class="nutrition-filters" aria-label="饮食筛选">
         <div class="filter-row">
           <strong>避开过敏原</strong>
@@ -107,6 +127,7 @@
         <select id="pickup-window" aria-label="选择取餐时段" disabled><option>正在加载时段…</option></select>
       </div>
       <div class="ctt"><span>合计</span><span style="color:var(--p)">¥<span id="cart-total">0.00</span></span></div>
+      <p id="window-hours-cart-notice" class="window-hours-cart-notice" role="status" aria-live="polite" hidden></p>
       <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
         <button id="checkout" class="bt bt-p bt-bl" onclick="placeOrder()" style="flex:1">📦 立即下单</button>
       </div>

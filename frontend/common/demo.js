@@ -6,6 +6,12 @@ const pickupSlots = [
   ["11:30", "12:00"], ["12:00", "12:30"], ["12:30", "13:00"]
 ];
 const pickupCapacity = 12;
+const demoWeeklyPeriods = Array.from({ length: 7 }, (_, index) => ({
+  dayOfWeek: index + 1, openTime: "00:00", closeTime: "23:59"
+}));
+const defaultWindowHours = () => Object.fromEntries([1, 2, 3].map(merchantId => [merchantId, {
+  weeklyPeriods: demoWeeklyPeriods.map(period => ({ ...period })), paused: false, resumeAt: null, pauseReason: null
+}]));
 
 const seedDishes = [
   { id: 1, merchantId: 1, name: "晨星椒香鸡饭", priceCents: 1580, stock: 32, prepSeconds: 65, ingredients: "鸡肉,花生,米饭", allergens: "花生", allergenInfoProvided: true, dietaryTags: "", caloriesKcal: 680, proteinGrams: 28, carbsGrams: 72, fatGrams: 26, fiberGrams: 4, sodiumMg: 870, sugarGrams: 5 },
@@ -25,6 +31,7 @@ export function createDemo(now = Date.now()) {
   const dishes = seedDishes.map(dish => ({ ...dish, threshold: 5, onShelf: 1, soldOut: false, availabilityFrom: null, availabilityUntil: null }));
   return {
     dishes, orders: [], favorites: {}, inventoryHistory: {}, pickupCapacities: {}, nextOrderId: 1, nextDishId: dishes.length + 1, requests: {},
+    windowHours: defaultWindowHours(),
     profile: { id: 1, nickname: "星云访客", role: "user" },
     rush: false, lastTick: now
   };
@@ -95,6 +102,93 @@ function availablePickupSlots(state, merchantId, now) {
   });
 }
 
+function merchantWindowHours(state, merchantId, now) {
+  const config = state.windowHours?.[String(merchantId)] || { weeklyPeriods: [], paused: false };
+  const weeklyPeriods = Array.isArray(config.weeklyPeriods) ? config.weeklyPeriods : [];
+  const current = new Date(now);
+  const dayOfWeek = current.getDay() || 7;
+  const todayPeriods = weeklyPeriods
+    .filter(period => Number(period.dayOfWeek) === dayOfWeek)
+    .sort((left, right) => String(left.openTime).localeCompare(String(right.openTime)))
+    .map(period => ({ startTime: period.openTime, endTime: period.closeTime }));
+  const time = current.toTimeString().slice(0, 5);
+  const scheduledOpen = todayPeriods.some(period => time >= String(period.startTime).slice(0, 5)
+    && time < String(period.endTime).slice(0, 5));
+  const resumeDate = config.resumeAt ? new Date(config.resumeAt) : null;
+  const paused = config.paused === true && (!resumeDate || current < resumeDate);
+  let nextOpenAt = null;
+  if (paused || !scheduledOpen) {
+    const earliest = paused && resumeDate ? resumeDate : current;
+    for (let offset = 0; offset <= 7 && !nextOpenAt; offset++) {
+      const date = new Date(earliest);
+      date.setDate(date.getDate() + offset);
+      const targetDay = date.getDay() || 7;
+      const after = offset === 0 ? earliest.toTimeString().slice(0, 5) : "00:00";
+      const nextPeriod = weeklyPeriods
+        .filter(period => Number(period.dayOfWeek) === targetDay)
+        .sort((left, right) => String(left.openTime).localeCompare(String(right.openTime)))
+        .find(period => after < String(period.closeTime).slice(0, 5));
+      if (!nextPeriod) continue;
+      const openTime = after >= String(nextPeriod.openTime).slice(0, 5) ? after : String(nextPeriod.openTime).slice(0, 5);
+      date.setHours(Number(openTime.slice(0, 2)), Number(openTime.slice(3, 5)), 0, 0);
+      nextOpenAt = localDateTime(date);
+    }
+  }
+  return {
+    status: paused ? "PAUSED" : scheduledOpen ? "OPEN" : "CLOSED",
+    acceptingOrders: !paused && scheduledOpen,
+    todayPeriods,
+    nextOpenAt,
+    resumeAt: paused ? config.resumeAt || null : null,
+    pauseReason: paused ? config.pauseReason || null : null,
+    weeklyPeriods
+  };
+}
+
+function localDateTime(date) {
+  const pad = value => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function saveWindowHours(state, merchantId, data, now) {
+  if (!windows[merchantId - 1]) return failure("窗口不存在", 404);
+  if (!Array.isArray(data.weeklyPeriods)) return failure("营业时段格式无效");
+  const periods = [...data.weeklyPeriods].sort((left, right) =>
+    Number(left.dayOfWeek) - Number(right.dayOfWeek) || String(left.openTime).localeCompare(String(right.openTime)));
+  for (const period of periods) {
+    if (!Number.isInteger(Number(period.dayOfWeek)) || Number(period.dayOfWeek) < 1 || Number(period.dayOfWeek) > 7
+      || !/^\d{2}:\d{2}$/.test(String(period.openTime)) || !/^\d{2}:\d{2}$/.test(String(period.closeTime))
+      || Number(period.openTime.slice(0, 2)) > 23 || Number(period.openTime.slice(3, 5)) > 59
+      || Number(period.closeTime.slice(0, 2)) > 23 || Number(period.closeTime.slice(3, 5)) > 59
+      || period.closeTime <= period.openTime) return failure("营业时段必须是同一天内的有效起止时间");
+  }
+  for (let index = 1; index < periods.length; index++) {
+    if (Number(periods[index - 1].dayOfWeek) === Number(periods[index].dayOfWeek)
+      && periods[index].openTime < periods[index - 1].closeTime) return failure("同一星期的营业时段不能重叠");
+  }
+  const paused = data.paused === true;
+  if (paused) {
+    const resumeAt = data.resumeAt ? new Date(data.resumeAt) : null;
+    if (!resumeAt || Number.isNaN(resumeAt.getTime()) || resumeAt <= new Date(now)) return failure("临时暂停需要填写未来的预计恢复时间");
+    if (typeof data.pauseReason !== "string" || !data.pauseReason.trim()) return failure("临时暂停需要填写说明");
+    if (data.pauseReason.length > 200) return failure("暂停说明不能超过 200 个字");
+  }
+  state.windowHours ||= {};
+  state.windowHours[String(merchantId)] = {
+    weeklyPeriods: periods.map(period => ({
+      dayOfWeek: Number(period.dayOfWeek), openTime: period.openTime, closeTime: period.closeTime
+    })),
+    paused,
+    resumeAt: paused ? data.resumeAt : null,
+    pauseReason: paused ? data.pauseReason.trim() : null
+  };
+  return success(merchantWindowHours(state, merchantId, now));
+}
+
+function windowAcceptingOrders(state, merchantId, now) {
+  return merchantWindowHours(state, merchantId, now).acceptingOrders;
+}
+
 export function estimateQueue(state, counterId, now) {
   let backlog = 0;
   return state.orders
@@ -131,6 +225,7 @@ function place(state, data, key, now, simulated = false) {
   }
   const counterId = windows[data.merchantId - 1];
   if (!counterId || !Array.isArray(data.items) || !data.items.length) return failure("请选择菜品");
+  if (!windowAcceptingOrders(state, data.merchantId, now)) return failure("窗口当前未营业或临时暂停接单", 409);
   const slots = availablePickupSlots(state, data.merchantId, now);
   const defaultSlot = simulated ? slots.find(slot => slot.remaining > 0) : null;
   const pickupWindow = data.pickupWindow || (defaultSlot ? `${defaultSlot.start}-${defaultSlot.end}` : "");
@@ -303,6 +398,12 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
     return success(entry);
   }
   if (service === "menu") {
+    if (resource === "merchants" && action === "window-hours") {
+      if (!windows[Number(id) - 1]) return failure("窗口不存在", 404);
+      if (method === "GET") return success(merchantWindowHours(state, Number(id), now));
+      if (method === "PUT") return saveWindowHours(state, Number(id), data, now);
+      return failure("窗口营业时间操作不可用", 404);
+    }
     const dish = state.dishes.find(entry => entry.id === Number(id));
     if (resource === "inventory") {
       if (!id && method === "GET") {
@@ -434,6 +535,7 @@ function read() {
   const state = JSON.parse(localStorage.getItem(STATE_KEY) || "null") ?? createDemo();
   state.inventoryHistory ||= {};
   state.pickupCapacities ||= {};
+  state.windowHours ||= defaultWindowHours();
   for (const dish of state.dishes) {
     dish.soldOut ??= false;
     dish.availabilityFrom ??= null;

@@ -1,0 +1,108 @@
+package com.canteen.menu.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.canteen.common.exception.BusinessException;
+import com.canteen.menu.dto.WindowHoursRequest;
+import com.canteen.menu.entity.Merchant;
+import com.canteen.menu.entity.WindowHoursPause;
+import com.canteen.menu.entity.WindowHoursPeriod;
+import com.canteen.menu.mapper.MerchantMapper;
+import com.canteen.menu.mapper.WindowHoursPauseMapper;
+import com.canteen.menu.mapper.WindowHoursPeriodMapper;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class WindowHoursServiceTest {
+
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    private final MerchantMapper merchants = mock(MerchantMapper.class);
+    private final WindowHoursPeriodMapper periods = mock(WindowHoursPeriodMapper.class);
+    private final WindowHoursPauseMapper pauses = mock(WindowHoursPauseMapper.class);
+
+    @Test
+    void usesLeftClosedRightOpenPeriodsAndFindsTheNextOpening() {
+        when(merchants.selectById(7L)).thenReturn(new Merchant());
+        when(periods.selectList(any(LambdaQueryWrapper.class))).thenReturn(lunchAndDinner());
+        when(pauses.selectById(7L)).thenReturn(null);
+
+        var lunch = service("2026-12-08T11:00:00").getStatus(7L);
+        assertEquals("OPEN", lunch.getStatus());
+        assertTrue(lunch.getAcceptingOrders());
+
+        var gap = service("2026-12-08T14:00:00").getStatus(7L);
+        assertEquals("CLOSED", gap.getStatus());
+        assertEquals(LocalDateTime.parse("2026-12-08T17:00:00"), gap.getNextOpenAt());
+        assertEquals(2, gap.getTodayPeriods().size());
+    }
+
+    @Test
+    void pauseBlocksOrderingUntilResumeAndThenFollowsSchedule() {
+        when(merchants.selectById(7L)).thenReturn(new Merchant());
+        when(periods.selectList(any(LambdaQueryWrapper.class))).thenReturn(lunchAndDinner());
+        WindowHoursPause pause = new WindowHoursPause();
+        pause.setPaused(true);
+        pause.setResumeAt(LocalDateTime.parse("2026-12-08T13:30:00"));
+        pause.setPauseReason("设备检修");
+        when(pauses.selectById(7L)).thenReturn(pause);
+
+        var paused = service("2026-12-08T12:00:00").getStatus(7L);
+        assertEquals("PAUSED", paused.getStatus());
+        assertFalse(paused.getAcceptingOrders());
+        assertEquals(LocalDateTime.parse("2026-12-08T13:30:00"), paused.getNextOpenAt());
+        assertEquals("设备检修", paused.getPauseReason());
+
+        var resumed = service("2026-12-08T13:30:00").getStatus(7L);
+        assertEquals("OPEN", resumed.getStatus());
+        assertTrue(resumed.getAcceptingOrders());
+        assertNull(resumed.getResumeAt());
+    }
+
+    @Test
+    void rejectsOverlappingAndCrossMidnightPeriods() {
+        when(merchants.selectById(7L)).thenReturn(new Merchant());
+        WindowHoursService service = service("2026-12-08T10:00:00");
+        WindowHoursRequest request = new WindowHoursRequest();
+        request.setWeeklyPeriods(List.of(
+                period(2, "11:00", "14:00"), period(2, "13:00", "15:00")));
+        assertThrows(BusinessException.class, () -> service.save(7L, request));
+
+        request.setWeeklyPeriods(List.of(period(2, "22:00", "02:00")));
+        assertThrows(BusinessException.class, () -> service.save(7L, request));
+    }
+
+    private WindowHoursService service(String localDateTime) {
+        Clock clock = Clock.fixed(Instant.parse(localDateTime + "+08:00").atZone(ZONE).toInstant(), ZONE);
+        return new WindowHoursService(merchants, periods, pauses, clock);
+    }
+
+    private static List<WindowHoursPeriod> lunchAndDinner() {
+        return List.of(row(2, "11:00", "14:00"), row(2, "17:00", "20:00"));
+    }
+
+    private static WindowHoursPeriod row(int day, String open, String close) {
+        WindowHoursPeriod period = new WindowHoursPeriod();
+        period.setDayOfWeek(day);
+        period.setOpenTime(LocalTime.parse(open));
+        period.setCloseTime(LocalTime.parse(close));
+        return period;
+    }
+
+    private static WindowHoursRequest.Period period(int day, String open, String close) {
+        WindowHoursRequest.Period period = new WindowHoursRequest.Period();
+        period.setDayOfWeek(day);
+        period.setOpenTime(LocalTime.parse(open));
+        period.setCloseTime(LocalTime.parse(close));
+        return period;
+    }
+}

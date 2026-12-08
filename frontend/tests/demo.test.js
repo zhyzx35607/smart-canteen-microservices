@@ -10,6 +10,11 @@ const post = (path, body, key = "request-1") =>
   demoRequest(state, path, {
     method: "POST", headers: { "Idempotency-Key": key }, body
   }, 1000);
+const localTime = (hour, minute = 0) => new Date(2026, 11, 7, hour, minute).getTime();
+const mondayHours = [
+  { dayOfWeek: 1, openTime: "11:30", closeTime: "13:00" },
+  { dayOfWeek: 1, openTime: "17:00", closeTime: "20:00" }
+];
 let state;
 const storage = new Map();
 globalThis.localStorage = {
@@ -139,6 +144,56 @@ describe("menu inventory", () => {
     expect(demoRequest(state, "/api/menu/dishes/1/stock?stockLeft=-2", {
       method: "PUT"
     }).code).not.toBe(0);
+  });
+});
+
+describe("window hours in demo mode", () => {
+  const saveHours = (body, now) => demoRequest(state, "/api/menu/merchants/1/window-hours", {
+    method: "PUT", body
+  }, now);
+
+  it("shows today's lunch and dinner periods and the next opening", () => {
+    saveHours({ weeklyPeriods: mondayHours }, localTime(12));
+
+    const open = demoRequest(state, "/api/menu/merchants/1/window-hours", {}, localTime(12)).data;
+    const betweenMeals = demoRequest(state, "/api/menu/merchants/1/window-hours", {}, localTime(13)).data;
+
+    expect(open).toMatchObject({ status: "OPEN", acceptingOrders: true, todayPeriods: [
+      { startTime: "11:30", endTime: "13:00" }, { startTime: "17:00", endTime: "20:00" }
+    ] });
+    expect(betweenMeals.status).toBe("CLOSED");
+    expect(new Date(betweenMeals.nextOpenAt).getHours()).toBe(17);
+  });
+
+  it("blocks new orders during a pause while an existing order keeps processing", () => {
+    const now = localTime(12);
+    saveHours({ weeklyPeriods: mondayHours }, now);
+    const existing = demoRequest(state, "/api/order/orders", {
+      method: "POST", headers: { "Idempotency-Key": "before-pause" }, body: {
+        merchantId: 1, pickupWindow: "11:30-12:00", items: [{ dishId: 1, quantity: 1 }]
+      }
+    }, now).data;
+    saveHours({ weeklyPeriods: mondayHours, paused: true, resumeAt: "2026-12-07T12:30:00", pauseReason: "设备临时维护" }, now);
+
+    const status = demoRequest(state, "/api/menu/merchants/1/window-hours", {}, now).data;
+    const rejected = demoRequest(state, "/api/order/orders", {
+      method: "POST", headers: { "Idempotency-Key": "during-pause" }, body: {
+        merchantId: 1, pickupWindow: "11:30-12:00", items: [{ dishId: 1, quantity: 1 }]
+      }
+    }, now);
+    demoRequest(state, `/api/order/orders/${existing.id}/pay`, { method: "PUT" }, now);
+    demoRequest(state, `/api/order/orders/${existing.id}/accept`, { method: "PUT" }, now);
+
+    expect(status).toMatchObject({ status: "PAUSED", acceptingOrders: false, pauseReason: "设备临时维护" });
+    expect(new Date(status.nextOpenAt).getHours()).toBe(12);
+    expect(new Date(status.nextOpenAt).getMinutes()).toBe(30);
+    expect(rejected.code).toBe(409);
+    expect(state.dishes[0].stock).toBe(31);
+    expect(state.orders[0].status).toBe("PREPARING");
+
+    expect(saveHours({ weeklyPeriods: mondayHours }, now).data)
+      .toMatchObject({ status: "OPEN", acceptingOrders: true });
+    expect(state.orders[0].status).toBe("PREPARING");
   });
 });
 

@@ -77,6 +77,8 @@ public class OrderService {
             return replay(existing, fingerprint);
         }
 
+        requireWindowAcceptingOrders(req.getMerchantId());
+
         PickupWindowsVO.Slot pickupWindow = getPickupWindows(req.getMerchantId()).getSlots().stream()
                 .filter(slot -> slot.getValue().equals(req.getPickupWindow()))
                 .findFirst()
@@ -178,6 +180,17 @@ public class OrderService {
             throw new BusinessException(ResultCode.MENU_STOCK_INSUFFICIENT);
         }
         return toVO(order, items);
+    }
+
+    private void requireWindowAcceptingOrders(Long merchantId) {
+        Result<MenuMerchantClient.WindowHoursStatus> response = menuMerchantClient.getWindowHours(merchantId);
+        if (response == null || response.getCode() != 0 || response.getData() == null) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+        }
+        if (!Boolean.TRUE.equals(response.getData().getAcceptingOrders())) {
+            String reason = "PAUSED".equals(response.getData().getStatus()) ? "窗口临时暂停接单" : "窗口当前未营业";
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, reason + "，暂不能下单");
+        }
     }
 
     private OrderVO replay(Order existing, String fingerprint) {

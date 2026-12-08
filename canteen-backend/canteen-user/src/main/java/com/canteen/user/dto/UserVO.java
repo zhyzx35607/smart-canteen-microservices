@@ -11,6 +11,7 @@ public class UserVO {
     private String nickname;
     private String avatar;
     private Integer status;
+    private Long merchantId;
 
     private String role;
 }

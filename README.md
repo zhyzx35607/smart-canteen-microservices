@@ -16,6 +16,7 @@
 - [技术栈](#技术栈)
 - [系统架构](#系统架构)
 - [仓库结构](#仓库结构)
+- [窗口营业时间与临时暂停](#窗口营业时间与临时暂停)
 - [常点菜与历史订单复购](#常点菜与历史订单复购)
 - [快速开始 — 本地开发](#快速开始--本地开发)
 - [使用 IntelliJ IDEA 运行和测试](#使用-intellij-idea-运行和测试)
@@ -103,6 +104,7 @@
 ├── LICENSE
 ├── deploy/docker-compose.yml
 ├── dietary-menu/                    # 忌口菜单示例与真实服务验收步骤
+├── window-hours/                    # 窗口营业时间配置示例与联动验收说明
 ├── scripts/load_test_flash_sale.py
 ├── docs/                              # 设计文档
 │   ├── roadmap.md
@@ -161,6 +163,18 @@
 打开方式：直接在浏览器中打开对应 HTML 文件，或通过 `frontend/index.html` 入口页面导航。
 
 > 共享的 API 客户端、演示模拟器与样式位于 `common/` 目录。
+
+### 窗口营业时间与临时暂停
+
+商家可按星期配置窗口的多个当日营业时段，例如工作日午餐 11:00–14:00、晚餐 17:00–20:00。学生在菜单和窗口详情中可查看今日时段、当前状态（营业中、未营业或临时暂停）及下一次营业时间。时段按当天计算，首版不支持跨午夜营业。
+
+营业时间与临时暂停由商家窗口设置维护。临时暂停可填写恢复接单时间和说明；暂停期间服务端会拒绝新订单，前端保留购物车中的菜品并提示暂不能提交。暂停不会取消已成立订单，商家仍可按原订单流程处理。
+
+学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态；商家通过 `PUT` 同一路径保存配置。工作日请求体示例及真实商家端到学生端验收步骤见 [`window-hours/`](window-hours/README.md)。本地服务启动方式见[本地快速开始](#快速开始--本地开发)，联动冒烟命令为：
+
+```bash
+bash scripts/smoke-window-hours.sh
+```
 
 ### 预约午餐
 
@@ -340,11 +354,14 @@ cd canteen-backend
 mvn clean package -DskipTests
 ```
 
-已有本地数据库升级时，分别执行菜单服务 V006（增加“过敏原信息已提供”标记）和订单服务 V006（增加常点菜收藏）迁移；全新数据库由 `init-db.sql` 创建这些字段和表。以下命令从仓库根目录执行：
+已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表），以及订单服务 V006（增加常点菜收藏）迁移；全新数据库由 `init-db.sql` 创建这些字段和表。以下命令从仓库根目录执行：
 
 ```bash
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
   < canteen-backend/canteen-menu/src/main/resources/db/V006__declared_allergens.sql
+
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
+  < canteen-backend/canteen-menu/src/main/resources/db/V007__merchant_window_hours.sql
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
   < canteen-backend/canteen-order/src/main/resources/db/V006__user_favorite_dish.sql
@@ -407,16 +424,16 @@ MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/smoke_order_again.sh
 
 ### 1. 导入项目
 
-打开 IDEA → **Open** → 选择 `canteen-backend/pom.xml` → **Open as Project**。等待右下角 "Indexing..." 完成（首次约 3-5 分钟）。
+在 IDEA 中选择 **文件（File）→ 打开（Open）**，再选择 `canteen-backend/pom.xml` 并以项目方式打开（Open as Project）。等待 IDEA 完成索引（首次约 3–5 分钟）。
 
 配置检查：
-- **File → Project Structure → Project**：SDK 选 JDK 17，Language level 选 17
-- **File → Settings → Build, Execution, Deployment → Compiler → Annotation Processors**：勾选 **Enable annotation processing**（Lombok 依赖）
-- **File → Settings → Plugins**：确认已安装 **Lombok** 插件
+- **文件（File）→ 项目结构（Project Structure）→ 项目（Project）**：SDK 选择 JDK 17，语言级别（Language level）选择 17。
+- **文件（File）→ 设置（Settings）→ 构建、执行、部署（Build, Execution, Deployment）→ 编译器（Compiler）→ 注解处理器（Annotation Processors）**：勾选 **启用注解处理（Enable annotation processing）**，以支持 Lombok。
+- **文件（File）→ 设置（Settings）→ 插件（Plugins）**：确认已安装 **Lombok** 插件。
 
-### 2. 创建 Run Configuration
+### 2. 创建运行配置
 
-依次打开以下 5 个 Application 类，点类名左侧绿色 ▶，IDEA 自动创建 Run Config：
+依次打开以下 5 个应用程序启动类，点击类名左侧的绿色 ▶，IDEA 会自动创建运行配置：
 
 ```
 canteen-user/src/main/java/com/canteen/user/UserApplication.java
@@ -426,13 +443,13 @@ canteen-pickup/src/main/java/com/canteen/pickup/PickupApplication.java
 canteen-gateway/src/main/java/com/canteen/gateway/GatewayApplication.java
 ```
 
-> 默认环境变量无需额外配置——所有服务 `application.yaml` 已有本地开发默认值。如需自定义，在 **Run → Edit Configurations → Environment variables** 中设置。
+> 默认环境变量无需额外配置——所有服务的 `application.yaml` 已有本地开发默认值。如需自定义，请在 **运行（Run）→ 编辑配置（Edit Configurations）→ 环境变量（Environment variables）** 中设置。
 
 ### 3. 运行测试
 
-- 单个类：打开测试类，点类名左侧 ▶ → **Run**
-- 单个模块：右键模块目录 → **Run 'All Tests'**
-- 全部测试：右键 `canteen-backend` → **Run 'Tests in canteen-backend'**
+- 单个类：打开测试类，点击类名左侧 ▶ → **运行（Run）**。
+- 单个模块：右键模块目录 → **运行“全部测试”（Run 'All Tests'）**。
+- 全部测试：右键 `canteen-backend` → **运行“canteen-backend 中的测试”（Run 'Tests in canteen-backend'）**。
 
 或使用 Maven 命令行：
 
@@ -507,8 +524,8 @@ Playwright 会启动自己的 Vite 页面并访问真实 Java API。测试覆盖
 
 ```bash
 # 1. 替换 deploy/apps/secrets.yaml 中的所有 REPLACE_ME_* 占位符
-#    推荐用 openssl rand -base64 48 生成 JWT secret
-#    推荐用 openssl rand -hex 32 生成 internal token
+#    建议使用 openssl rand -base64 48 生成 JWT 签名密钥
+#    建议使用 openssl rand -hex 32 生成服务间认证令牌
 
 # 2. 构建并推送镜像
 cd canteen-backend
@@ -663,8 +680,8 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 生成强随机值：
 
 ```bash
-openssl rand -base64 48 | tr -d '\n'   # JWT secret (256+ bit)
-openssl rand -hex 32                    # internal token
+openssl rand -base64 48 | tr -d '\n'   # JWT 签名密钥（至少 256 位）
+openssl rand -hex 32                    # 服务间认证令牌
 ```
 
 ---

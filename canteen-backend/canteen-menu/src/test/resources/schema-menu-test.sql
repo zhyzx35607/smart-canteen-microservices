@@ -87,3 +87,18 @@ CREATE TABLE IF NOT EXISTS stock_reservation (
     state VARCHAR(16) NOT NULL,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS merchant_window_period (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    merchant_id BIGINT NOT NULL,
+    day_of_week TINYINT NOT NULL,
+    open_time TIME NOT NULL,
+    close_time TIME NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS merchant_window_pause (
+    merchant_id BIGINT PRIMARY KEY,
+    paused BOOLEAN NOT NULL DEFAULT FALSE,
+    resume_at TIMESTAMP DEFAULT NULL,
+    pause_reason VARCHAR(200) DEFAULT NULL
+);

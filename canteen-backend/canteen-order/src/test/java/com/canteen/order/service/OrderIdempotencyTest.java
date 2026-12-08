@@ -90,6 +90,20 @@ class OrderIdempotencyTest {
         assertThrows(BusinessException.class, () -> service.placeOrder(1L, request(1), "same-key"));
     }
 
+    @Test void pausedWindowRejectsNewOrderBeforeWritingOrReservingAnything() {
+        var window = new MenuMerchantClient.WindowHoursStatus();
+        window.setStatus("PAUSED");
+        window.setAcceptingOrders(false);
+        when(merchantClient.getWindowHours(1L)).thenReturn(Result.success(window));
+
+        var error = assertThrows(BusinessException.class, () -> service.placeOrder(1L, request(1), "paused-key"));
+
+        assertTrue(error.getMessage().contains("窗口临时暂停接单"));
+        verify(orderMapper, never()).insert(any(Order.class));
+        verify(orderMapper, never()).reservePickupWindow(anyLong(), any(), anyString());
+        verifyNoInteractions(dishClient, inventoryClient, menuClient, pickupClient);
+    }
+
     @Test void fingerprintIgnoresOrderLineOrdering() {
         var one = new PlaceOrderRequest();
         one.setMerchantId(1L);

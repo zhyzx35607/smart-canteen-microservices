@@ -137,6 +137,10 @@ class OrderServiceIntegrationTest {
         menu.setSellStart(PICKUP_START);
         menu.setSellEnd(PICKUP_START.plusHours(1));
         lenient().when(menuDailyClient.getTodayMenu(anyLong())).thenReturn(Result.success(menu));
+        MenuMerchantClient.WindowHoursStatus window = new MenuMerchantClient.WindowHoursStatus();
+        window.setStatus("OPEN");
+        window.setAcceptingOrders(true);
+        lenient().when(menuMerchantClient.getWindowHours(anyLong())).thenReturn(Result.success(window));
         MenuInventoryClient.InventoryInfo inventory = new MenuInventoryClient.InventoryInfo();
         inventory.setStockLeft(30);
         inventory.setSoldOut(false);

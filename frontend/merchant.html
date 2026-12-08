@@ -44,6 +44,19 @@
 .allergen-options legend{padding:0 5px;color:var(--tl);font-size:.82em}
 .allergen-options label{display:inline-flex;align-items:center;gap:5px;margin:0;color:var(--t);font-size:.85em}
 .allergen-options input{width:auto;margin:0}
+.wh-week{display:grid;gap:10px;margin:16px 0}
+.wh-day{padding:12px;border:1px solid var(--b);border-radius:var(--rs);background:#fff}
+.wh-day-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.wh-periods{display:grid;gap:7px}
+.wh-period{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wh-period input{padding:7px;border:1px solid var(--b);border-radius:6px}
+.wh-period .wh-remove{border:0;background:transparent;color:#a33;cursor:pointer;padding:5px}
+.wh-periods .wh-add{justify-self:start}
+.wh-pause{max-width:560px;margin:18px 0;padding:14px;border:1px solid var(--b);border-radius:var(--rs);background:#fffaf3}
+.wh-pause .fg{margin-bottom:10px}
+.wh-pause input,.wh-pause textarea{width:100%;padding:8px;border:1px solid var(--b);border-radius:6px;font:inherit}
+.wh-summary{padding:10px 12px;border-radius:var(--rs);background:#f8f7f4;margin:12px 0}
+.wh-actions{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -75,6 +88,7 @@
   <div class="tbi" data-tab="inventory" onclick="switchTab('inventory')">🥡 库存与售罄</div>
   <div class="tbi" data-tab="dishes-admin" onclick="switchTab('dishes-admin')">🍲 菜品管理</div>
   <div class="tbi" data-tab="menu-admin" onclick="switchTab('menu-admin')">📋 菜单发布</div>
+  <div class="tbi" data-tab="window-hours" onclick="switchTab('window-hours')">🕒 营业时间</div>
   <div class="tbi" data-tab="profile" onclick="switchTab('profile')">👤 个人中心</div>
 </div>
 
@@ -153,6 +167,27 @@
       </div>
       <div style="margin-bottom:10px;font-size:.85em;color:var(--tl)">选择菜品并设置初始库存（留空或设为0表示不加入菜单）：</div>
       <div id="menu-dish-select"></div>
+    </div>
+  </div>
+
+  <!-- Tab: Window hours and temporary pause -->
+  <div id="tab-window-hours" class="hidden">
+    <div class="cd"><h2>🕒 窗口营业时间</h2>
+      <p class="od">按星期设置当天的营业时段，可添加多段时段；首版不支持跨日时段。临时暂停会阻止新订单，已成立订单仍可继续处理。</p>
+      <div id="window-hours-notice" class="help-tip" aria-live="polite">正在读取窗口设置…</div>
+      <div id="window-hours-summary" class="wh-summary" aria-live="polite"></div>
+      <div id="window-hours-weekly" class="wh-week"></div>
+      <section class="wh-pause" aria-labelledby="window-hours-pause-title">
+        <h3 id="window-hours-pause-title" style="margin-bottom:8px">临时暂停接单</h3>
+        <p class="od" style="margin-bottom:10px">填写预计恢复时间和说明后暂停接单。恢复时段到达后，系统按营业时间自动判断是否接单。</p>
+        <div class="fg"><label for="window-hours-resume-at">预计恢复时间</label><input id="window-hours-resume-at" type="datetime-local"></div>
+        <div class="fg"><label for="window-hours-pause-reason">暂停说明</label><textarea id="window-hours-pause-reason" rows="2" maxlength="200" placeholder="例如：设备检修，预计 14:30 恢复"></textarea></div>
+        <div class="wh-actions">
+          <button class="bt bt-p bt-sm" type="button" onclick="saveWindowHours()">保存每周时段</button>
+          <button class="bt bt-w bt-sm" id="window-hours-pause-button" type="button" onclick="setWindowPaused(true)">临时暂停接单</button>
+          <button class="bt bt-s bt-sm hidden" id="window-hours-resume-button" type="button" onclick="setWindowPaused(false)">恢复接单</button>
+        </div>
+      </section>
     </div>
   </div>
 

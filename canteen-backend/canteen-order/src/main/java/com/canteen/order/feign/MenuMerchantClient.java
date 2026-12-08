@@ -13,10 +13,19 @@ public interface MenuMerchantClient {
     @GetMapping("/{id}")
     Result<MerchantInfo> getMerchant(@PathVariable Long id);
 
+    @GetMapping("/{id}/window-hours")
+    Result<WindowHoursStatus> getWindowHours(@PathVariable Long id);
+
     @lombok.Data
     class MerchantInfo {
         private Long id;
         private String name;
         private String counterId;
+    }
+
+    @lombok.Data
+    class WindowHoursStatus {
+        private String status;
+        private Boolean acceptingOrders;
     }
 }

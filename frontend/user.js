@@ -4,6 +4,7 @@ import { initDemoControls } from "./common/demo.js";
 import { subscribeQueues } from "./common/realtime.js";
 import { etaDeadline, formatEta } from "./common/queue.js";
 import { createOrderAgain } from "./order-again/index.js";
+import { formatWindowTime, renderWindowHours, windowCanAcceptOrders } from "./window-hours/student.js";
 
 // ===== 页面状态 =====
 var CT = "menu";
@@ -19,6 +20,8 @@ let dinerPreferences = readDinerPreferences();
 let OF = "ACTIVE";
 let submitting = false;
 let menuVersion = 0;
+let windowHoursVersion = 0;
+let windowHoursStatus = null;
 let pickupWindowVersion = 0;
 let ordersVersion = 0;
 let activeOrders = [];
@@ -283,7 +286,7 @@ function switchTab(t) {
   CT = t;
   document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
   ["menu", "orders", "favorites", "profile"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
-  if (t === "menu") { loadDishes(); loadPickupWindows(); }
+  if (t === "menu") { loadDishes(); loadPickupWindows(); loadStudentWindowHours(); }
   if (t === "orders") loadOrders();
   if (t === "favorites") orderAgain.loadFavorites();
   if (t === "profile") renderProfile();
@@ -300,6 +303,7 @@ function onLoginSuccess() {
 // ===== 商户选择 =====
 function onMenuMerchantChange() {
   SM = parseInt(document.getElementById("menu-merchant-select").value);
+  windowHoursStatus = null;
   CART = {};
   SELECTED_PICKUP_WINDOW = "";
   PICKUP_SLOTS = [];
@@ -307,7 +311,42 @@ function onMenuMerchantChange() {
   renderCart();
   renderDishes();
   loadDishes();
+  loadStudentWindowHours();
   loadPickupWindows();
+}
+
+async function loadStudentWindowHours() {
+  const request = ++windowHoursVersion;
+  const merchantId = SM;
+  const result = await api(`/api/menu/merchants/${encodeURIComponent(merchantId)}/window-hours`);
+  if (request !== windowHoursVersion || merchantId !== SM) return null;
+  windowHoursStatus = result?.code === 0 && result.data
+    ? result.data
+    : {
+      status: "CLOSED",
+      acceptingOrders: false,
+      todayPeriods: [],
+      errorMessage: result?.message || "请稍后刷新重试"
+    };
+  renderWindowHours(windowHoursStatus);
+  renderCart();
+  return windowHoursStatus;
+}
+
+function windowHoursCartMessage() {
+  const status = windowHoursStatus;
+  if (!status) return "正在确认窗口接单状态，请稍候。";
+  if (status.errorMessage) return "暂时无法确认窗口接单状态，请稍后刷新再下单。";
+  if (status.status === "PAUSED") {
+    const resumeAt = formatWindowTime(status.resumeAt || status.nextOpenAt);
+    const reason = String(status.pauseReason || "").trim();
+    return `窗口临时暂停接单，购物车已保留。${resumeAt ? `预计 ${resumeAt} 恢复。` : ""}${reason ? `说明：${reason}` : ""}`;
+  }
+  if (!windowCanAcceptOrders(status)) {
+    const nextOpen = formatWindowTime(status.nextOpenAt);
+    return `窗口当前未营业，暂不能提交订单。${nextOpen ? `下一次营业：${nextOpen}` : ""}`;
+  }
+  return "";
 }
 
 // ===== 今日菜单 =====
@@ -333,8 +372,7 @@ async function loadDishes(options = {}) {
     document.getElementById("daily-title").textContent = "";
     var mn = MERCHANTS[SM] ? MERCHANTS[SM].name : "该商户";
     document.getElementById("dish-grid").innerHTML = '<p class="em">' + escapeHtml(mn) + '今日菜单尚未发布</p>';
-    DISHES = [];
-    CART = {};
+    DISHES = DISHES.filter(dish => Object.hasOwn(CART, String(dish.dishId)));
     renderCart();
     return null;
   }
@@ -350,8 +388,7 @@ async function loadDishes(options = {}) {
     document.getElementById("daily-title").textContent = "";
     var mn = MERCHANTS[SM] ? MERCHANTS[SM].name : "该商户";
     document.getElementById("dish-grid").innerHTML = '<p class="em">' + escapeHtml(mn) + '今日菜单尚未发布</p>';
-    DISHES = [];
-    CART = {};
+    DISHES = DISHES.filter(dish => Object.hasOwn(CART, String(dish.dishId)));
     renderCart();
     return menu;
   }
@@ -475,12 +512,16 @@ function renderCart() {
     }).join("");
     div.insertAdjacentHTML("beforeend", merchantLabelNotice());
   }
+  const hoursMessage = windowHoursCartMessage();
+  const hoursNotice = document.getElementById("window-hours-cart-notice");
+  hoursNotice.textContent = hoursMessage;
+  hoursNotice.hidden = !hoursMessage;
   var total = items.reduce(function (s, e) {
     var di = DISHES.find(function (d) { return Number(d.dishId) === Number(e[0]); });
     return s + (di ? di.priceCents * e[1] : 0);
   }, 0);
   document.getElementById("cart-total").textContent = (total / 100).toFixed(2);
-  document.getElementById("checkout").disabled = submitting || items.length === 0 || !SELECTED_PICKUP_WINDOW;
+  document.getElementById("checkout").disabled = submitting || items.length === 0 || !SELECTED_PICKUP_WINDOW || !windowCanAcceptOrders(windowHoursStatus);
 }
 
 function onPickupWindowChange() {
@@ -491,6 +532,12 @@ function onPickupWindowChange() {
 async function placeOrder() {
   if (!session.user && !demoMode()) { window.showLogin(); return; }
   if (submitting) return;
+  const currentWindowStatus = await loadStudentWindowHours();
+  if (!windowCanAcceptOrders(currentWindowStatus)) {
+    renderCart();
+    toast("窗口当前暂不能接单，购物车内容已保留", "er");
+    return;
+  }
   const items = Object.entries(CART).map(([dishId, quantity]) => ({ dishId: Number(dishId), quantity }));
   if (!items.length) { toast("请先选择菜品", "er"); return; }
   const unavailable = items.some(item => {
@@ -519,7 +566,7 @@ async function placeOrder() {
     });
     if (result.code !== 0) {
       if ([401, 409, 20001, 20002, 30005].includes(result.code)) sessionStorage.removeItem(storageKey);
-      await Promise.all([loadDishes(), loadPickupWindows()]);
+      await Promise.all([loadDishes(), loadPickupWindows(), loadStudentWindowHours()]);
       toast(result.message, "er");
       return;
     }
@@ -773,5 +820,15 @@ subscribeQueues(topics, (topic, payload) => {
 });
 setInterval(renderCountdowns, 1000);
 setInterval(loadOrders, 8000);
-setInterval(() => { if (CT === "menu" && !submitting) loadDishes(); }, 5000);
-initAuth().then(() => { if (!session.user) loadDishes(); loadPickupWindows(); orderAgain.loadFavorites(); });
+setInterval(() => {
+  if (CT === "menu" && !submitting) {
+    loadDishes();
+    loadStudentWindowHours();
+  }
+}, 5000);
+initAuth().then(() => {
+  if (!session.user) loadDishes();
+  loadStudentWindowHours();
+  loadPickupWindows();
+  orderAgain.loadFavorites();
+});
