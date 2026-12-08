@@ -4,6 +4,7 @@ import { initDemoControls } from "./common/demo.js";
 import { subscribeQueues } from "./common/realtime.js";
 import { etaDeadline, formatEta } from "./common/queue.js";
 import { createOrderAgain } from "./order-again/index.js";
+import { createFavoriteDishes } from "./favorite-dishes/index.js";
 import { formatWindowTime, renderWindowHours, windowCanAcceptOrders } from "./window-hours/student.js";
 
 // ===== 页面状态 =====
@@ -35,6 +36,20 @@ const orderAgain = createOrderAgain({
   getCart: () => CART,
   getMerchant: () => SM,
   prepareMerchant: prepareOrderAgainMerchant,
+  canAcceptOrders: async () => windowCanAcceptOrders(await loadStudentWindowHours()),
+  addCart,
+  onCartAdded: () => {
+    switchTab("menu");
+    document.getElementById("cart-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});
+const favoriteDishes = createFavoriteDishes({
+  api, toast,
+  hasUser: () => Boolean(session.user || demoMode()),
+  getCart: () => CART,
+  getMerchant: () => SM,
+  prepareMerchant: prepareOrderAgainMerchant,
+  canAcceptOrders: async () => windowCanAcceptOrders(await loadStudentWindowHours()),
   addCart,
   onCartAdded: () => {
     switchTab("menu");
@@ -272,7 +287,7 @@ function openDishDetails(id) {
     <div class="dish-facts">${nutritionFacts(dish)}</div>
     <h3>食材说明</h3>
     <p>${ingredients.length ? ingredients.map(escapeHtml).join("、") : "暂未提供"}</p>
-    ${orderAgain.favoriteButtonHtml(dish.dishId, SM, dish.dishName)}
+    ${favoriteDishes.favoriteButtonHtml(dish.dishId, SM, dish.dishName)}
     <button class="bt bt-p detail-action" type="button" onclick="closeDishDetails()">完成</button>`;
   document.getElementById("dish-detail-modal").classList.remove("hidden");
 }
@@ -283,20 +298,20 @@ function closeDishDetails() {
 
 // ===== Tab 切换 =====
 function switchTab(t) {
+  if (t === "favorites") t = "profile";
   CT = t;
   document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
-  ["menu", "orders", "favorites", "profile"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
+  ["menu", "orders", "profile"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
   if (t === "menu") { loadDishes(); loadPickupWindows(); loadStudentWindowHours(); }
   if (t === "orders") loadOrders();
-  if (t === "favorites") orderAgain.loadFavorites();
-  if (t === "profile") renderProfile();
+  if (t === "profile") { renderProfile(); favoriteDishes.loadFavorites(); }
 }
 
 // ===== 登录成功回调 =====
 function onLoginSuccess() {
   if (CT === "menu") loadDishes();
   if (CT === "orders") loadOrders();
-  orderAgain.loadFavorites();
+  favoriteDishes.loadFavorites();
   if (CT === "profile") renderProfile();
 }
 
@@ -472,7 +487,7 @@ function renderDishes() {
       <p class="dish-declaration-notes">食材说明：${dishIngredients(dish).length ? dishIngredients(dish).map(escapeHtml).join("、") : "未提供"}</p>
       <div class="un">${dish.caloriesKcal == null ? "热量未提供" : `每份 ${escapeHtml(dish.caloriesKcal)} 千卡`}</div>
       <button class="bt bt-o bt-sm detail-action" type="button" onclick="openDishDetails(${id})">营养与食材详情</button>
-      ${orderAgain.favoriteButtonHtml(id, SM, dish.dishName)}
+      ${favoriteDishes.favoriteButtonHtml(id, SM, dish.dishName)}
       <div class="qa">
         <button type="button" aria-label="减少${name}" onclick="addCart(${id},-1)" ${quantity ? "" : "disabled"}>−</button>
         <span>${quantity}</span>
@@ -651,7 +666,7 @@ function renderOrderItems(o) {
     const declaration = hasDeclarationSnapshot
       ? preferenceSummary(declarationSnapshot).map(escapeHtml).join(" · ")
       : "下单时菜品声明信息未提供";
-    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${orderAgain.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small></div>`;
+    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${favoriteDishes.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small></div>`;
   }).join("") + '</div>' + merchantLabelNotice();
 }
 
@@ -788,6 +803,7 @@ Object.assign(window, {
     DISHES = [];
     activeOrders = [];
     orderAgain.clear();
+    favoriteDishes.clear();
     eta.clear();
     renderCart();
     renderOrders([]);
@@ -796,7 +812,7 @@ Object.assign(window, {
 });
 
 initDemoControls();
-document.addEventListener("order-again:favorites-updated", () => {
+document.addEventListener("favorite-dishes:updated", () => {
   renderDishes();
   if (activeOrders.length) renderOrders(activeOrders);
 });
@@ -830,5 +846,5 @@ initAuth().then(() => {
   if (!session.user) loadDishes();
   loadStudentWindowHours();
   loadPickupWindows();
-  orderAgain.loadFavorites();
+  favoriteDishes.loadFavorites();
 });

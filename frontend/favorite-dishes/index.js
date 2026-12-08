@@ -1,0 +1,186 @@
+const MAX_ITEM_QUANTITY = 100;
+
+export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, addCart, onCartAdded }) {
+  const state = { items: [], request: 0, pending: new Set() };
+  const favoriteById = dishId => state.items.find(item => Number(item.dishId) === Number(dishId));
+  const money = cents => cents == null ? "当前价格暂不可用" : `¥${(Number(cents) / 100).toFixed(2)}`;
+  const escapeText = value => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+
+  function availabilityLabel(item) {
+    const status = String(item.availabilityStatus || "");
+    const labels = {
+      AVAILABLE: `可售 · 库存 ${Math.max(0, Number(item.stockLeft) || 0)}`,
+      DISCONTINUED: "已下架",
+      NOT_ON_SALE: "当前未售卖",
+      SOLD_OUT: "已售罄",
+      OUT_OF_STOCK: "已售罄",
+      OUT_OF_SUPPLY_WINDOW: "当前不在售卖时段",
+      WINDOW_CLOSED: "窗口当前未营业"
+    };
+    if (labels[status]) return labels[status];
+    if (item.available === true && Number(item.stockLeft) > 0) return `可售 · 库存 ${Number(item.stockLeft)}`;
+    return item.reason || "当前不可售";
+  }
+
+  function windowLabel(item) {
+    const from = String(item.availabilityFrom || "").slice(0, 5);
+    const until = String(item.availabilityUntil || "").slice(0, 5);
+    return from || until ? `${from || "随时"}–${until || "随时"}` : "全天供应";
+  }
+
+  function favoriteButtonHtml(dishId, merchantId, name = "菜品") {
+    const selected = Boolean(favoriteById(dishId));
+    const label = escapeText(name);
+    return `<button class="bt bt-o bt-sm favorite-dish-toggle" type="button" data-favorite-dish="${Number(dishId)}" data-favorite-merchant="${Number(merchantId)}" aria-label="${selected ? "取消收藏" : "收藏"}${label}" aria-pressed="${selected}">${selected ? "★ 已收藏" : "☆ 收藏菜品"}</button>`;
+  }
+
+  function syncFavoriteButtons() {
+    document.querySelectorAll(".favorite-dish-toggle").forEach(button => {
+      const selected = Boolean(favoriteById(button.dataset.favoriteDish));
+      const name = button.getAttribute("aria-label").replace(/^(?:取消收藏|收藏)/, "");
+      button.textContent = selected ? "★ 已收藏" : "☆ 收藏菜品";
+      button.setAttribute("aria-pressed", String(selected));
+      button.setAttribute("aria-label", `${selected ? "取消收藏" : "收藏"}${name}`);
+    });
+  }
+
+  function renderFavorites() {
+    const roots = document.querySelectorAll("[data-favorite-list]");
+    if (!hasUser()) {
+      roots.forEach(root => { root.innerHTML = '<div class="em"><div class="ic">🔐</div><p>登录后即可按账号保存并查看收藏菜品。</p><button class="bt bt-p bt-sm" type="button" data-favorite-login>登录</button></div>'; });
+      return;
+    }
+    if (!state.items.length) {
+      roots.forEach(root => { root.innerHTML = '<div class="em"><div class="ic">☆</div><p>还没有收藏菜品。可在今日菜单的菜品详情中收藏喜欢的菜。</p></div>'; });
+      return;
+    }
+    const html = state.items.map(item => {
+      const id = Number(item.dishId);
+      const available = item.available === true && Number(item.stockLeft) > 0;
+      const merchant = escapeText(item.merchantName || `窗口 ${item.merchantId}`);
+      const reason = item.reason && !available ? `<p class="favorite-dish-reason">${escapeText(item.reason)}</p>` : "";
+      return `<article class="favorite-dish-card" data-favorite-card="${id}">
+        <div class="favorite-dish-info"><h3>${escapeText(item.dishName || "菜品")}</h3><p class="favorite-dish-meta">${merchant} · ${windowLabel(item)}</p><p class="favorite-dish-meta">当前价格 ${money(item.currentPriceCents)} · ${escapeText(availabilityLabel(item))}</p>${reason}</div>
+        <div class="favorite-dish-actions">${favoriteButtonHtml(id, item.merchantId, item.dishName || "菜品")}
+          <button class="bt bt-p bt-sm" type="button" data-favorite-add="${id}" ${available ? "" : "disabled"}>加入购物车</button>
+        </div>
+      </article>`;
+    }).join("");
+    roots.forEach(root => { root.innerHTML = html; });
+  }
+
+  async function loadFavorites() {
+    const request = ++state.request;
+    if (!hasUser()) {
+      state.items = [];
+      renderFavorites();
+      syncFavoriteButtons();
+      return;
+    }
+    const result = await api("/api/order/favorites");
+    if (request !== state.request) return;
+    if (result.code !== 0) {
+      toast(result.message || "收藏列表加载失败", "er");
+      return;
+    }
+    state.items = Array.isArray(result.data) ? result.data : [];
+    renderFavorites();
+    syncFavoriteButtons();
+  }
+
+  async function toggleFavorite(dishId, merchantId, button) {
+    const id = Number(dishId);
+    if (!hasUser()) {
+      window.showLogin?.();
+      toast("登录后可按账号保存收藏", "er");
+      return;
+    }
+    if (state.pending.has(id)) return;
+    state.pending.add(id);
+    if (button) button.disabled = true;
+    const favorite = favoriteById(id);
+    try {
+      const result = await api(`/api/order/favorites/${id}`, {
+        method: favorite ? "DELETE" : "PUT",
+        ...(favorite ? {} : { body: JSON.stringify({ merchantId: Number(merchantId) }) })
+      });
+      if (result.code !== 0) {
+        toast(result.message || "收藏操作失败", "er");
+        return;
+      }
+      if (favorite) state.items = state.items.filter(item => Number(item.dishId) !== id);
+      else if (result.data) state.items = [...state.items.filter(item => Number(item.dishId) !== id), result.data];
+      else {
+        await loadFavorites();
+        return;
+      }
+      renderFavorites();
+      syncFavoriteButtons();
+      document.dispatchEvent(new CustomEvent("favorite-dishes:updated"));
+      toast(favorite ? "已取消收藏" : "已加入收藏", "ok");
+    } finally {
+      state.pending.delete(id);
+      if (button?.isConnected) button.disabled = false;
+    }
+  }
+
+  async function addFavoriteToCart(dishId) {
+    const item = favoriteById(dishId);
+    if (!item || item.available !== true || Number(item.stockLeft) <= 0) {
+      toast(item?.reason || "这道菜目前不可售", "er");
+      return;
+    }
+    if (Object.keys(getCart()).length && Number(getMerchant()) !== Number(item.merchantId)) {
+      toast("当前购物车属于其他窗口，请先清空后再添加", "er");
+      return;
+    }
+    const dishes = await prepareMerchant(Number(item.merchantId));
+    if (!dishes) return;
+    if (canAcceptOrders && !await canAcceptOrders()) {
+      toast("窗口当前未营业，暂不能加入购物车", "er");
+      return;
+    }
+    const dish = dishes.find(entry => Number(entry.dishId) === Number(dishId));
+    if (!dish || dish.available === false || Number(dish.stockLeft) <= 0) {
+      await loadFavorites();
+      toast("菜品库存或售卖状态已变化，请刷新收藏列表", "er");
+      return;
+    }
+    const remaining = Math.max(0, Math.min(MAX_ITEM_QUANTITY, Number(dish.stockLeft)) - Number(getCart()[dishId] || 0));
+    if (!remaining) {
+      toast("购物车中的数量已达到当前库存", "er");
+      return;
+    }
+    const added = addCart(Number(dishId), 1);
+    if (added > 0) {
+      toast(`已加入购物车：${dish.dishName}`, "ok");
+      onCartAdded();
+    } else toast("这道菜暂时无法加入购物车", "er");
+  }
+
+  document.addEventListener("click", event => {
+    const favorite = event.target.closest("[data-favorite-dish]");
+    if (favorite) {
+      event.preventDefault();
+      toggleFavorite(favorite.dataset.favoriteDish, favorite.dataset.favoriteMerchant, favorite);
+      return;
+    }
+    if (event.target.closest("[data-favorite-login]")) { window.showLogin?.(); return; }
+    const add = event.target.closest("[data-favorite-add]");
+    if (add) addFavoriteToCart(add.dataset.favoriteAdd);
+    if (event.target.closest("[data-favorite-refresh]")) loadFavorites();
+  });
+
+  return {
+    favoriteButtonHtml,
+    loadFavorites,
+    renderFavorites,
+    clear() {
+      ++state.request;
+      state.items = [];
+      state.pending.clear();
+      renderFavorites();
+      syncFavoriteButtons();
+    }
+  };
+}

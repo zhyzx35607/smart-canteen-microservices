@@ -1,0 +1,13 @@
+.profile-favorites{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--b)}
+.favorite-dishes-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.favorite-dishes-heading h3{margin:0 0 4px}
+.favorite-dishes-heading p,.favorite-dish-meta,.favorite-dish-reason{margin:0;color:var(--tl);font-size:.86em;line-height:1.5}
+.profile-favorites [data-favorite-list]{display:grid;gap:10px}
+.favorite-dish-card{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px;border:1px solid var(--b);border-radius:var(--rs);background:#fff}
+.favorite-dish-info{min-width:0}
+.favorite-dish-info h3{margin:0 0 5px;font-size:1rem}
+.favorite-dish-meta+.favorite-dish-meta{margin-top:3px}
+.favorite-dish-reason{margin-top:4px;color:#9b4a37}
+.favorite-dish-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-shrink:0}
+.favorite-dish-actions button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:600px){.favorite-dish-card{align-items:flex-start;flex-direction:column}.favorite-dish-actions{width:100%;justify-content:flex-start;flex-wrap:wrap}.favorite-dishes-heading{align-items:center}}

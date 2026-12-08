@@ -14,6 +14,7 @@ NODE_MODULES_WERE_PRESENT=0
 DIST_WAS_PRESENT=0
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
+SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
 SERVICE_PIDS=()
 MENU_PID=""
 
@@ -256,7 +257,7 @@ if [[ ! -f "$ROOT/canteen-backend/canteen-user/target/canteen-user-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-pickup/target/canteen-pickup-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-gateway/target/canteen-gateway-1.0.0.jar" ]]; then
   (cd "$ROOT/canteen-backend" && mvn --batch-mode --no-transfer-progress \
-    -DskipTests package)
+    -Dmaven.repo.local="$SMOKE_MAVEN_REPO" -DskipTests package)
 else
   echo "使用已打包的 Java 服务。"
 fi

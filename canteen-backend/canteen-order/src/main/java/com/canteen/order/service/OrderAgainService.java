@@ -10,6 +10,7 @@ import com.canteen.order.entity.Order;
 import com.canteen.order.entity.OrderItem;
 import com.canteen.order.feign.MenuDishClient;
 import com.canteen.order.feign.MenuInventoryClient;
+import com.canteen.order.feign.MenuMerchantClient;
 import com.canteen.order.mapper.FavoriteDishMapper;
 import com.canteen.order.mapper.OrderItemMapper;
 import com.canteen.order.mapper.OrderMapper;
@@ -33,6 +34,7 @@ public class OrderAgainService {
     private final OrderItemMapper orderItemMapper;
     private final MenuDishClient menuDishClient;
     private final MenuInventoryClient menuInventoryClient;
+    private final MenuMerchantClient menuMerchantClient;
 
     public List<FavoriteVO> listFavorites(Long userId) {
         requireUser(userId);
@@ -140,17 +142,46 @@ public class OrderAgainService {
     private FavoriteVO favoriteView(FavoriteDish favorite) {
         MenuDishClient.DishInfo dish = getDish(favorite.getDishId());
         CurrentAvailability availability = currentAvailability(dish, favorite.getMerchantId());
+        MenuMerchantClient.MerchantInfo merchant = getMerchant(favorite.getMerchantId());
+        boolean acceptingOrders = isWindowAcceptingOrders(favorite.getMerchantId());
+        if (availability.available() && !acceptingOrders) {
+            availability = new CurrentAvailability(availability.stockLeft(), false, availability.availabilityFrom(),
+                    availability.availabilityUntil(), "WINDOW_CLOSED", "窗口当前未营业或暂停接单");
+        }
 
         FavoriteVO response = new FavoriteVO();
         response.setDishId(favorite.getDishId());
         response.setMerchantId(favorite.getMerchantId());
+        response.setMerchantName(merchant == null ? null : merchant.getName());
         response.setDishName(dish != null && dish.getName() != null && !dish.getName().isBlank()
                 ? dish.getName() : favorite.getDishNameSnapshot());
-        response.setCurrentPriceCents(dish == null || dish.getPriceCents() == null ? 0 : dish.getPriceCents());
+        response.setCurrentPriceCents(dish == null ? null : dish.getPriceCents());
         response.setStockLeft(availability.stockLeft());
         response.setAvailable(availability.available());
+        response.setAvailabilityStatus(availability.status());
+        response.setAvailabilityFrom(availability.availabilityFrom());
+        response.setAvailabilityUntil(availability.availabilityUntil());
         response.setReason(availability.reason());
         return response;
+    }
+
+    private MenuMerchantClient.MerchantInfo getMerchant(Long merchantId) {
+        var response = menuMerchantClient.getMerchant(merchantId);
+        if (response == null || response.getCode() != ResultCode.SUCCESS.getCode()) {
+            if (response != null && response.getCode() == ResultCode.MENU_MERCHANT_NOT_FOUND.getCode()) return null;
+            if (response == null) throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+            throw new BusinessException(response.getCode(), response.getMessage());
+        }
+        return response.getData();
+    }
+
+    private boolean isWindowAcceptingOrders(Long merchantId) {
+        var response = menuMerchantClient.getWindowHours(merchantId);
+        if (response == null || response.getCode() != ResultCode.SUCCESS.getCode() || response.getData() == null) {
+            if (response == null) throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+            throw new BusinessException(response.getCode(), response.getMessage());
+        }
+        return Boolean.TRUE.equals(response.getData().getAcceptingOrders());
     }
 
     private MenuDishClient.DishInfo getDish(Long dishId) {
@@ -168,39 +199,44 @@ public class OrderAgainService {
     }
 
     private CurrentAvailability currentAvailability(MenuDishClient.DishInfo dish, Long expectedMerchantId) {
-        if (dish == null) return new CurrentAvailability(0, false, "DISCONTINUED", "菜品已下架或已删除");
-        if (expectedMerchantId != null && dish.getMerchantId() != null
-                && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
-            return new CurrentAvailability(0, false, "NOT_ON_SALE", "菜品已不属于原窗口");
-        }
-        if (!Integer.valueOf(1).equals(dish.getOnShelf())) {
-            return new CurrentAvailability(0, false, "NOT_ON_SALE", "菜品已停售");
-        }
+        if (dish == null) return new CurrentAvailability(0, false, null, null, "DISCONTINUED", "菜品已下架或已删除");
 
         MenuInventoryClient.InventoryInfo inventory;
         try {
             var response = menuInventoryClient.getInventory(dish.getId());
             if (response == null) throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
             if (response.getCode() == ResultCode.MENU_DISH_NOT_FOUND.getCode()) {
-                return new CurrentAvailability(0, false, "OUT_OF_STOCK", "今日没有可售库存");
+                return new CurrentAvailability(0, false, null, null, "OUT_OF_STOCK", "今日没有可售库存");
             }
             if (response.getCode() != ResultCode.SUCCESS.getCode()) {
                 throw new BusinessException(response.getCode(), response.getMessage());
             }
             inventory = response.getData();
         } catch (FeignException.BadRequest missingInventory) {
-            return new CurrentAvailability(0, false, "OUT_OF_STOCK", "今日没有可售库存");
+            return new CurrentAvailability(0, false, null, null, "OUT_OF_STOCK", "今日没有可售库存");
         }
-        if (inventory == null) return new CurrentAvailability(0, false, "OUT_OF_STOCK", "今日没有可售库存");
+        if (inventory == null) return new CurrentAvailability(0, false, null, null, "OUT_OF_STOCK", "今日没有可售库存");
 
         int stockLeft = inventory.getStockLeft() == null ? 0 : Math.max(0, inventory.getStockLeft());
+        var availabilityFrom = inventory.getAvailabilityFrom();
+        var availabilityUntil = inventory.getAvailabilityUntil();
+        if (expectedMerchantId != null && dish.getMerchantId() != null
+                && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
+            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
+                    "NOT_ON_SALE", "菜品已不属于原窗口");
+        }
+        if (!Integer.valueOf(1).equals(dish.getOnShelf())) {
+            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
+                    "NOT_ON_SALE", "菜品已停售");
+        }
         if (Boolean.TRUE.equals(inventory.getSoldOut()) || stockLeft == 0) {
-            return new CurrentAvailability(stockLeft, false, "SOLD_OUT", "今日已售罄");
+            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil, "SOLD_OUT", "今日已售罄");
         }
         if (!Boolean.TRUE.equals(inventory.getAvailable())) {
-            return new CurrentAvailability(stockLeft, false, "OUT_OF_SUPPLY_WINDOW", "当前不在供应时段");
+            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
+                    "OUT_OF_SUPPLY_WINDOW", "当前不在供应时段");
         }
-        return new CurrentAvailability(stockLeft, true, "AVAILABLE", null);
+        return new CurrentAvailability(stockLeft, true, availabilityFrom, availabilityUntil, "AVAILABLE", null);
     }
 
     private static void requireUser(Long userId) {
@@ -209,6 +245,8 @@ public class OrderAgainService {
         }
     }
 
-    private record CurrentAvailability(int stockLeft, boolean available, String status, String reason) {
+    private record CurrentAvailability(int stockLeft, boolean available,
+                                       java.time.LocalTime availabilityFrom, java.time.LocalTime availabilityUntil,
+                                       String status, String reason) {
     }
 }

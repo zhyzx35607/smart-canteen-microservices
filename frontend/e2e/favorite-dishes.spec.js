@@ -1,0 +1,196 @@
+import { execFileSync } from "node:child_process";
+import { expect, test } from "@playwright/test";
+
+const apiBase = process.env.E2E_API_BASE_URL || "http://localhost:8080";
+const mysqlContainer = process.env.MYSQL_CONTAINER || "canteen-mysql";
+const dishIds = [1, 2, 3];
+const availableDishId = 1;
+const changedDishId = 2;
+const otherUserDishId = 3;
+const merchantId = 1;
+const changedPriceCents = 2468;
+
+function mysql(sql) {
+  const password = process.env.MYSQL_PASSWORD;
+  if (!password) throw new Error("收藏冒烟测试需要 MYSQL_PASSWORD。");
+  return execFileSync("docker", [
+    "exec", "-i", "-e", "MYSQL_PWD", mysqlContainer, "mysql", "-uroot", "-N", "-B"
+  ], {
+    encoding: "utf8",
+    input: sql,
+    env: { ...process.env, MYSQL_PWD: password }
+  }).trim();
+}
+
+function auth(token) {
+  return { Authorization: `Bearer ${token}` };
+}
+
+async function register(request, nickname) {
+  const phone = `139${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
+  const password = `Favorite-${String(Date.now()).slice(-10)}`;
+  const response = await request.post(`${apiBase}/api/user/auth/register`, {
+    data: { phone, password, nickname }
+  });
+  const result = await response.json();
+  expect(result.code).toBe(0);
+  return { phone, password, userId: Number(result.data.userId), accessToken: result.data.accessToken };
+}
+
+async function login(page, account) {
+  await page.locator("#btn-login-out").click();
+  await page.locator("#l-phone").fill(account.phone);
+  await page.locator("#l-pass").fill(account.password);
+  await page.locator("#login-form button").click();
+  await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
+}
+
+async function favoriteFromDishDetail(page, dishId) {
+  const card = page.locator("#dish-grid .dc").filter({
+    has: page.locator(`[data-favorite-dish="${dishId}"]`)
+  });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "营养与食材详情" }).click();
+  const detailFavorite = page.locator(`#dish-detail-content [data-favorite-dish="${dishId}"]`);
+  await detailFavorite.click();
+  await expect(detailFavorite).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#dish-detail-content button").filter({ hasText: "完成" }).click();
+  await expect(card.locator(`[data-favorite-dish="${dishId}"]`)).toHaveAttribute("aria-pressed", "true");
+}
+
+test("真实服务按账号保存收藏，重新登录后展示当前价格和售卖状态并加入购物车", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const originalDishes = {};
+  const originalInventory = {};
+  for (const id of dishIds) {
+    const dish = await (await request.get(`${apiBase}/api/menu/dishes/${id}`)).json();
+    expect(dish.code).toBe(0);
+    originalDishes[id] = dish.data;
+    const inventory = await (await request.get(`${apiBase}/api/menu/inventory/${id}`)).json();
+    expect(inventory.code).toBe(0);
+    originalInventory[id] = inventory.data;
+  }
+
+  const reasonTag = `favorite-smoke-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  let merchantToken;
+  let diner;
+  let otherDiner;
+  let merchant;
+  let userContext;
+  let otherContext;
+
+  try {
+    diner = await register(request, "收藏冒烟顾客甲");
+    otherDiner = await register(request, "收藏冒烟顾客乙");
+    merchant = await register(request, "收藏冒烟窗口");
+    mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=${merchantId} WHERE id=${merchant.userId}`);
+    const merchantLogin = await request.post(`${apiBase}/api/user/auth/login`, {
+      data: { phone: merchant.phone, password: merchant.password, loginType: "password" }
+    });
+    const merchantLoginResult = await merchantLogin.json();
+    expect(merchantLoginResult.code).toBe(0);
+    merchantToken = merchantLoginResult.data.accessToken;
+
+    for (const id of dishIds) {
+      const stock = await request.put(`${apiBase}/api/menu/inventory/${id}/quantity`, {
+        headers: auth(merchantToken),
+        data: { stockLeft: 6, reason: `${reasonTag}-准备库存` }
+      });
+      expect((await stock.json()).code).toBe(0);
+      const available = await request.put(`${apiBase}/api/menu/inventory/${id}/sold-out`, {
+        headers: auth(merchantToken),
+        data: { soldOut: false, reason: `${reasonTag}-准备售卖` }
+      });
+      expect((await available.json()).code).toBe(0);
+    }
+
+    userContext = await browser.newContext();
+    const page = await userContext.newPage();
+    await page.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
+    await page.goto("/user.html");
+    await login(page, diner);
+
+    await favoriteFromDishDetail(page, availableDishId);
+    await favoriteFromDishDetail(page, changedDishId);
+    const dinerFavorites = await (await request.get(`${apiBase}/api/order/favorites`, {
+      headers: auth(diner.accessToken)
+    })).json();
+    expect(dinerFavorites.code).toBe(0);
+    expect(dinerFavorites.data.map(item => Number(item.dishId)).sort()).toEqual([availableDishId, changedDishId]);
+
+    otherContext = await browser.newContext();
+    const otherPage = await otherContext.newPage();
+    await otherPage.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
+    await otherPage.goto("/user.html");
+    await login(otherPage, otherDiner);
+    await otherPage.locator('[data-tab="profile"]').click();
+    await expect(otherPage.locator("#favorite-list")).toContainText("还没有收藏菜品");
+    await otherPage.locator('[data-tab="menu"]').click();
+    await favoriteFromDishDetail(otherPage, otherUserDishId);
+    const otherFavorites = await (await request.get(`${apiBase}/api/order/favorites`, {
+      headers: auth(otherDiner.accessToken)
+    })).json();
+    expect(otherFavorites.code).toBe(0);
+    expect(otherFavorites.data.map(item => Number(item.dishId))).toEqual([otherUserDishId]);
+    await otherPage.locator('[data-tab="profile"]').click();
+    await expect(otherPage.locator("#favorite-list [data-favorite-card]")).toHaveCount(1);
+    await expect(otherPage.locator(`#favorite-list [data-favorite-card="${otherUserDishId}"]`)).toBeVisible();
+
+    await page.locator("#btn-login-out").click();
+    await expect(page.locator("#btn-login-out")).toHaveText("登录");
+    await page.reload();
+    await login(page, diner);
+    await page.locator('[data-tab="profile"]').click();
+    const changedCard = page.locator(`#favorite-list [data-favorite-card="${changedDishId}"]`);
+    await expect(changedCard).toBeVisible();
+    await expect(changedCard).toContainText(`当前价格 ¥${(originalDishes[changedDishId].priceCents / 100).toFixed(2)}`);
+    await expect(page.locator(`#favorite-list [data-favorite-card="${otherUserDishId}"]`)).toHaveCount(0);
+
+    const changedDish = { ...originalDishes[changedDishId], priceCents: changedPriceCents };
+    const priceUpdate = await request.put(`${apiBase}/api/menu/dishes/${changedDishId}`, {
+      headers: auth(merchantToken), data: changedDish
+    });
+    expect((await priceUpdate.json()).code).toBe(0);
+    const soldOut = await request.put(`${apiBase}/api/menu/inventory/${changedDishId}/sold-out`, {
+      headers: auth(merchantToken),
+      data: { soldOut: true, reason: `${reasonTag}-售罄` }
+    });
+    expect((await soldOut.json()).code).toBe(0);
+
+    await page.locator('[data-tab="menu"]').click();
+    await page.locator('[data-tab="profile"]').click();
+    await expect(changedCard).toContainText(`当前价格 ¥${(changedPriceCents / 100).toFixed(2)}`);
+    await expect(changedCard).toContainText("已售罄");
+    await expect(changedCard.locator(`[data-favorite-add="${changedDishId}"]`)).toBeDisabled();
+    const availableCard = page.locator(`#favorite-list [data-favorite-card="${availableDishId}"]`);
+    await expect(availableCard).toContainText("可售");
+    await availableCard.locator(`[data-favorite-add="${availableDishId}"]`).click();
+    await expect(page.locator("#cart-count")).toHaveText("1");
+    await expect(page.locator("#cart-items")).toContainText(originalDishes[availableDishId].dishName || "麻婆豆腐");
+  } finally {
+    if (merchantToken) {
+      for (const id of dishIds) {
+        await request.put(`${apiBase}/api/menu/dishes/${id}`, {
+          headers: auth(merchantToken), data: originalDishes[id]
+        }).catch(() => {});
+        await request.put(`${apiBase}/api/menu/inventory/${id}/quantity`, {
+          headers: auth(merchantToken),
+          data: { stockLeft: Number(originalInventory[id].stockLeft), reason: `${reasonTag}-恢复库存` }
+        }).catch(() => {});
+        await request.put(`${apiBase}/api/menu/inventory/${id}/sold-out`, {
+          headers: auth(merchantToken),
+          data: { soldOut: Boolean(originalInventory[id].soldOut), reason: `${reasonTag}-恢复售卖状态` }
+        }).catch(() => {});
+      }
+    }
+    const userIds = [diner?.userId, otherDiner?.userId, merchant?.userId].filter(Boolean).join(",") || "0";
+    mysql(`
+      DELETE FROM canteen_order.user_favorite_dish WHERE user_id IN (${userIds});
+      DELETE FROM canteen_menu.inventory_adjustment WHERE reason LIKE '${reasonTag}%';
+      DELETE FROM canteen_user.refresh_token WHERE user_id IN (${userIds});
+      DELETE FROM canteen_user.\`user\` WHERE id IN (${userIds});
+    `);
+    await userContext?.close().catch(() => {});
+    await otherContext?.close().catch(() => {});
+  }
+});

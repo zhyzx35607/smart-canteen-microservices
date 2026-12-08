@@ -1,116 +1,9 @@
 const MAX_ITEM_QUANTITY = 100;
 
 export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, addCart, onCartAdded }) {
-  const state = { favorites: [], review: null, added: [], failed: [] };
-  const favoriteById = dishId => state.favorites.find(item => Number(item.dishId) === Number(dishId));
+  const state = { review: null, added: [], failed: [] };
   const itemKey = item => item.sourceOrderItemId ?? item.dishId;
   const money = cents => `¥${(Number(cents || 0) / 100).toFixed(2)}`;
-
-  function syncFavoriteButtons() {
-    document.querySelectorAll(".order-again-favorite-toggle").forEach(button => {
-      const favorite = favoriteById(button.dataset.favoriteDish);
-      const label = button.getAttribute("aria-label").replace(/^取消收藏|^收藏/, "");
-      button.textContent = favorite ? "★ 已收藏" : "☆ 收藏常点菜";
-      button.setAttribute("aria-pressed", String(Boolean(favorite)));
-      button.setAttribute("aria-label", `${favorite ? "取消收藏" : "收藏"}${label}`);
-    });
-  }
-
-  function favoriteButtonHtml(dishId, merchantId, name = "菜品") {
-    const favorite = favoriteById(dishId);
-    const label = escapeText(name);
-    return `<button class="bt bt-o bt-sm order-again-favorite-toggle" type="button" data-favorite-dish="${Number(dishId)}" data-favorite-merchant="${Number(merchantId)}" aria-label="${favorite ? "取消收藏" : "收藏"}${label}" aria-pressed="${favorite ? "true" : "false"}">${favorite ? "★ 已收藏" : "☆ 收藏常点菜"}</button>`;
-  }
-
-  async function loadFavorites() {
-    if (!hasUser()) {
-      state.favorites = [];
-      renderFavorites();
-      return;
-    }
-    const result = await api("/api/order/favorites");
-    if (result.code !== 0) {
-      toast(result.message || "常点菜加载失败", "er");
-      return;
-    }
-    state.favorites = Array.isArray(result.data) ? result.data : [];
-    renderFavorites();
-    syncFavoriteButtons();
-  }
-
-  async function toggleFavorite(dishId, merchantId) {
-    if (!hasUser()) {
-      window.showLogin?.();
-      toast("登录后可按账号保存常点菜", "er");
-      return;
-    }
-    const favorite = favoriteById(dishId);
-    const result = await api(`/api/order/favorites/${Number(dishId)}`, {
-      method: favorite ? "DELETE" : "PUT",
-      ...(favorite ? {} : { body: JSON.stringify({ merchantId: Number(merchantId) }) })
-    });
-    if (result.code !== 0) {
-      toast(result.message || "收藏操作失败", "er");
-      return;
-    }
-    if (favorite) state.favorites = state.favorites.filter(item => Number(item.dishId) !== Number(dishId));
-    else if (result.data) {
-      state.favorites = state.favorites.filter(item => Number(item.dishId) !== Number(dishId));
-      state.favorites.push(result.data);
-    } else await loadFavorites();
-    renderFavorites();
-    syncFavoriteButtons();
-    document.dispatchEvent(new CustomEvent("order-again:favorites-updated"));
-    toast(favorite ? "已取消收藏" : "已加入常点菜", "ok");
-  }
-
-  function renderFavorites() {
-    const root = document.getElementById("favorite-list");
-    if (!root) return;
-    if (!hasUser()) {
-      root.innerHTML = '<div class="em"><div class="ic">🔐</div><p>登录后即可保存并查看自己的常点菜。</p><button class="bt bt-p bt-sm" type="button" data-favorite-login>登录</button></div>';
-      return;
-    }
-    if (!state.favorites.length) {
-      root.innerHTML = '<div class="em"><div class="ic">☆</div><p>还没有收藏菜品。可在今日菜单或历史订单详情中收藏常点菜。</p></div>';
-      return;
-    }
-    root.innerHTML = state.favorites.map(item => {
-      const available = item.available === true && Number(item.stockLeft) > 0;
-      const reason = item.reason ? `<p class="order-again-reason">${escapeText(item.reason)}</p>` : "";
-      return `<article class="order-again-favorite" data-favorite-card="${Number(item.dishId)}">
-        <div><h3>${escapeText(item.dishName || "菜品")}</h3><p class="order-again-meta">${money(item.currentPriceCents)} · ${available ? `库存 ${Number(item.stockLeft)}` : "当前不可售"}</p>${reason}</div>
-        <div class="order-again-actions">${favoriteButtonHtml(item.dishId, item.merchantId, item.dishName || "菜品")}
-          <button class="bt bt-p bt-sm" type="button" data-favorite-add="${Number(item.dishId)}" ${available ? "" : "disabled"}>加入购物车</button>
-        </div>
-      </article>`;
-    }).join("");
-  }
-
-  async function addFavoriteToCart(dishId) {
-    const item = favoriteById(dishId);
-    if (!item || item.available !== true || Number(item.stockLeft) <= 0) {
-      toast(item?.reason || "这道菜目前不可售", "er");
-      return;
-    }
-    if (Object.keys(getCart()).length && Number(getMerchant()) !== Number(item.merchantId)) {
-      toast("当前购物车属于其他窗口，请先清空后再添加", "er");
-      return;
-    }
-    const dishes = await prepareMerchant(Number(item.merchantId));
-    if (!dishes) return;
-    const dish = dishes.find(entry => Number(entry.dishId) === Number(dishId));
-    if (!dish || dish.available === false || Number(dish.stockLeft) <= 0) {
-      await loadFavorites();
-      toast("菜品库存或销售状态已变化，请重新查看常点菜", "er");
-      return;
-    }
-    const added = addCart(Number(dishId), 1);
-    if (added > 0) {
-      toast(`已加入购物车：${dish.dishName}`, "ok");
-      onCartAdded();
-    } else toast("购物车数量已达到当前库存", "er");
-  }
 
   async function openReview(orderId) {
     if (!hasUser()) {
@@ -244,22 +137,10 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
   }
 
   function clear() {
-    state.favorites = [];
     closeReview();
-    renderFavorites();
   }
 
   document.addEventListener("click", event => {
-    const favorite = event.target.closest("[data-favorite-dish]");
-    if (favorite) {
-      event.preventDefault();
-      toggleFavorite(favorite.dataset.favoriteDish, favorite.dataset.favoriteMerchant);
-      return;
-    }
-    const login = event.target.closest("[data-favorite-login]");
-    if (login) { window.showLogin?.(); return; }
-    const add = event.target.closest("[data-favorite-add]");
-    if (add) { addFavoriteToCart(add.dataset.favoriteAdd); return; }
     const again = event.target.closest("[data-order-again]");
     if (again) { openReview(again.dataset.orderAgain); return; }
     if (event.target.closest("[data-again-close]")) { closeReview(); return; }
@@ -286,7 +167,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
     if (input) setQuantity(input.dataset.againQty, input.value, false);
   });
 
-  return { favoriteButtonHtml, loadFavorites, renderFavorites, openReview, clear };
+  return { openReview, clear };
 }
 
 function escapeText(value) {
