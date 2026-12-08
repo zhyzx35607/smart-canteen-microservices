@@ -166,17 +166,31 @@ class OrderControllerTest {
     }
 
     @Test
+    @DisplayName("GET /orders/{id}/again - 返回复购确认所需的价格和库存状态")
     void orderAgainPreviewReceivesAuthenticatedUser() throws Exception {
+        OrderAgainVO.Item item = new OrderAgainVO.Item();
+        item.setDishId(7L);
+        item.setDishName("白切鸡");
+        item.setOriginalPriceCents(1800);
+        item.setCurrentPriceCents(2200);
+        item.setPriceChanged(true);
+        item.setAvailabilityStatus("AVAILABLE");
+        item.setOriginalQuantity(2);
+        item.setSelectedQuantity(2);
         OrderAgainVO preview = new OrderAgainVO();
         preview.setSourceOrderId(91L);
         preview.setMerchantId(2L);
-        preview.setItems(List.of());
+        preview.setItems(List.of(item));
         when(orderAgainService.previewOrderAgain(42L, 91L)).thenReturn(preview);
 
         mockMvc.perform(get("/orders/91/again").header("X-User-Id", "42"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.sourceOrderId").value(91))
-                .andExpect(jsonPath("$.data.merchantId").value(2));
+                .andExpect(jsonPath("$.data.merchantId").value(2))
+                .andExpect(jsonPath("$.data.items[0].originalPriceCents").value(1800))
+                .andExpect(jsonPath("$.data.items[0].currentPriceCents").value(2200))
+                .andExpect(jsonPath("$.data.items[0].priceChanged").value(true))
+                .andExpect(jsonPath("$.data.items[0].availabilityStatus").value("AVAILABLE"));
 
         verify(orderAgainService).previewOrderAgain(42L, 91L);
     }

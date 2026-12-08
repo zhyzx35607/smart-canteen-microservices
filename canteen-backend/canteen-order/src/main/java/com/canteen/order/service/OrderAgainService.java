@@ -100,39 +100,40 @@ public class OrderAgainService {
         List<OrderItem> orderItems = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
                 .eq(OrderItem::getOrderId, orderId)
                 .orderByAsc(OrderItem::getId));
-        var aggregated = new LinkedHashMap<Long, OrderAgainVO.Item>();
-        var orderedQuantities = new LinkedHashMap<Long, Integer>();
-        var snapshots = new LinkedHashMap<Long, String>();
+        var orderedItems = new LinkedHashMap<Long, OrderAgainVO.Item>();
         for (OrderItem orderItem : orderItems) {
             long dishId = orderItem.getDishId();
-            orderedQuantities.merge(dishId, orderItem.getQuantity(), Math::addExact);
-            snapshots.putIfAbsent(dishId, orderItem.getDishNameSnapshot());
-        }
-
-        for (var entry : orderedQuantities.entrySet()) {
-            MenuDishClient.DishInfo dish = getDish(entry.getKey());
+            MenuDishClient.DishInfo dish = getDish(dishId);
             String name = dish != null && dish.getName() != null && !dish.getName().isBlank()
-                    ? dish.getName() : snapshots.getOrDefault(entry.getKey(), "已下架菜品");
+                    ? dish.getName() : orderItem.getDishNameSnapshot() == null
+                    ? "已下架菜品" : orderItem.getDishNameSnapshot();
             CurrentAvailability availability = currentAvailability(dish, order.getMerchantId());
+            Integer currentPrice = dish == null ? null : dish.getPriceCents();
+            Integer originalPrice = orderItem.getUnitPrice();
+            int originalQuantity = orderItem.getQuantity() == null ? 0 : orderItem.getQuantity();
 
             OrderAgainVO.Item item = new OrderAgainVO.Item();
-            item.setDishId(entry.getKey());
+            item.setSourceOrderItemId(orderItem.getId());
+            item.setDishId(dishId);
             item.setDishName(name);
-            item.setCurrentPriceCents(dish == null || dish.getPriceCents() == null ? 0 : dish.getPriceCents());
+            item.setOriginalPriceCents(originalPrice);
+            item.setCurrentPriceCents(currentPrice);
+            item.setPriceChanged(originalPrice != null && currentPrice != null && !originalPrice.equals(currentPrice));
             item.setStockLeft(availability.stockLeft());
             item.setAvailable(availability.available());
+            item.setAvailabilityStatus(availability.status());
             item.setReason(availability.reason());
-            item.setOriginalQuantity(entry.getValue());
-            item.setOrderedQuantity(entry.getValue());
+            item.setOriginalQuantity(originalQuantity);
+            item.setOrderedQuantity(originalQuantity);
             item.setSelectedQuantity(availability.available()
-                    ? Math.min(100, Math.min(entry.getValue(), availability.stockLeft())) : 0);
-            aggregated.put(entry.getKey(), item);
+                    ? Math.min(100, Math.min(originalQuantity, availability.stockLeft())) : 0);
+            orderedItems.put(orderItem.getId(), item);
         }
 
         OrderAgainVO response = new OrderAgainVO();
         response.setSourceOrderId(order.getId());
         response.setMerchantId(order.getMerchantId());
-        response.setItems(new ArrayList<>(aggregated.values()));
+        response.setItems(new ArrayList<>(orderedItems.values()));
         return response;
     }
 
@@ -167,13 +168,13 @@ public class OrderAgainService {
     }
 
     private CurrentAvailability currentAvailability(MenuDishClient.DishInfo dish, Long expectedMerchantId) {
-        if (dish == null) return new CurrentAvailability(0, false, "菜品已下架");
+        if (dish == null) return new CurrentAvailability(0, false, "DISCONTINUED", "菜品已下架或已删除");
         if (expectedMerchantId != null && dish.getMerchantId() != null
                 && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
-            return new CurrentAvailability(0, false, "菜品已不属于原窗口");
+            return new CurrentAvailability(0, false, "NOT_ON_SALE", "菜品已不属于原窗口");
         }
         if (!Integer.valueOf(1).equals(dish.getOnShelf())) {
-            return new CurrentAvailability(0, false, "菜品已停售");
+            return new CurrentAvailability(0, false, "NOT_ON_SALE", "菜品已停售");
         }
 
         MenuInventoryClient.InventoryInfo inventory;
@@ -181,25 +182,25 @@ public class OrderAgainService {
             var response = menuInventoryClient.getInventory(dish.getId());
             if (response == null) throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
             if (response.getCode() == ResultCode.MENU_DISH_NOT_FOUND.getCode()) {
-                return new CurrentAvailability(0, false, "今日没有可售库存");
+                return new CurrentAvailability(0, false, "OUT_OF_STOCK", "今日没有可售库存");
             }
             if (response.getCode() != ResultCode.SUCCESS.getCode()) {
                 throw new BusinessException(response.getCode(), response.getMessage());
             }
             inventory = response.getData();
         } catch (FeignException.BadRequest missingInventory) {
-            return new CurrentAvailability(0, false, "今日没有可售库存");
+            return new CurrentAvailability(0, false, "OUT_OF_STOCK", "今日没有可售库存");
         }
-        if (inventory == null) return new CurrentAvailability(0, false, "今日没有可售库存");
+        if (inventory == null) return new CurrentAvailability(0, false, "OUT_OF_STOCK", "今日没有可售库存");
 
         int stockLeft = inventory.getStockLeft() == null ? 0 : Math.max(0, inventory.getStockLeft());
         if (Boolean.TRUE.equals(inventory.getSoldOut()) || stockLeft == 0) {
-            return new CurrentAvailability(stockLeft, false, "今日已售罄");
+            return new CurrentAvailability(stockLeft, false, "SOLD_OUT", "今日已售罄");
         }
         if (!Boolean.TRUE.equals(inventory.getAvailable())) {
-            return new CurrentAvailability(stockLeft, false, "当前不在供应时段");
+            return new CurrentAvailability(stockLeft, false, "OUT_OF_SUPPLY_WINDOW", "当前不在供应时段");
         }
-        return new CurrentAvailability(stockLeft, true, null);
+        return new CurrentAvailability(stockLeft, true, "AVAILABLE", null);
     }
 
     private static void requireUser(Long userId) {
@@ -208,6 +209,6 @@ public class OrderAgainService {
         }
     }
 
-    private record CurrentAvailability(int stockLeft, boolean available, String reason) {
+    private record CurrentAvailability(int stockLeft, boolean available, String status, String reason) {
     }
 }
