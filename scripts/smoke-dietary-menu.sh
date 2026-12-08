@@ -12,6 +12,8 @@ COMPOSE_FILE="$RUN_DIR/compose.yaml"
 COMPOSE_STARTED=0
 NODE_MODULES_WERE_PRESENT=0
 DIST_WAS_PRESENT=0
+SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
+SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SERVICE_PIDS=()
 MENU_PID=""
 
@@ -278,13 +280,14 @@ if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
   echo "未找到 Playwright Chromium：$PLAYWRIGHT_CHROMIUM_PATH。请先安装 Chromium，或设置 PLAYWRIGHT_BROWSERS_PATH 指向已有浏览器。" >&2
   exit 1
 fi
-echo "正在运行商家维护到顾客下单的浏览器流程。"
-(cd "$ROOT/frontend" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "商家标注经忌口筛选进入购物车并完成下单取餐")
+echo "正在运行真实服务浏览器流程：$SMOKE_E2E_GREP。"
+(cd "$ROOT/frontend" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "$SMOKE_E2E_GREP")
 
-echo "正在重启菜单服务并核对已保存的标注。"
-stop_menu_service
-start_service canteen-menu "$MENU_PORT"
-curl -fsS "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" | python3 -c '
+if [[ "$SMOKE_VERIFY_DIETARY" == 1 ]]; then
+  echo "正在重启菜单服务并核对已保存的标注。"
+  stop_menu_service
+  start_service canteen-menu "$MENU_PORT"
+  curl -fsS "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" | python3 -c '
 import json, sys
 body = json.load(sys.stdin)
 assert body.get("code") == 0, body
@@ -297,3 +300,4 @@ assert clear.get("allergenInfoProvided") is True and "花生" not in (clear.get(
 assert unknown.get("allergenInfoProvided") is False, unknown
 print("菜单服务重启后，含花生、已声明不含花生和信息未提供的标注均已保留。")
 '
+fi
