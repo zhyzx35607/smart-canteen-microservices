@@ -1,6 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+usage() {
+  cat <<'EOF'
+用法：bash scripts/smoke-favorite-dishes.sh [选项]
+
+启动隔离的真实后端与点餐前端环境，验证菜品收藏、重新登录、加入购物车和售卖状态变化。
+
+选项：
+  -h, --help  显示此帮助并退出
+EOF
+}
+
+case "${1:-}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  "")
+    ;;
+  *)
+    printf '未知选项：%s\n' "$1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SPEC="$ROOT/frontend/e2e/favorite-dishes.spec.js"
 LAUNCHER="$ROOT/scripts/smoke-dietary-menu.sh"
