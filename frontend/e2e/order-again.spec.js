@@ -166,6 +166,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     const repricedLine = page.locator(`[data-again-dish="${changedPriceDishId}"]`);
     const soldOutLine = page.locator(`[data-again-dish="${soldOutDishId}"]`);
     await expect(normalLine).toContainText(`当前价 ¥${(originalDishes[normalDishId].priceCents / 100).toFixed(2)} / 份`);
+    await expect(normalLine).toContainText("规格：标准份");
     await expect(normalLine.locator("[data-again-qty]")).toHaveValue("2");
     await expect(repricedLine).toContainText(`原价 ¥${(originalDishes[changedPriceDishId].priceCents / 100).toFixed(2)}`);
     await expect(repricedLine).toContainText(`当前价 ¥${(changedPriceCents / 100).toFixed(2)} / 份`);
