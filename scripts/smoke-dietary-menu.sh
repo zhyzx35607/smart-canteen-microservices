@@ -212,7 +212,7 @@ stop_menu_service() {
   MENU_PID=""
 }
 
-echo "正在启动隔离的本地服务环境，执行忌口菜单冒烟验收。"
+echo "正在启动隔离的本地服务环境，执行真实浏览器冒烟验收。"
 COMPOSE_STARTED=1
 if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d nacos
@@ -281,7 +281,18 @@ if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
   exit 1
 fi
 echo "正在运行真实服务浏览器流程：$SMOKE_E2E_GREP。"
-(cd "$ROOT/frontend" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "$SMOKE_E2E_GREP")
+PLAYWRIGHT_TRACE_ARGS=()
+if [[ -n "${SMOKE_TRACE:-}" ]]; then
+  PLAYWRIGHT_TRACE_ARGS=(--trace "$SMOKE_TRACE")
+fi
+PLAYWRIGHT_OUTPUT_ARGS=()
+if [[ -n "${SMOKE_OUTPUT_DIR:-}" ]]; then
+  PLAYWRIGHT_OUTPUT_ARGS=(--output "$SMOKE_OUTPUT_DIR")
+fi
+(cd "$ROOT/frontend" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "$SMOKE_E2E_GREP" "${PLAYWRIGHT_TRACE_ARGS[@]}" "${PLAYWRIGHT_OUTPUT_ARGS[@]}")
+if [[ -n "${SMOKE_TRACE:-}" ]]; then
+  echo "浏览器操作记录已保存在：${SMOKE_OUTPUT_DIR:-frontend/test-results/}"
+fi
 
 if [[ "$SMOKE_VERIFY_DIETARY" == 1 ]]; then
   echo "正在重启菜单服务并核对已保存的标注。"

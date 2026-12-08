@@ -173,6 +173,22 @@
 
 学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态；商家通过 `PUT` 同一路径保存配置。工作日请求体示例及真实商家端到学生端验收步骤见 [`window-hours/`](window-hours/README.md)。本地服务启动方式见[本地快速开始](#快速开始--本地开发)，联动冒烟命令为：
 
+本地配置请求体使用 ISO 星期数字（周一为 1、周日为 7），每段时段各占一项。同一天可以配置午餐和晚餐等多个时段；完整的周一至周五午晚餐配置见 [`window-hours/工作日午晚餐配置.json`](window-hours/工作日午晚餐配置.json)。例如，下面为周一设置午餐和晚餐时段：
+
+```json
+{
+  "weeklyPeriods": [
+    { "dayOfWeek": 1, "openTime": "11:00", "closeTime": "14:00" },
+    { "dayOfWeek": 1, "openTime": "17:00", "closeTime": "20:00" }
+  ],
+  "paused": false,
+  "resumeAt": null,
+  "pauseReason": null
+}
+```
+
+将请求发给 `PUT /api/menu/merchants/{merchantId}/window-hours` 即可保存；没有列出的星期视为不营业。
+
 ```bash
 bash scripts/smoke-window-hours.sh
 ```
