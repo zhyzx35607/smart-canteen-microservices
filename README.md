@@ -104,6 +104,7 @@
 ├── LICENSE
 ├── deploy/docker-compose.yml
 ├── dietary-menu/                    # 忌口菜单示例与真实服务验收步骤
+├── order-again/                      # 历史订单复购示例与真实服务验收步骤
 ├── window-hours/                    # 窗口营业时间配置示例与联动验收说明
 ├── scripts/load_test_flash_sale.py
 ├── docs/                              # 设计文档
@@ -412,10 +413,10 @@ MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/e2e.sh http://localhost:8080
 
 ### 7. 运行订单复购冒烟脚本
 
-按上文启动基础设施和五个 Java 服务，并确保本地 `canteen-mysql` 容器可访问。脚本会通过真实网关和浏览器验证收藏按账号隔离、复购按新价格和库存限量、加入购物车以及原有结算流程。测试会取消并清理测试订单和账号，恢复示例菜品价格与库存，不会支付。
+在仓库根目录运行以下命令。脚本会启动隔离的 MySQL、Redis、Nacos、RocketMQ、五个 Java 服务和 Playwright 浏览器测试，无需手动启动本地服务或准备数据库密码。测试会验证收藏按账号隔离，以及历史订单在价格变化、菜品售罄时的预览、调整、加入购物车和现有下单流程；退出时会清理测试订单、账号和隔离环境，不会发起支付。需要 Docker Compose、JDK 17、Maven、Node.js 22 和 Playwright Chromium。
 
 ```bash
-MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/smoke_order_again.sh
+bash scripts/smoke-order-again.sh
 ```
 
 ---
@@ -633,7 +634,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
-| 常点菜与历史订单复购 | 真实服务和浏览器验证账号隔离、当前价格与库存、购物车及原有结算流程 | `MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/smoke_order_again.sh` |
+| 常点菜与历史订单复购 | 隔离启动真实服务和浏览器，验证账号隔离、正常/涨价/售罄菜品、购物车及原有下单流程 | `bash scripts/smoke-order-again.sh` |
 
 ### 测试文件明细
 

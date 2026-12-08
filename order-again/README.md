@@ -31,6 +31,6 @@
 bash scripts/smoke-order-again.sh
 ```
 
-脚本会在仓库内创建临时配置，启动隔离的 MySQL、Redis、Nacos、RocketMQ、五个 Java 服务和前端浏览器测试；正常退出或失败时会停止它启动的进程，并执行 `docker compose down --remove-orphans -v` 清理容器与卷。运行需要 Docker Compose、JDK 17、Maven、Node.js 22 和 Playwright Chromium。
+脚本会在仓库内创建临时配置，启动隔离的 MySQL、Redis、Nacos、RocketMQ、五个 Java 服务和前端浏览器测试；正常退出或失败时会停止它启动的进程，并执行 `docker compose down --remove-orphans -v` 清理容器与卷。运行不需要手动启动服务或提供数据库密码，需要 Docker Compose、JDK 17、Maven、Node.js 22 和 Playwright Chromium。
 
 相关前端构建、精简测试及 Java 检查命令见根目录 README 的「测试」章节和 `.github/workflows/ci.yml`。
