@@ -89,9 +89,19 @@ class DailyMenuServiceTest {
 
         DailyMenuItem declaredItem = new DailyMenuItem();
         declaredItem.setDishId(1L);
+        declaredItem.setStockLeft(5);
         DailyMenuItem unknownItem = new DailyMenuItem();
         unknownItem.setDishId(2L);
-        when(itemMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(declaredItem, unknownItem));
+        unknownItem.setStockLeft(5);
+        DailyMenuItem offShelfItem = new DailyMenuItem();
+        offShelfItem.setDishId(3L);
+        offShelfItem.setStockLeft(5);
+        DailyMenuItem soldOutItem = new DailyMenuItem();
+        soldOutItem.setDishId(4L);
+        soldOutItem.setStockLeft(0);
+        soldOutItem.setSoldOut(true);
+        when(itemMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(List.of(declaredItem, unknownItem, offShelfItem, soldOutItem));
 
         Dish declaredDish = new Dish();
         declaredDish.setName("Vegetarian bowl");
@@ -99,19 +109,39 @@ class DailyMenuServiceTest {
         declaredDish.setDietaryTags("vegetarian,gluten-free");
         declaredDish.setAllergens("");
         declaredDish.setAllergenInfoProvided(true);
+        declaredDish.setOnShelf(1);
         Dish unknownDish = new Dish();
         unknownDish.setName("Vegetarian soup");
         unknownDish.setPriceCents(700);
         unknownDish.setDietaryTags("vegetarian");
         unknownDish.setAllergenInfoProvided(false);
+        unknownDish.setOnShelf(1);
+        Dish offShelfDish = new Dish();
+        offShelfDish.setName("Unavailable bowl");
+        offShelfDish.setPriceCents(600);
+        offShelfDish.setDietaryTags("vegetarian");
+        offShelfDish.setAllergens("");
+        offShelfDish.setAllergenInfoProvided(true);
+        offShelfDish.setOnShelf(0);
+        Dish soldOutDish = new Dish();
+        soldOutDish.setName("Sold out bowl");
+        soldOutDish.setPriceCents(650);
+        soldOutDish.setDietaryTags("vegetarian");
+        soldOutDish.setAllergens("");
+        soldOutDish.setAllergenInfoProvided(true);
+        soldOutDish.setOnShelf(1);
         when(dishMapper.selectById(1L)).thenReturn(declaredDish);
         when(dishMapper.selectById(2L)).thenReturn(unknownDish);
+        when(dishMapper.selectById(3L)).thenReturn(offShelfDish);
+        when(dishMapper.selectById(4L)).thenReturn(soldOutDish);
 
         var safeOnly = service.getTodayMenu(1L, "vegetarian", "peanuts", false);
         var includingUnknown = service.getTodayMenu(1L, "vegetarian", "peanuts", true);
 
         assertEquals(List.of("Vegetarian bowl"), safeOnly.getItems().stream().map(i -> i.getDishName()).toList());
         assertEquals(2, includingUnknown.getItems().size());
+        assertFalse(includingUnknown.getItems().stream()
+                .anyMatch(i -> i.getDishName().equals("Unavailable bowl") || i.getDishName().equals("Sold out bowl")));
         assertFalse(includingUnknown.getItems().get(1).getAllergenInfoProvided());
         assertTrue(includingUnknown.getItems().get(0).getAllergenInfoProvided());
     }

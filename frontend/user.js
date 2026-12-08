@@ -236,6 +236,8 @@ function filteredDishes() {
     const tags = splitValues(dish.dietaryTags);
     const unknownAllergens = !allergenInfoProvided(dish);
     return dish.dishName.toLocaleLowerCase().includes(query)
+      // Allergen results are a shortcut into ordering, so only show items that can be ordered now.
+      && (!excludedAllergens.length || isDishAvailable(dish))
       && (!inStock || isDishAvailable(dish))
       && !excludedAllergens.some(allergen => includesAny(allergens, ALLERGEN_ALIASES[allergen] || [allergen]))
       && (!unknownAllergens || !excludedAllergens.length || document.getElementById("include-unknown-allergens").checked)

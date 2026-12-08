@@ -114,6 +114,9 @@ public class DailyMenuService {
         Set<String> excluded = parseLabels(excludedAllergens);
         if (!requiredTags.isEmpty() || !excluded.isEmpty()) {
             result.setItems(result.getItems().stream().filter(item -> {
+                // An allergen-filtered result is a list the diner can act on now. Keep
+                // sold-out, delisted, and out-of-window dishes out of that result.
+                if (!excluded.isEmpty() && !Boolean.TRUE.equals(item.getAvailable())) return false;
                 Set<String> itemTags = parseLabels(item.getDietaryTags());
                 if (!matchesAll(itemTags, requiredTags, DIETARY_ALIASES)) return false;
                 if (excluded.isEmpty()) return true;
