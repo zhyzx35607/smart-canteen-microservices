@@ -172,7 +172,7 @@ test("pickup board separates counters and removes a cancelled order", async ({ p
     const merchantAccount = await registeredMerchant.json();
     expect(merchantAccount.code).toBe(0);
     merchantUserId = Number(merchantAccount.data.userId);
-    mysql(`UPDATE canteen_user.`user` SET role='merchant', merchant_id=2 WHERE id=${merchantUserId};`);
+    mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=2 WHERE id=${merchantUserId};`);
     const merchantLogin = await request.post(`${apiBase}/api/user/auth/login`, {
       data: { phone: merchantPhone, password, loginType: "password" }
     });
@@ -257,10 +257,10 @@ test("pickup board separates counters and removes a cancelled order", async ({ p
     await board.close();
   } finally {
     if (customerId) {
-      mysql(`DELETE FROM canteen_user.refresh_token WHERE user_id=${customerId}; DELETE FROM canteen_user.`user` WHERE id=${customerId};`);
+      mysql(`DELETE FROM canteen_user.refresh_token WHERE user_id=${customerId}; DELETE FROM canteen_user.\`user\` WHERE id=${customerId};`);
     }
     if (merchantUserId) {
-      mysql(`DELETE FROM canteen_user.refresh_token WHERE user_id=${merchantUserId}; DELETE FROM canteen_user.`user` WHERE id=${merchantUserId};`);
+      mysql(`DELETE FROM canteen_user.refresh_token WHERE user_id=${merchantUserId}; DELETE FROM canteen_user.\`user\` WHERE id=${merchantUserId};`);
     }
   }
 });

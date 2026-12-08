@@ -90,6 +90,8 @@ test("商家标注经忌口筛选进入购物车并完成下单取餐", async ({
 
     for (const dish of sampleMenu) await updateDish(merchantPage, dish.dishId, dish);
     await merchantPage.reload();
+    await expect(merchantPage.locator("#uname")).toHaveText("忌口菜单商家验收", { timeout: 30_000 });
+    await expect(merchantPage.locator("#login-modal")).toHaveClass(/hidden/);
     await merchantPage.locator('[data-tab="dishes-admin"]').click();
     for (const dish of sampleMenu) {
       const card = merchantPage.locator("#dish-admin-list .oc").filter({ hasText: dish.name });
@@ -119,6 +121,35 @@ test("商家标注经忌口筛选进入购物车并完成下单取餐", async ({
     const pickupWindows = await (await pickupWindowsResponse).json();
     expect(pickupWindows.code).toBe(0);
     expect(pickupWindows.data.slots.some(slot => Number(slot.remaining) > 0)).toBe(true);
+    const sesameFilteredRequest = dinerPage.waitForResponse(response => {
+      if (!response.url().includes("/api/menu/daily?")) return false;
+      const query = new URL(response.url()).searchParams;
+      return query.get("excludedAllergens") === "芝麻"
+        && query.get("includeUnknownAllergens") === "false";
+    });
+    await dinerPage.locator("#custom-allergen-filter").fill("芝麻");
+    const sesameResult = await (await sesameFilteredRequest).json();
+    const peanutDish = sampleMenu.find(dish => dish.allergens.includes("花生"));
+    const sesameUnmatchedDish = sampleMenu.find(dish => dish.allergenInfoProvided && !dish.allergens.includes("芝麻"));
+    expect(sesameResult.code).toBe(0);
+    expect(sesameResult.data.items.some(item => Number(item.dishId) === peanutDish.dishId)).toBe(false);
+    expect(sesameResult.data.items.some(item => Number(item.dishId) === sesameUnmatchedDish.dishId)).toBe(true);
+    const peanutCard = dinerPage.locator("#dish-grid .dc").filter({ hasText: peanutDish.name });
+    await expect(peanutCard).toHaveCount(0);
+    await dinerPage.locator('[data-tab="profile"]').click();
+    await expect(dinerPage.locator("#profile-custom-allergens")).toHaveValue("芝麻");
+    await dinerPage.reload();
+    await expect(dinerPage.locator("#custom-allergen-filter")).toHaveValue("芝麻");
+    await expect(dinerPage.locator("#dish-grid .dc").filter({ hasText: peanutDish.name })).toHaveCount(0);
+    console.log("自定义芝麻忌口已提交筛选并在个人中心和刷新后保留");
+
+    const noAllergenFilterRequest = dinerPage.waitForResponse(response => {
+      if (!response.url().includes("/api/menu/daily?")) return false;
+      const query = new URL(response.url()).searchParams;
+      return !query.has("excludedAllergens") && query.get("includeUnknownAllergens") === "false";
+    });
+    await dinerPage.locator("#custom-allergen-filter").fill("");
+    await noAllergenFilterRequest;
     const filteredRequest = dinerPage.waitForResponse(response => {
       if (!response.url().includes("/api/menu/daily?")) return false;
       const query = new URL(response.url()).searchParams;
@@ -129,10 +160,8 @@ test("商家标注经忌口筛选进入购物车并完成下单取餐", async ({
     await filteredRequest;
     console.log("顾客设置花生忌口并完成筛选");
 
-    const peanutDish = sampleMenu.find(dish => dish.allergens.includes("花生"));
     const matchingDish = sampleMenu.find(dish => dish.allergenInfoProvided && !dish.allergens.includes("花生"));
     const unknownDish = sampleMenu.find(dish => !dish.allergenInfoProvided);
-    const peanutCard = dinerPage.locator("#dish-grid .dc").filter({ hasText: peanutDish.name });
     const matchingCard = dinerPage.locator("#dish-grid .dc").filter({ hasText: matchingDish.name });
     const unknownCard = dinerPage.locator("#dish-grid .dc").filter({ hasText: unknownDish.name });
     await expect(peanutCard).toHaveCount(0);
@@ -212,8 +241,8 @@ test("商家标注经忌口筛选进入购物车并完成下单取餐", async ({
     await orderCard.getByRole("button", { name: "开始制作" }).click();
     await merchantPage.locator("#msf button").filter({ hasText: "制作中" }).click();
     const preparingCard = merchantPage.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
-    await expect(preparingCard.getByRole("button", { name: "标记为可取" })).toBeVisible();
-    await preparingCard.getByRole("button", { name: "标记为可取" }).click();
+    await expect(preparingCard.getByRole("button", { name: "做好了，通知取餐" })).toBeVisible();
+    await preparingCard.getByRole("button", { name: "做好了，通知取餐" }).click();
     await merchantPage.locator("#msf button").filter({ hasText: "待取餐" }).click();
     const readyCard = merchantPage.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(readyCard.locator(".pc")).toBeVisible();

@@ -26,6 +26,7 @@
 .profile-preferences .filter-row{margin:.75rem 0}
 .profile-auth-note{color:var(--tl);font-size:.85em}
 .filter-explanation{margin:0;color:var(--tl);font-size:.8em;line-height:1.45}
+.custom-allergen-input{width:min(20rem,100%);padding:6px 8px;border:1px solid var(--b);border-radius:6px;font:inherit}
 </style>
 </head>
 <body>
@@ -76,8 +77,11 @@
           <label><input type="checkbox" data-allergen-filter="麸质"> 麸质</label>
           <label><input type="checkbox" data-allergen-filter="大豆"> 大豆</label>
           <label><input type="checkbox" data-allergen-filter="甲壳类"> 甲壳类</label>
+          <label for="custom-allergen-filter">其他过敏原</label>
+          <input id="custom-allergen-filter" class="custom-allergen-input" type="text" maxlength="200" placeholder="按商户标注填写，多个用逗号分隔" aria-label="自定义过敏原忌口">
           <label class="include-unknown-option"><input id="include-unknown-allergens" type="checkbox"> 也显示过敏原信息未提供的菜品</label>
         </div>
+        <p class="filter-explanation">可填写商户自定义的过敏原标签；多个标签用逗号分隔，并与商户标注保持一致。</p>
         <div class="filter-row">
           <strong>饮食偏好</strong>
           <label><input type="checkbox" data-dietary-filter="vegetarian"> 素食</label>
@@ -170,7 +174,10 @@
           <label><input type="checkbox" data-profile-allergen="麸质"> 麸质</label>
           <label><input type="checkbox" data-profile-allergen="大豆"> 大豆</label>
           <label><input type="checkbox" data-profile-allergen="甲壳类"> 甲壳类</label>
+          <label for="profile-custom-allergens">其他过敏原</label>
+          <input id="profile-custom-allergens" class="custom-allergen-input" type="text" maxlength="200" placeholder="按商户标注填写，多个用逗号分隔" aria-label="个人自定义过敏原忌口">
         </div>
+        <p class="filter-explanation">自定义标签会与菜单页同步，多个标签用逗号分隔。</p>
         <div class="filter-row">
           <label><input id="profile-include-unknown-allergens" type="checkbox"> 避开过敏原时，也显示过敏原信息未提供的菜品</label>
         </div>

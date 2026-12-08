@@ -14,6 +14,7 @@ var SELECTED_PICKUP_WINDOW = "";
 const MAX_ITEM_QUANTITY = 100;
 const PREFERENCE_STORAGE_KEY = "canteen-diner-preferences-v1";
 const DEFAULT_PREFERENCES = { dietaryTags: [], excludedAllergens: [], includeUnknownAllergens: false };
+const COMMON_ALLERGENS = new Set(["花生", "牛奶", "鸡蛋", "麸质", "大豆", "甲壳类"]);
 let dinerPreferences = readDinerPreferences();
 let OF = "ACTIVE";
 let submitting = false;
@@ -87,6 +88,31 @@ function splitValues(value) {
   return entries.map(entry => String(entry).trim()).filter(Boolean);
 }
 
+function splitAllergenValues(value) {
+  return String(value || "").split(/[,，;；|、]/).map(entry => entry.trim()).filter(Boolean);
+}
+
+function uniqueAllergens(values) {
+  const seen = new Set();
+  return values.filter(value => {
+    const normalized = value.toLocaleLowerCase();
+    if (seen.has(normalized)) return false;
+    seen.add(normalized);
+    return true;
+  });
+}
+
+function selectedAllergens(checkboxSelector, customInputId) {
+  const selected = [...document.querySelectorAll(`${checkboxSelector}:checked`)]
+    .map(input => input.dataset.allergenFilter || input.dataset.profileAllergen);
+  return uniqueAllergens([...selected, ...splitAllergenValues(document.getElementById(customInputId).value)]);
+}
+
+function customAllergenPreferences() {
+  return dinerPreferences.excludedAllergens
+    .filter(allergen => !COMMON_ALLERGENS.has(allergen.toLocaleLowerCase()));
+}
+
 function allergenInfoProvided(dish) {
   if (typeof dish?.allergenInfoProvided === "boolean") return dish.allergenInfoProvided;
   return splitValues(dish?.allergens).length > 0;
@@ -138,6 +164,7 @@ function applyDinerPreferences() {
   document.querySelectorAll("[data-allergen-filter]").forEach(input => {
     input.checked = dinerPreferences.excludedAllergens.includes(input.dataset.allergenFilter);
   });
+  document.getElementById("custom-allergen-filter").value = customAllergenPreferences().join(", ");
   document.getElementById("include-unknown-allergens").checked = dinerPreferences.includeUnknownAllergens;
   document.querySelectorAll("[data-profile-dietary]").forEach(input => {
     input.checked = dinerPreferences.dietaryTags.includes(input.dataset.profileDietary);
@@ -145,13 +172,14 @@ function applyDinerPreferences() {
   document.querySelectorAll("[data-profile-allergen]").forEach(input => {
     input.checked = dinerPreferences.excludedAllergens.includes(input.dataset.profileAllergen);
   });
+  document.getElementById("profile-custom-allergens").value = customAllergenPreferences().join(", ");
   document.getElementById("profile-include-unknown-allergens").checked = dinerPreferences.includeUnknownAllergens;
 }
 
 function saveDinerPreferences() {
   dinerPreferences = {
     dietaryTags: [...document.querySelectorAll("[data-dietary-filter]:checked")].map(input => input.dataset.dietaryFilter),
-    excludedAllergens: [...document.querySelectorAll("[data-allergen-filter]:checked")].map(input => input.dataset.allergenFilter),
+    excludedAllergens: selectedAllergens("[data-allergen-filter]", "custom-allergen-filter"),
     includeUnknownAllergens: document.getElementById("include-unknown-allergens").checked
   };
   localStorage.setItem(PREFERENCE_STORAGE_KEY, JSON.stringify(dinerPreferences));
@@ -163,7 +191,7 @@ function saveDinerPreferences() {
 function saveProfilePreferences() {
   dinerPreferences = {
     dietaryTags: [...document.querySelectorAll("[data-profile-dietary]:checked")].map(input => input.dataset.profileDietary),
-    excludedAllergens: [...document.querySelectorAll("[data-profile-allergen]:checked")].map(input => input.dataset.profileAllergen),
+    excludedAllergens: selectedAllergens("[data-profile-allergen]", "profile-custom-allergens"),
     includeUnknownAllergens: document.getElementById("profile-include-unknown-allergens").checked
   };
   localStorage.setItem(PREFERENCE_STORAGE_KEY, JSON.stringify(dinerPreferences));
@@ -180,8 +208,7 @@ function includesAny(values, aliases) {
 function filteredDishes() {
   const query = document.getElementById("dish-search").value.trim().toLocaleLowerCase();
   const inStock = document.getElementById("dish-available").checked;
-  const excludedAllergens = [...document.querySelectorAll("[data-allergen-filter]:checked")]
-    .map(input => input.dataset.allergenFilter);
+  const excludedAllergens = selectedAllergens("[data-allergen-filter]", "custom-allergen-filter");
   const dietaryPreferences = [...document.querySelectorAll("[data-dietary-filter]:checked")]
     .map(input => input.dataset.dietaryFilter);
   const calorieLimit = document.getElementById("calorie-limit").valueAsNumber;
@@ -291,7 +318,7 @@ async function loadDishes(options = {}) {
     includeUnknownAllergens: options.allDishes ? "true" : String(document.getElementById("include-unknown-allergens").checked)
   });
   const dietaryTags = options.allDishes ? [] : [...document.querySelectorAll("[data-dietary-filter]:checked")].map(input => input.dataset.dietaryFilter);
-  const excludedAllergens = options.allDishes ? [] : [...document.querySelectorAll("[data-allergen-filter]:checked")].map(input => input.dataset.allergenFilter);
+  const excludedAllergens = options.allDishes ? [] : selectedAllergens("[data-allergen-filter]", "custom-allergen-filter");
   if (dietaryTags.length) filterParams.set("dietaryTags", dietaryTags.join(","));
   if (excludedAllergens.length) filterParams.set("excludedAllergens", excludedAllergens.join(","));
   const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0;
@@ -729,11 +756,13 @@ document.addEventListener("order-again:favorites-updated", () => {
 document.getElementById("dish-search").addEventListener("input", renderDishes);
 document.getElementById("dish-available").addEventListener("change", renderDishes);
 document.querySelectorAll("[data-allergen-filter], [data-dietary-filter]").forEach(input => input.addEventListener("change", saveDinerPreferences));
+document.getElementById("custom-allergen-filter").addEventListener("change", saveDinerPreferences);
 document.getElementById("include-unknown-allergens").addEventListener("change", saveDinerPreferences);
 document.getElementById("calorie-limit").addEventListener("input", renderDishes);
 document.getElementById("protein-min").addEventListener("input", renderDishes);
 document.getElementById("pickup-window").addEventListener("change", onPickupWindowChange);
 document.querySelectorAll("[data-profile-allergen], [data-profile-dietary]").forEach(input => input.addEventListener("change", saveProfilePreferences));
+document.getElementById("profile-custom-allergens").addEventListener("change", saveProfilePreferences);
 document.getElementById("profile-include-unknown-allergens").addEventListener("change", saveProfilePreferences);
 applyDinerPreferences();
 const topics = counters.flatMap(counter => [`/topic/screen/${counter}`, `/topic/eta/${counter}`]);
