@@ -1,6 +1,8 @@
 package com.canteen.menu.controller;
 
+import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.Result;
+import com.canteen.common.result.ResultCode;
 import com.canteen.menu.dto.DailyMenuPublishRequest;
 import com.canteen.menu.dto.DailyMenuVO;
 import com.canteen.menu.service.DailyMenuService;
@@ -16,7 +18,15 @@ public class DailyMenuController {
     private final DailyMenuService dailyMenuService;
 
     @PostMapping
-    public Result<DailyMenuVO> publishMenu(@Valid @RequestBody DailyMenuPublishRequest req) {
+    public Result<DailyMenuVO> publishMenu(
+            @Valid @RequestBody DailyMenuPublishRequest req,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId) {
+        if (!"admin".equalsIgnoreCase(role)
+                && (!"merchant".equalsIgnoreCase(role) || authenticatedMerchantId == null
+                || !authenticatedMerchantId.equals(req.getMerchantId()))) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
         return Result.success(dailyMenuService.publishMenu(req));
     }
 

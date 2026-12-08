@@ -279,7 +279,8 @@ if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
   exit 1
 fi
 echo "正在运行商家维护到顾客下单的浏览器流程。"
-(cd "$ROOT/frontend" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "商家标注经忌口筛选进入购物车并完成下单取餐")
+(cd "$ROOT/frontend" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- \
+  e2e/dietary-menu.spec.js --grep "商家标注经忌口筛选进入购物车并完成下单取餐")
 
 echo "正在重启菜单服务并核对已保存的标注。"
 stop_menu_service

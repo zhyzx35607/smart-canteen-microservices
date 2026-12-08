@@ -34,6 +34,9 @@ public class DishController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
         boolean staff = role != null && (role.equalsIgnoreCase("merchant") || role.equalsIgnoreCase("admin"));
+        if ("merchant".equalsIgnoreCase(role) && authenticatedMerchantId == null) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
         Long scopedMerchantId = "admin".equalsIgnoreCase(role) ? merchantId
                 : staff ? authenticatedMerchantId : merchantId;
         return Result.success(dishService.listDishes(scopedMerchantId, onShelf, page, size));
@@ -83,18 +86,46 @@ public class DishController {
     }
 
     @PostMapping
-    public Result<DishVO> createDish(@Valid @RequestBody DishCreateRequest req) {
+    public Result<DishVO> createDish(
+            @Valid @RequestBody DishCreateRequest req,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId) {
+        if (!"admin".equalsIgnoreCase(role)
+                && (!"merchant".equalsIgnoreCase(role) || authenticatedMerchantId == null
+                || !authenticatedMerchantId.equals(req.getMerchantId()))) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
         return Result.success(dishService.createDish(req));
     }
 
     @PutMapping("/{id}")
-    public Result<DishVO> updateDish(@PathVariable Long id, @Valid @RequestBody DishCreateRequest req) {
+    public Result<DishVO> updateDish(
+            @PathVariable Long id,
+            @Valid @RequestBody DishCreateRequest req,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId) {
+        requireDishAccess(id, role, authenticatedMerchantId);
+        if ("merchant".equalsIgnoreCase(role) && !authenticatedMerchantId.equals(req.getMerchantId())) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
         return Result.success(dishService.updateDish(id, req));
     }
 
     @PutMapping("/{id}/on-shelf")
-    public Result<Void> toggleShelf(@PathVariable Long id) {
+    public Result<Void> toggleShelf(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId) {
+        requireDishAccess(id, role, authenticatedMerchantId);
         dishService.toggleShelf(id);
         return Result.success();
+    }
+
+    private void requireDishAccess(Long dishId, String role, Long authenticatedMerchantId) {
+        if ("admin".equalsIgnoreCase(role)) return;
+        if (!"merchant".equalsIgnoreCase(role) || authenticatedMerchantId == null
+                || !dishService.belongsToMerchant(dishId, authenticatedMerchantId)) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
     }
 }
