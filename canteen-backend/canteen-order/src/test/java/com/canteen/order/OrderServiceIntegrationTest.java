@@ -185,6 +185,7 @@ class OrderServiceIntegrationTest {
         assertThat(result.getStatus()).isEqualTo(Order.STATUS_CREATED);
         assertThat(result.getTotalCents()).isEqualTo(2400);
         assertThat(result.getPickupWindow()).isEqualTo(PICKUP_WINDOW);
+        assertThat(result.getPickupCode()).isEqualTo("C01000001");
         assertThat(result.getUserId()).isEqualTo(1L);
         assertThat(result.getItems()).singleElement().satisfies(item -> {
             assertThat(item.getIngredientsSnapshot()).isEqualTo("鸡肉,花生,辣椒");
@@ -268,8 +269,64 @@ class OrderServiceIntegrationTest {
 
         OrderVO ready = orderService.readyForPickup(placed.getId());
         assertThat(ready.getStatus()).isEqualTo(Order.STATUS_WAITING_PICKUP);
-        assertThat(ready.getPickupCode()).isNotNull();
+        assertThat(ready.getPickupCode()).isEqualTo(placed.getPickupCode());
         assertThat(orderService.getOrderDetail(placed.getId()).getStatus()).isEqualTo(Order.STATUS_READY_FOR_PICKUP);
+    }
+
+    @Test
+    @DisplayName("集成: 取餐屏只返回可取订单并支持窗口筛选")
+    void pickupBoardShowsReadyOrdersOnlyAndFiltersByWindow() {
+        MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
+        dish.setId(1L);
+        dish.setName("宫保鸡丁");
+        dish.setPriceCents(1200);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(1L)).thenReturn(Result.success(dish));
+        MenuMerchantClient.MerchantInfo merchant = new MenuMerchantClient.MerchantInfo();
+        merchant.setId(77L);
+        merchant.setCounterId("T09");
+        when(menuMerchantClient.getMerchant(77L)).thenReturn(Result.success(merchant));
+        when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
+        when(menuServiceClient.restore(any())).thenReturn(Result.success());
+        when(pickupServiceClient.enqueue(any())).thenReturn(Result.success());
+        when(pickupServiceClient.addPreparation(anyString(), anyLong(), anyInt())).thenReturn(Result.success());
+        when(valueOperations.increment(anyString())).thenReturn(1L, 2L, 3L);
+
+        PlaceOrderRequest firstWindowRequest = buildRequest();
+        firstWindowRequest.setMerchantId(77L);
+        OrderVO firstWindowOrder = orderService.placeOrder(5001L, firstWindowRequest, "board-ready-one");
+        orderService.payOrder(firstWindowOrder.getId(), 5001L);
+        orderService.startPreparing(firstWindowOrder.getId());
+        orderService.readyForPickup(firstWindowOrder.getId());
+
+        PlaceOrderRequest secondWindowRequest = buildRequest();
+        secondWindowRequest.setMerchantId(77L);
+        secondWindowRequest.setPickupWindow(PICKUP_END_TEXT + "-11:00");
+        OrderVO secondWindowOrder = orderService.placeOrder(5002L, secondWindowRequest, "board-ready-two");
+        orderService.payOrder(secondWindowOrder.getId(), 5002L);
+        orderService.startPreparing(secondWindowOrder.getId());
+        orderService.readyForPickup(secondWindowOrder.getId());
+        orderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Order>()
+                .eq(Order::getId, firstWindowOrder.getId())
+                .set(Order::getStatus, "WAITING_PICKUP"));
+
+        PlaceOrderRequest canceledRequest = buildRequest();
+        canceledRequest.setMerchantId(77L);
+        OrderVO canceledOrder = orderService.placeOrder(5003L, canceledRequest, "board-canceled");
+        orderService.cancelOrder(canceledOrder.getId(), "用户取消");
+
+        assertThat(orderService.getPickupBoard("T09", null))
+                .extracting(com.canteen.order.dto.PickupBoardEntryVO::getPickupCode)
+                .containsExactly(firstWindowOrder.getPickupCode(), secondWindowOrder.getPickupCode());
+        assertThat(orderService.getPickupBoard("T09", PICKUP_WINDOW))
+                .extracting(com.canteen.order.dto.PickupBoardEntryVO::getPickupCode)
+                .containsExactly(firstWindowOrder.getPickupCode());
+
+        orderService.markPickedUp(firstWindowOrder.getId());
+        assertThat(orderService.getPickupBoard("T09", null))
+                .extracting(com.canteen.order.dto.PickupBoardEntryVO::getPickupCode)
+                .containsExactly(secondWindowOrder.getPickupCode());
+        org.mockito.Mockito.verify(pickupServiceClient, org.mockito.Mockito.times(2)).enqueue(any());
     }
 
     @Test

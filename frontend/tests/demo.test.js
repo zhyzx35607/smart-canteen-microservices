@@ -247,9 +247,9 @@ describe("idempotent checkout and inventory", () => {
 });
 
 describe("order state machine and pickup queue", () => {
-  function readyOrder(now = 1000) {
+  function readyOrder(now = 1000, body = orderBody) {
     const result = demoRequest(state, "/api/order/orders", {
-      method: "POST", headers: { "Idempotency-Key": `key-${now}` }, body: orderBody
+      method: "POST", headers: { "Idempotency-Key": `key-${now}` }, body
     }, now);
     const id = result.data.id;
     demoRequest(state, `/api/order/orders/${id}/pay`, { method: "PUT" }, now + 1);
@@ -283,8 +283,9 @@ describe("order state machine and pickup queue", () => {
     expect(demoRequest(state, `/api/order/orders/${order.id}/ready`, { method: "PUT" }).code).toBe(409);
   });
 
-  it("assigns a pickup code when preparation completes", () => {
-    expect(readyOrder().pickupCode).toBe("01-001");
+  it("assigns a pickup code when the order is placed", () => {
+    const order = post("/api/order/orders", orderBody).data;
+    expect(order.pickupCode).toBe("01-001");
   });
 
   it("lists ready orders in the waiting queue", () => {
@@ -314,6 +315,28 @@ describe("order state machine and pickup queue", () => {
       method: "POST", body: { pickupCode: order.pickupCode, counterId: "C01" }
     });
     expect(result.data.status).toBe("COMPLETED");
+  });
+
+  it("shows only ready pickup codes for the selected counter and removes completed orders", () => {
+    const order = readyOrder();
+    const otherCounter = readyOrder(2000, {
+      merchantId: 2, pickupWindow: "12:00-12:30", items: [{ dishId: 3, quantity: 1 }]
+    });
+    const cancelled = post("/api/order/orders", orderBody, "cancelled-board-order").data;
+    demoRequest(state, `/api/order/orders/${cancelled.id}/cancel`, { method: "PUT" });
+
+    const board = demoRequest(state, "/api/order/orders/pickup-board?counterId=C01");
+    expect(board.data).toEqual([{
+      counterId: "C01", pickupWindow: "11:30-12:00", pickupCode: order.pickupCode,
+      readyAt: new Date(1004).toISOString()
+    }]);
+    expect(demoRequest(state, "/api/order/orders/pickup-board?counterId=C02").data[0].pickupCode)
+      .toBe(otherCounter.pickupCode);
+
+    demoRequest(state, "/api/pickup/pickups/verify", {
+      method: "POST", body: { pickupCode: order.pickupCode, counterId: "C01" }
+    });
+    expect(demoRequest(state, "/api/order/orders/pickup-board?counterId=C01").data).toEqual([]);
   });
 
   it("rejects repeated pickup verification", () => {

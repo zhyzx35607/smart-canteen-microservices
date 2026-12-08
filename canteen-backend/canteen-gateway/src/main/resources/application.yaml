@@ -60,6 +60,7 @@ gateway:
       - /api/menu/**
       - /api/user/auth/**
       - /api/order/orders/pickup-windows
+      - /api/order/orders/pickup-board
       - /ws/screen/**
       - /actuator/**
       - /api/pickup/queues/**

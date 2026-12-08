@@ -2,6 +2,7 @@ package com.canteen.order.controller;
 
 import com.canteen.common.result.Result;
 import com.canteen.order.dto.OrderVO;
+import com.canteen.order.dto.PickupBoardEntryVO;
 import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.dto.OrderAgainVO;
 import com.canteen.order.dto.FavoriteVO;
@@ -203,5 +204,27 @@ class OrderControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(50002));
         verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void publicPickupBoardReturnsOnlyPickupDisplayFields() throws Exception {
+        PickupBoardEntryVO entry = new PickupBoardEntryVO();
+        entry.setCounterId("C01");
+        entry.setPickupWindow("11:30-12:00");
+        entry.setPickupCode("C01000042");
+        entry.setReadyAt(java.time.LocalDateTime.parse("2026-12-08T11:25:00"));
+        when(orderService.getPickupBoard("C01", "11:30-12:00")).thenReturn(List.of(entry));
+
+        mockMvc.perform(get("/orders/pickup-board")
+                        .param("counterId", "C01")
+                        .param("pickupWindow", "11:30-12:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].counterId").value("C01"))
+                .andExpect(jsonPath("$.data[0].pickupWindow").value("11:30-12:00"))
+                .andExpect(jsonPath("$.data[0].pickupCode").value("C01000042"))
+                .andExpect(jsonPath("$.data[0].readyAt").value("2026-12-08T11:25:00"))
+                .andExpect(jsonPath("$.data[0].orderId").doesNotExist())
+                .andExpect(jsonPath("$.data[0].userId").doesNotExist())
+                .andExpect(jsonPath("$.data[0].items").doesNotExist());
     }
 }

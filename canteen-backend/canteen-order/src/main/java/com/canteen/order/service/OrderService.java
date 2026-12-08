@@ -130,6 +130,7 @@ public class OrderService {
         order.setPaidCents(0);
         order.setRefundedCents(0);
         order.setPlacedAt(LocalDateTime.now(clock));
+        order.setPickupCode(nextPickupCode(order.getCounterId()));
         order.setIdempotencyKey(keyHash);
         order.setRequestFingerprint(fingerprint);
         try {
@@ -250,14 +251,19 @@ public class OrderService {
         order.setStatus(orderStateMachine.transition(order.getStatus(), "ready"));
         order.setReadyAt(LocalDateTime.now(clock));
 
-        String seqKey = "pickup:code:seq:" + order.getCounterId();
-        Long seq = Objects.requireNonNull(stringRedisTemplate.opsForValue().increment(seqKey));
-        String pickupCode = String.format("%s%06d", order.getCounterId(), seq % 1000000);
-        order.setPickupCode(pickupCode);
+        if (order.getPickupCode() == null || order.getPickupCode().isBlank()) {
+            order.setPickupCode(nextPickupCode(order.getCounterId()));
+        }
         orderMapper.updateById(order);
         requireSuccess(pickupServiceClient.enqueue(new PickupEnqueueRequest(
-                order.getId(), pickupCode, order.getUserId(), order.getCounterId())));
+                order.getId(), order.getPickupCode(), order.getUserId(), order.getCounterId())));
         return toVO(order);
+    }
+
+    private String nextPickupCode(String counterId) {
+        String seqKey = "pickup:code:seq:" + counterId;
+        Long seq = Objects.requireNonNull(stringRedisTemplate.opsForValue().increment(seqKey));
+        return String.format("%s%06d", counterId, seq % 1000000);
     }
 
     @Transactional
@@ -315,6 +321,7 @@ public class OrderService {
         order.setCanceledAt(LocalDateTime.now(clock));
         order.setCancelReason(reason);
         order.setRefundedCents(order.getPaidCents());
+        order.setPickupCode(null);
         if (order.getPickupWindow() != null
                 && orderMapper.releasePickupWindow(order.getMerchantId(), order.getPlacedAt().toLocalDate(),
                 order.getPickupWindow()) != 1) {
@@ -513,6 +520,24 @@ public class OrderService {
         Page<OrderVO> response = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
         response.setRecords(result.getRecords().stream().map(order -> toVO(order, orderItems(order.getId()))).toList());
         return response;
+    }
+
+    public List<PickupBoardEntryVO> getPickupBoard(String counterId, String pickupWindow) {
+        var query = new LambdaQueryWrapper<Order>()
+                .eq(Order::getCounterId, counterId)
+                .in(Order::getStatus, Order.STATUS_READY_FOR_PICKUP, "WAITING_PICKUP")
+                .isNotNull(Order::getPickupCode)
+                .eq(pickupWindow != null && !pickupWindow.isBlank(), Order::getPickupWindow, pickupWindow)
+                .orderByAsc(Order::getReadyAt)
+                .orderByAsc(Order::getId);
+        return orderMapper.selectList(query).stream().map(order -> {
+            var entry = new PickupBoardEntryVO();
+            entry.setCounterId(order.getCounterId());
+            entry.setPickupWindow(order.getPickupWindow());
+            entry.setPickupCode(order.getPickupCode());
+            entry.setReadyAt(order.getReadyAt());
+            return entry;
+        }).toList();
     }
 
     private OrderVO toVO(Order order) {

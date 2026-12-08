@@ -145,9 +145,11 @@ function place(state, data, key, now, simulated = false) {
     [state.dishes.find(dish => dish.id === dishId && dish.merchantId === data.merchantId && dish.onShelf), quantity]);
   if (selection.some(([dish, quantity]) => !dish || dish.stock < quantity || dish.soldOut || !inAvailabilityWindow(dish, now))) return failure("菜品已售罄、暂不可售或库存不足", 409);
   for (const [dish, quantity] of selection) dish.stock -= quantity;
+  const id = state.nextOrderId++;
   const order = {
-    id: state.nextOrderId++, counterId, merchantId: data.merchantId, userId: simulated ? 2 : 1,
+    id, counterId, merchantId: data.merchantId, userId: simulated ? 2 : 1,
     status: "CREATED", createdAt: now, pickupWindow,
+    pickupCode: `${counterId.slice(1)}-${String(id).padStart(3, "0")}`,
     totalCents: selection.reduce((total, [dish, quantity]) => total + dish.priceCents * quantity, 0),
     prepSeconds: Math.max(...selection.map(([dish]) => dish.prepSeconds)),
     items: selection.map(([dish, quantity]) => ({ dishId: dish.id, dishNameSnapshot: dish.name, quantity }))
@@ -172,7 +174,7 @@ function transition(state, order, action, now, reason = "") {
     order.status = "PREPARING";
   } else if (order.status === "PREPARING" && action === "ready") {
     order.status = "READY_FOR_PICKUP";
-    order.pickupCode = `${order.counterId.slice(1)}-${String(order.id).padStart(3, "0")}`;
+    order.readyAt = now;
   } else {
     return failure("该状态下无法执行此操作", 409);
   }
@@ -222,6 +224,18 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
     return failure("常点菜操作不可用", 404);
   }
   if (service === "order" && resource === "orders") {
+    if (method === "GET" && id === "pickup-board") {
+      const counterId = params.get("counterId");
+      const pickupWindow = params.get("pickupWindow");
+      if (!windows.includes(counterId)) return failure("窗口不存在", 404);
+      return success(state.orders
+        .filter(entry => entry.counterId === counterId && entry.status === "READY_FOR_PICKUP"
+          && (!pickupWindow || entry.pickupWindow === pickupWindow))
+        .map(({ counterId: entryCounter, pickupWindow: entryWindow, pickupCode, readyAt }) => ({
+          counterId: entryCounter, pickupWindow: entryWindow, pickupCode,
+          readyAt: readyAt ? new Date(readyAt).toISOString() : null
+        })));
+    }
     if (method === "POST") return place(state, data, new Headers(headers).get("Idempotency-Key"), now);
     if (method === "GET" && action === "again") {
       if (!order) return failure("订单不存在", 404);
@@ -424,6 +438,9 @@ function read() {
     dish.soldOut ??= false;
     dish.availabilityFrom ??= null;
     dish.availabilityUntil ??= null;
+  }
+  for (const order of state.orders) {
+    order.pickupCode ||= `${order.counterId.slice(1)}-${String(order.id).padStart(3, "0")}`;
   }
   return state;
 }

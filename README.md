@@ -34,8 +34,9 @@
 - **核心能力**：
   - JWT 双 Token 鉴权（Access 15min / Refresh 7d），Redis 黑名单实现 Token 实时吊销
   - Redis Lua 脚本原子库存扣减，Redis ↔ MySQL 双写持久化
-  - 订单状态机（PAID → PREPARING → PREPARING → READY_FOR_PICKUP → PICKED_UP），RocketMQ 延时 30 分钟超时自动取消
-  - Redis List FIFO 取餐队列，STOMP WebSocket 实时推送大屏
+  - 沿用订单服务状态机处理备餐、可取、已取与取消，订单详情展示取餐码和窗口
+  - 商家在订单台开始制作、标记可取、叫号和核销；取餐大屏按窗口筛选并自动刷新
+  - Redis List FIFO 取餐队列，STOMP WebSocket 实时推送大屏，轮询作为刷新补充
   - 商家维护菜品配料与过敏原声明，顾客保存忌口并筛选菜单；未提供声明的菜品会明确标识
   - 网关层：JWT 校验与黑名单、IP/用户级 Redis 计数限流、Sentinel 路由级限流、WebSocket 代理
 - **工程实践**：幂等键、TraceId 全链路追踪、统一响应体与异常处理、服务间内部 Token 认证、MyBatis-Plus 软删除
@@ -120,6 +121,7 @@
 │   ├── merchant.html                  # 商家端：订单管理+菜品管理+菜单发布
 │   ├── screen.html                    # 大屏端：取餐队列实时显示
 │   ├── package.json                  # Vite + Vitest
+│   ├── pickup-board/                 # 取餐屏窗口与时段筛选、号码展示
 │   └── common/
 │       ├── style.css                  # 共享样式
 │       └── api.js                     # 共享 JS（API客户端+Token刷新）
@@ -154,7 +156,7 @@
 |------|------|------|--------|
 | `user.html` | 🍜 用户端 | 今日菜单+购物车下单、我的订单（筛选/取消/核销）、个人中心 | ✅ |
 | `merchant.html` | 👨‍🍳 商家端 | 订单管理（接单/制作/叫号）、菜品CRUD+上下架、每日菜单发布、个人中心 | ✅ |
-| `screen.html` | 📺 大屏端 | 暗色全屏取餐队列实时显示、STOMP WebSocket 实时推送+3秒轮询兜底 | ❌ |
+| `screen.html` | 📺 大屏端 | 大字显示当前叫号与可取号码，按窗口和取餐时段筛选，5 秒自动刷新 | ❌ |
 
 打开方式：直接在浏览器中打开对应 HTML 文件，或通过 `frontend/index.html` 入口页面导航。
 
@@ -163,6 +165,12 @@
 ### 预约午餐
 
 启动现有 Java 服务和前端的本地步骤见[本地快速开始](#快速开始--本地开发)。顾客下单到窗口核销的浏览器操作，以及本地厨房账号准备方式，见[预约点餐与取餐码演示](meal-preorder/README.md)。
+
+### 取餐叫号与取餐大屏
+
+订单仍由订单服务统一管理。学生在「我的订单」查看订单状态、取餐窗口和取餐码；商家在「订单管理」按当前窗口筛选订单，依次开始制作、标记为可取、叫下一位并核销取餐码。访问首页的「食堂大屏」入口后可选 C01、C02 或 C03 窗口，屏幕自动更新当前叫号和等待中的取餐码，不展示顾客姓名、手机号或菜品详情。已取餐和已取消订单不会留在待取叫号列表中。
+
+全新本地数据库自带 C01 川味、C02 粤味和 C03 面食的虚构菜单、当天菜单、库存和取餐时段。顾客与商家账号通过注册创建，初始数据库不包含可复用账号或密码。按[本地演示步骤](docs/取餐叫号与大屏演示.md)创建顾客和本地商家账号，并用两个窗口验证筛选、叫号和取消后的屏幕状态。相关 HTTP 接口、状态字段和浏览器检查步骤也见该文档。
 
 ### 常点菜与历史订单复购
 
@@ -562,18 +570,22 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | PUT | `/api/order/favorites/{dishId}` | 收藏菜品（JSON 提供 `merchantId`） |
 | DELETE | `/api/order/favorites/{dishId}` | 取消收藏 |
 | PUT | `/api/order/orders/{id}/accept` | 商家接单（PAID → PREPARING） |
-| PUT | `/api/order/orders/{id}/start` | 开始制作（PREPARING → PREPARING） |
-| PUT | `/api/order/orders/{id}/ready` | 制作完成，生成取餐码并入队（PREPARING → READY_FOR_PICKUP） |
+| PUT | `/api/order/orders/{id}/start` | 开始制作（PAID → PREPARING） |
+| PUT | `/api/order/orders/{id}/ready` | 标记为可取并入队（PREPARING → READY_FOR_PICKUP） |
+| GET | `/api/order/orders/pickup-board?counterId=C01` | 公开读取窗口可取号码（可加 `pickupWindow` 筛选） |
 | PUT | `/api/order/orders/{id}/cancel?reason=...` | 取消订单（库存回滚） |
 
 ### 取餐排队服务
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/pickup/queues/{counterId}` | 大屏查询（当前叫号+等待队列+历史） |
-| POST | `/api/pickup/queues/{counterId}/call` | 叫号（弹出队首，WebSocket 推送） |
-| POST | `/api/pickup/pickups/verify` | 核销取餐码（标记 PICKED_UP） |
+| GET | `/api/pickup/queues/{counterId}` | 查询取餐服务队列快照；大屏号码列表读取订单服务的安全投影 |
+| GET | `/api/pickup/queues/{counterId}/eta` | 查询指定窗口的备餐预计时间 |
+| POST | `/api/pickup/queues/{counterId}/call` | 商家叫下一位可取订单并推送叫号事件 |
+| POST | `/api/pickup/pickups/verify` | 商家核销取餐码并完成原订单 |
 | WS | `ws://localhost:8080/ws/screen` | STOMP 实时推送，订阅 `/topic/screen/{counterId}` 或 `/topic/eta/{counterId}` |
+
+订单状态与商家操作接口见上方「订单服务」。取餐屏的安全列表查询只需窗口编号，不传认证令牌；叫号和核销接口需要商家或管理员令牌。接口请求示例、权限说明和浏览器流程见[取餐叫号与大屏演示](docs/取餐叫号与大屏演示.md)。
 
 ### 测试数据
 

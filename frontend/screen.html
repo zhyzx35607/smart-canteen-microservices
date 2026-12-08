@@ -5,35 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>食堂取餐大屏 - 智慧食堂</title>
 <link rel="stylesheet" href="common/style.css">
+<link rel="stylesheet" href="pickup-board/board.css">
 <style>
-/* 大屏专属样式 */
 body{background:#1a1a2e;color:#eee}
 .hd{background:linear-gradient(135deg,#0f0f23,#1a1a2e 40%,#c0392b);border-bottom:2px solid #e74c3c}
-.sc .call-num{font-size:8em;color:#f39c12;text-shadow:0 0 40px rgba(243,156,18,.5)}
-.sc .call-num.idle{color:#555;font-size:3em;text-shadow:none}
 .ct{max-width:1920px}
-.cc-select{flex-wrap:wrap}
-.wq{grid-template-columns:repeat(2,minmax(0,1fr))}
-#wl,#hl{max-height:32vh;overflow-y:auto}
-@media(min-width:1600px){.wqc{font-size:1.35rem}}
-@media(max-width:540px){.wq{grid-template-columns:1fr}}
-.wqc{background:#16213e;border:1px solid #0f3460;color:#eee;min-height:300px}
-.wqc h3{color:#f39c12}
-.qi{background:#0f3460;border-color:#1a1a4e;color:#eee}
-.qi:hover{background:#1a1a4e}
-.qc{color:#f39c12}
-.qo{color:#aaa}
-.winfo{font-size:1em;margin:10px 0}
-.cc-select{display:flex;justify-content:center;gap:12px;margin-bottom:20px}
-.cc-select button{
-  padding:10px 28px;border:2px solid #555;border-radius:24px;
-  background:transparent;color:#aaa;cursor:pointer;font-size:.95em;
-  font-weight:600;transition:.2s;
-}
-.cc-select button:hover{border-color:#f39c12;color:#f39c12}
-.cc-select button.ac{background:#e74c3c;color:#fff;border-color:#e74c3c}
-.hl-section{margin-top:24px}
-.hl-section h4{color:#f39c12;margin-bottom:8px}
+.pickup-screen{min-height:calc(100vh - 112px);background:#16213e;border:1px solid #0f3460;border-radius:var(--r);padding:30px}
+.pickup-screen h2{justify-content:center;color:#fbbf24;font-size:1.3rem}
+.pickup-current{display:flex;min-height:245px;flex-direction:column;align-items:center;justify-content:center;margin:0 auto 24px;text-align:center}
+.pickup-current-label{color:#cbd5e1;font-size:1.15rem}
+.pickup-current-code{color:#fbbf24;font-size:clamp(4rem,12vw,9rem);font-weight:800;letter-spacing:.05em;line-height:1.1;text-shadow:0 0 40px rgba(243,156,18,.35)}
+.pickup-current-code.idle{color:#64748b;font-size:3rem;text-shadow:none}
+.pickup-current-hint{margin-top:7px;color:#cbd5e1;font-size:1rem}
+@media(max-width:600px){.pickup-screen{padding:18px 12px}.pickup-current{min-height:190px}}
 </style>
 </head>
 <body>
@@ -48,26 +32,32 @@ body{background:#1a1a2e;color:#eee}
 </div>
 
 <div class="ct">
-  <div class="cd sc" style="background:#16213e;border:1px solid #0f3460;border-radius:var(--r);padding:32px">
-    <h2 style="color:#f39c12;justify-content:center;font-size:1.2em">📢 当前叫号 · <span id="window-name">星云椒香档口</span></h2>
-
-    <!-- 窗口选择 -->
-    <div class="cc-select">
-      <button class="ac" id="scb-C01" onclick="selectCounter('C01')">星云椒香档口 C01</button>
-      <button id="scb-C02" onclick="selectCounter('C02')">月湾蒸鲜档口 C02</button>
-      <button id="scb-C03" onclick="selectCounter('C03')">银河面食档口 C03</button>
+  <section class="pickup-screen" aria-label="取餐号码大屏">
+    <h2>📢 取餐号码 · <span id="window-name">川味窗口 · C01</span></h2>
+    <div class="pickup-board-toolbar">
+      <div class="cc-select" aria-label="选择取餐窗口">
+        <button class="ac" data-counter="C01" onclick="selectCounter('C01')">川味窗口 C01</button>
+        <button data-counter="C02" onclick="selectCounter('C02')">粤式窗口 C02</button>
+        <button data-counter="C03" onclick="selectCounter('C03')">面食窗口 C03</button>
+      </div>
+      <label>取餐时段
+        <select id="pickup-window-filter" aria-label="按取餐时段筛选">
+          <option value="">全部取餐时段</option>
+        </select>
+      </label>
     </div>
-
-    <div class="winfo" id="wsi">⚪ 正在连接...</div>
-    <div class="call-num idle" id="cco">---</div>
-    <div class="call-info" id="cin" style="color:#aaa">等待叫号中...</div>
-    <p class="call-info" id="queue-eta" style="color:#f39c12">预计等待 —</p>
-
-    <div class="wq">
-      <div class="wqc"><h3>⏳ 等待队列 <span id="wc">(0)</span></h3><div id="wl"></div></div>
-      <div class="wqc"><h3>✅ 叫号历史</h3><div id="hl"></div></div>
+    <div class="pickup-current" aria-live="polite">
+      <span class="pickup-current-label">当前叫号</span>
+      <strong id="current-pickup-code" class="pickup-current-code idle">---</strong>
+      <span class="pickup-current-hint">请凭取餐码到窗口领取</span>
     </div>
-  </div>
+    <div class="pickup-board-status">
+      <span>可取号码 <strong id="ready-count">0</strong></span>
+      <span id="connection-status">正在连接…</span>
+      <span id="board-updated-at">正在载入取餐号码…</span>
+    </div>
+    <div id="pickup-code-list" class="pickup-code-list" aria-live="polite"></div>
+  </section>
 </div>
 
 <script type="module" src="./screen.js"></script>

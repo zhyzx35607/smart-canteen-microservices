@@ -95,6 +95,8 @@ function updateCounterLabel() {
   var labels = { C01: "C01 川味窗口", C02: "C02 粤式窗口", C03: "C03 面食窗口" };
   var el = document.getElementById("current-counter-label");
   if (el) el.textContent = labels[MC] || MC;
+  const boardLink = document.getElementById("pickup-board-link");
+  if (boardLink) boardLink.href = `screen.html?counter=${encodeURIComponent(MC)}`;
 }
 
 // ===== Tab 切换 =====
@@ -338,7 +340,7 @@ function merchantActions(order) {
   const id = Number(order.id);
   const actions = [];
   if (order.status === "PAID") actions.push(`<button class="bt bt-i bt-sm" onclick="merchantOp(this,${id},'accept')">开始制作</button>`);
-  if (order.status === "PREPARING") actions.push(`<button class="bt bt-s bt-sm" onclick="merchantOp(this,${id},'ready')">标记为可取</button>`);
+  if (order.status === "PREPARING") actions.push(`<button class="bt bt-s bt-sm" onclick="merchantOp(this,${id},'ready')">做好了，通知取餐</button>`);
   if (["PAID", "PREPARING"].includes(order.status)) {
     actions.push(`<button class="bt bt-o bt-sm" onclick="openSubstituteForm(${id})">提供替代菜品</button>`);
     actions.push(`<button class="bt bt-g bt-sm" onclick="cancelUnavailableOrder(this,${id})">缺货取消订单</button>`);

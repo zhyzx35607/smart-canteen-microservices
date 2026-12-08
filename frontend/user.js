@@ -589,13 +589,13 @@ function showOrderConfirmation(order) {
     ? '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(order.pickupCode)
       + '</span><button class="pickup-copy" type="button" data-pickup-code="' + escapeHtml(order.pickupCode)
       + '" onclick="copyPickupCode(this)">复制</button></p>'
-    : '<p>请在订单备餐完成前保存订单号，到店后凭取餐码领取。</p>';
+    : '<p class="pickup-code-card">取餐码将在订单确认后显示</p>';
   const paymentAction = order.status === "CREATED"
     ? '<button class="bt bt-p bt-sm" onclick="orderOperation(this,' + Number(order.id) + ',\'pay\')">确认支付并开始备餐</button>'
     : "";
   panel.innerHTML = '<h3>预约已确认 · 订单 #' + Number(order.id) + '</h3>'
     + '<p>取餐时段 ' + escapeHtml(pickupWindow) + ' · ' + escapeHtml(order.counterId || "窗口待确认") + '</p>'
-    + pickupCode + '<div class="confirmation-actions">' + paymentAction
+    + renderOrderProgress(order.status) + pickupCode + '<div class="confirmation-actions">' + paymentAction
     + '<button class="bt bt-o bt-sm" type="button" onclick="hideOrderConfirmation()">收起</button></div>';
   panel.classList.remove("hidden");
 }
@@ -634,7 +634,8 @@ function renderOrders(os) {
     html += '<div class="od">';
     if (o.pickupWindow) html += '预约时段：<strong>' + escapeHtml(o.pickupWindow.replace("-", "–")) + '</strong> · ';
     html += '窗口：' + escapeHtml(o.counterId || "—") + '</div>';
-    if (o.pickupCode) html += '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(o.pickupCode) + '</span><button class="pickup-copy" type="button" data-pickup-code="' + escapeHtml(o.pickupCode) + '" onclick="copyPickupCode(this)">复制</button>' + (o.status === "READY_FOR_PICKUP" ? ' · 请前往窗口取餐' : "") + '</p>';
+    if (o.pickupCode && !["CANCELLED", "TIMEOUT_CLOSED"].includes(o.status)) html += '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(o.pickupCode) + '</span><button class="pickup-copy" type="button" data-pickup-code="' + escapeHtml(o.pickupCode) + '" onclick="copyPickupCode(this)">复制</button>' + (o.status === "READY_FOR_PICKUP" ? ' · 请前往窗口取餐' : "") + '</p>';
+    else if (!["CANCELLED", "TIMEOUT_CLOSED", "COMPLETED"].includes(o.status)) html += '<p class="pickup-code-card">取餐码生成中，请留意订单更新</p>';
     if (["PAID", "PREPARING"].includes(o.status)) {
       html += `<p data-eta-order="${Number(o.id)}" data-counter="${escapeHtml(o.counterId)}"></p>`;
     }

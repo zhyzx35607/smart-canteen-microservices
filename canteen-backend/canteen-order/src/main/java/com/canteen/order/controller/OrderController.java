@@ -3,6 +3,7 @@ package com.canteen.order.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.canteen.common.result.Result;
 import com.canteen.order.dto.OrderVO;
+import com.canteen.order.dto.PickupBoardEntryVO;
 import com.canteen.order.dto.OrderAgainVO;
 import com.canteen.order.dto.PickupWindowCapacityRequest;
 import com.canteen.order.dto.PickupWindowsVO;
@@ -32,6 +33,13 @@ public class OrderController {
     @GetMapping("/pickup-windows")
     public Result<PickupWindowsVO> pickupWindows(@RequestParam Long merchantId) {
         return Result.success(orderService.getPickupWindows(merchantId));
+    }
+
+    @GetMapping("/pickup-board")
+    public Result<java.util.List<PickupBoardEntryVO>> pickupBoard(
+            @RequestParam String counterId,
+            @RequestParam(required = false) String pickupWindow) {
+        return Result.success(orderService.getPickupBoard(counterId, pickupWindow));
     }
 
     @PutMapping("/pickup-windows")
