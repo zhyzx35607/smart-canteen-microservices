@@ -148,6 +148,15 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     sourceOrderId = Number(sourceResult.data.id);
     expect(sourceResult.data.items.map(item => ({ dishId: Number(item.dishId), quantity: Number(item.quantity) })))
       .toEqual(dishIds.map(id => ({ dishId: id, quantity: id === normalDishId ? 2 : 1 })));
+    const paidSourceResult = await (await request.put(`${apiBase}/api/order/orders/${sourceOrderId}/pay`, {
+      headers: auth(diner.accessToken)
+    })).json();
+    expect(paidSourceResult.code).toBe(0);
+    expect(paidSourceResult.data).toMatchObject({
+      status: "PAID",
+      paidCents: sourceResult.data.totalCents
+    });
+    expect(paidSourceResult.data.paidAt).toBeTruthy();
 
     const updatedDish = { ...originalDishes[changedPriceDishId], priceCents: changedPriceCents };
     const changedPrice = await request.put(`${apiBase}/api/menu/dishes/${changedPriceDishId}`, {
@@ -205,7 +214,10 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     reorderOrderId = Number(checkoutResult.data.id);
     expect(reorderOrderId).not.toBe(sourceOrderId);
     expect(checkoutResult.data).toMatchObject({
+      status: "CREATED",
       totalCents: expectedTotal,
+      paidCents: 0,
+      paidAt: null,
       items: expect.arrayContaining([
         expect.objectContaining({ dishId: normalDishId, quantity: 2, unitPrice: originalDishes[normalDishId].priceCents }),
         expect.objectContaining({ dishId: changedPriceDishId, quantity: 1, unitPrice: changedPriceCents })
