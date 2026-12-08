@@ -58,6 +58,13 @@ async function favoriteFromDishDetail(page, dishId) {
   await expect(card.locator(`[data-favorite-dish="${dishId}"]`)).toHaveAttribute("aria-pressed", "true");
 }
 
+async function favoriteFromMenuCard(page, dishId) {
+  const favorite = page.locator(`#dish-grid [data-favorite-dish="${dishId}"]`);
+  await expect(favorite).toBeVisible();
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-pressed", "true");
+}
+
 test("真实服务按账号保存收藏，重新登录后展示当前价格和售卖状态并加入购物车", async ({ browser, request }) => {
   test.setTimeout(120_000);
   const originalDishes = {};
@@ -126,7 +133,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await otherPage.locator('[data-tab="profile"]').click();
     await expect(otherPage.locator("#favorite-list")).toContainText("还没有收藏菜品");
     await otherPage.locator('[data-tab="menu"]').click();
-    await favoriteFromDishDetail(otherPage, otherUserDishId);
+    await favoriteFromMenuCard(otherPage, otherUserDishId);
     const otherFavorites = await (await request.get(`${apiBase}/api/order/favorites`, {
       headers: auth(otherDiner.accessToken)
     })).json();
