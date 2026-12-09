@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>商家端 - 智慧食堂</title>
 <link rel="stylesheet" href="common/style.css">
+<link rel="stylesheet" href="window-hours/merchant.css">
 <style>
 /* 商家端专属 */
 .counter-badge{
@@ -44,19 +45,6 @@
 .allergen-options legend{padding:0 5px;color:var(--tl);font-size:.82em}
 .allergen-options label{display:inline-flex;align-items:center;gap:5px;margin:0;color:var(--t);font-size:.85em}
 .allergen-options input{width:auto;margin:0}
-.wh-week{display:grid;gap:10px;margin:16px 0}
-.wh-day{padding:12px;border:1px solid var(--b);border-radius:var(--rs);background:#fff}
-.wh-day-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.wh-periods{display:grid;gap:7px}
-.wh-period{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.wh-period input{padding:7px;border:1px solid var(--b);border-radius:6px}
-.wh-period .wh-remove{border:0;background:transparent;color:#a33;cursor:pointer;padding:5px}
-.wh-periods .wh-add{justify-self:start}
-.wh-pause{max-width:560px;margin:18px 0;padding:14px;border:1px solid var(--b);border-radius:var(--rs);background:#fffaf3}
-.wh-pause .fg{margin-bottom:10px}
-.wh-pause input,.wh-pause textarea{width:100%;padding:8px;border:1px solid var(--b);border-radius:6px;font:inherit}
-.wh-summary{padding:10px 12px;border-radius:var(--rs);background:#f8f7f4;margin:12px 0}
-.wh-actions{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -170,7 +158,7 @@
     </div>
   </div>
 
-  <!-- Tab: Window hours and temporary pause -->
+  <!-- Tab：窗口营业时间与临时暂停 -->
   <div id="tab-window-hours" class="hidden">
     <div class="cd"><h2>🕒 窗口营业时间</h2>
       <p class="od">按星期设置当天的营业时段，可添加多段时段；首版不支持跨日时段。临时暂停会阻止新订单，已成立订单仍可继续处理。</p>

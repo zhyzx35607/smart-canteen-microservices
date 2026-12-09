@@ -2,6 +2,10 @@ import { api, escapeHtml, initAuth, MERCHANTS, roleLabel, session, statusLabel, 
 import { demoMode } from "./common/runtime.js";
 import { initDemoControls } from "./common/demo.js";
 import { subscribeQueues } from "./common/realtime.js";
+import {
+  addWindowPeriod, loadWindowHoursSettings, removeWindowPeriod, resetWindowHoursSettings,
+  saveWindowHours, setWindowPaused
+} from "./window-hours/merchant.js";
 
 // ===== 页面状态 =====
 var CT = "merchant";
@@ -11,9 +15,6 @@ let ordersVersion = 0;
 let menuVersion = 0;
 let pickupWindowsVersion = 0;
 let inventoryVersion = 0;
-let windowHoursVersion = 0;
-let windowHoursConfig = { weeklyPeriods: [], paused: false, resumeAt: null, pauseReason: null };
-let windowHoursSaving = false;
 let merchantOrders = [];
 let substitutionOrderId = null;
 let substitutionItems = [];
@@ -157,198 +158,6 @@ function currentMerchantId() {
     return String(session.user.merchantId);
   }
   return Object.keys(MERCHANTS).find(id => MERCHANTS[id].counter === MC);
-}
-
-const WINDOW_HOURS_DAYS = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"];
-
-function windowHoursMerchantId() {
-  if (demoMode()) return currentMerchantId();
-  return session.user?.role === "merchant" && session.user.merchantId
-    ? String(session.user.merchantId) : null;
-}
-
-function windowTimeValue(value) {
-  return String(value || "").slice(0, 5);
-}
-
-function renderWindowPeriod(day, period = {}) {
-  const label = WINDOW_HOURS_DAYS[day - 1];
-  const openTime = windowTimeValue(period.openTime ?? period.startTime);
-  const closeTime = windowTimeValue(period.closeTime ?? period.endTime);
-  return `<div class="wh-period" data-day="${day}">
-    <input type="time" value="${escapeHtml(openTime)}" aria-label="${label}开始时间">
-    <span>至</span>
-    <input type="time" value="${escapeHtml(closeTime)}" aria-label="${label}结束时间">
-    <button class="wh-remove" type="button" onclick="removeWindowPeriod(this)" aria-label="删除${label}营业时段">删除</button>
-  </div>`;
-}
-
-function renderWindowWeek(periods = []) {
-  const grouped = Array.from({ length: 7 }, () => []);
-  (Array.isArray(periods) ? periods : []).forEach(period => {
-    const day = Number(period.dayOfWeek ?? period.day);
-    if (day >= 1 && day <= 7) grouped[day - 1].push(period);
-  });
-  document.getElementById("window-hours-weekly").innerHTML = grouped.map((dayPeriods, index) => {
-    const day = index + 1;
-    const rows = dayPeriods.length ? dayPeriods.map(period => renderWindowPeriod(day, period)).join("") : renderWindowPeriod(day);
-    return `<section class="wh-day" data-day="${day}">
-      <div class="wh-day-head"><strong>${WINDOW_HOURS_DAYS[index]}</strong>
-        <button class="bt bt-o bt-sm wh-add" type="button" onclick="addWindowPeriod(${day})">+ 添加时段</button>
-      </div>
-      <div class="wh-periods">${rows}</div>
-    </section>`;
-  }).join("");
-}
-
-function renderWindowHoursSummary(config = {}) {
-  const summary = document.getElementById("window-hours-summary");
-  const paused = config.paused === true || config.status === "PAUSED";
-  const details = [];
-  if (paused) {
-    details.push("临时暂停接单");
-    if (config.resumeAt) details.push(`预计恢复：${String(config.resumeAt).replace("T", " ").slice(0, 16)}`);
-    if (config.pauseReason) details.push(`说明：${config.pauseReason}`);
-  } else if (config.status === "OPEN") {
-    details.push(config.acceptingOrders === false ? "当前营业时段暂不接单" : "当前营业中，正在接单");
-  } else if (config.status === "CLOSED") {
-    details.push("当前未营业");
-  } else {
-    details.push("当前未暂停接单，学生端会按当日时段显示营业状态。");
-  }
-  if (config.nextOpenAt) details.push(`下一次营业：${String(config.nextOpenAt).replace("T", " ").slice(0, 16)}`);
-  summary.textContent = details.join(" · ");
-  document.getElementById("window-hours-pause-button").classList.toggle("hidden", paused);
-  document.getElementById("window-hours-resume-button").classList.toggle("hidden", !paused);
-  document.getElementById("window-hours-resume-at").value = config.resumeAt
-    ? String(config.resumeAt).slice(0, 16) : "";
-  document.getElementById("window-hours-pause-reason").value = config.pauseReason || "";
-}
-
-async function loadWindowHoursSettings() {
-  const request = ++windowHoursVersion;
-  const notice = document.getElementById("window-hours-notice");
-  const merchantId = windowHoursMerchantId();
-  if (!merchantId) {
-    notice.textContent = session.user
-      ? "当前账号不是商家账号，请使用商家账号登录后管理营业时间。"
-      : "请先使用商家账号登录后管理营业时间。";
-    document.getElementById("window-hours-summary").textContent = "";
-    document.getElementById("window-hours-weekly").replaceChildren();
-    return;
-  }
-  notice.textContent = "正在读取窗口设置…";
-  const result = await api(`/api/menu/merchants/${encodeURIComponent(merchantId)}/window-hours`);
-  if (request !== windowHoursVersion || CT !== "window-hours") return;
-  if (result?.code !== 0 || !result.data) {
-    notice.textContent = `营业时间加载失败：${result?.message || "请稍后刷新重试"}`;
-    return;
-  }
-  windowHoursConfig = { weeklyPeriods: [], paused: false, ...result.data };
-  const merchantName = MERCHANTS[merchantId]?.name || `窗口 #${merchantId}`;
-  notice.textContent = `已加载${merchantName}设置。修改时段后请保存；临时暂停会立即影响新订单。`;
-  renderWindowWeek(windowHoursConfig.weeklyPeriods);
-  renderWindowHoursSummary(windowHoursConfig);
-}
-
-function addWindowPeriod(day) {
-  const periods = document.querySelector(`.wh-day[data-day="${day}"] .wh-periods`);
-  if (periods) periods.insertAdjacentHTML("beforeend", renderWindowPeriod(day));
-}
-
-function removeWindowPeriod(button) {
-  const row = button.closest(".wh-period");
-  if (!row) return;
-  const day = Number(row.dataset.day);
-  const periods = row.parentElement;
-  row.remove();
-  if (!periods.children.length) periods.insertAdjacentHTML("beforeend", renderWindowPeriod(day));
-}
-
-function readWindowPeriods() {
-  const periods = [];
-  for (const row of document.querySelectorAll("#window-hours-weekly .wh-period")) {
-    const [openInput, closeInput] = row.querySelectorAll('input[type="time"]');
-    const openTime = openInput.value;
-    const closeTime = closeInput.value;
-    if (!openTime && !closeTime) continue;
-    const dayOfWeek = Number(row.dataset.day);
-    if (!openTime || !closeTime) {
-      toast(`${WINDOW_HOURS_DAYS[dayOfWeek - 1]}请同时填写开始和结束时间`, "er");
-      return null;
-    }
-    if (openTime >= closeTime) {
-      toast(`${WINDOW_HOURS_DAYS[dayOfWeek - 1]}的结束时间必须晚于开始时间`, "er");
-      return null;
-    }
-    periods.push({ dayOfWeek, openTime, closeTime });
-  }
-  periods.sort((left, right) => left.dayOfWeek - right.dayOfWeek || left.openTime.localeCompare(right.openTime));
-  for (let index = 1; index < periods.length; index++) {
-    const previous = periods[index - 1];
-    const current = periods[index];
-    if (previous.dayOfWeek === current.dayOfWeek && current.openTime < previous.closeTime) {
-      toast(`${WINDOW_HOURS_DAYS[current.dayOfWeek - 1]}的营业时段不能重叠`, "er");
-      return null;
-    }
-  }
-  return periods;
-}
-
-async function putWindowHours(payload, successMessage) {
-  const merchantId = windowHoursMerchantId();
-  if (!merchantId) {
-    toast("请使用商家账号登录后再操作", "er");
-    return false;
-  }
-  if (windowHoursSaving) return false;
-  windowHoursSaving = true;
-  document.querySelectorAll("#tab-window-hours button").forEach(button => { button.disabled = true; });
-  const result = await api(`/api/menu/merchants/${encodeURIComponent(merchantId)}/window-hours`, {
-    method: "PUT",
-    body: JSON.stringify(payload)
-  });
-  windowHoursSaving = false;
-  document.querySelectorAll("#tab-window-hours button").forEach(button => { button.disabled = false; });
-  if (result?.code !== 0) {
-    toast(result?.message || "保存失败，请稍后重试", "er");
-    return false;
-  }
-  windowHoursConfig = { ...payload, ...(result.data && typeof result.data === "object" ? result.data : {}) };
-  renderWindowWeek(windowHoursConfig.weeklyPeriods || []);
-  renderWindowHoursSummary(windowHoursConfig);
-  document.getElementById("window-hours-notice").textContent = successMessage;
-  toast(successMessage, "ok");
-  return true;
-}
-
-async function saveWindowHours() {
-  const weeklyPeriods = readWindowPeriods();
-  if (!weeklyPeriods) return;
-  const paused = windowHoursConfig.paused === true || windowHoursConfig.status === "PAUSED";
-  const resumeAt = paused ? document.getElementById("window-hours-resume-at").value || windowHoursConfig.resumeAt || null : null;
-  const pauseReason = paused ? document.getElementById("window-hours-pause-reason").value.trim() || windowHoursConfig.pauseReason || null : null;
-  await putWindowHours({ weeklyPeriods, paused, resumeAt, pauseReason }, "每周营业时段已保存");
-}
-
-async function setWindowPaused(paused) {
-  const weeklyPeriods = readWindowPeriods();
-  if (!weeklyPeriods) return;
-  let resumeAt = null;
-  let pauseReason = null;
-  if (paused) {
-    resumeAt = document.getElementById("window-hours-resume-at").value;
-    pauseReason = document.getElementById("window-hours-pause-reason").value.trim();
-    if (!resumeAt || new Date(resumeAt).getTime() <= Date.now()) {
-      toast("请填写未来的预计恢复时间", "er");
-      return;
-    }
-    if (!pauseReason) {
-      toast("请填写临时暂停说明", "er");
-      return;
-    }
-  }
-  await putWindowHours({ weeklyPeriods, paused, resumeAt, pauseReason }, paused ? "窗口已暂停接单" : "窗口已恢复接单");
 }
 
 async function loadInventory() {
@@ -968,16 +777,10 @@ Object.assign(window, {
     ++ordersVersion;
     ++menuVersion;
     ++inventoryVersion;
-    ++windowHoursVersion;
     DA_DISHES = [];
     MA_DISHES = [];
     INVENTORY = [];
-    windowHoursConfig = { weeklyPeriods: [], paused: false, resumeAt: null, pauseReason: null };
-    if (CT === "window-hours") {
-      document.getElementById("window-hours-notice").textContent = "请先使用商家账号登录后管理营业时间。";
-      document.getElementById("window-hours-summary").textContent = "";
-      document.getElementById("window-hours-weekly").replaceChildren();
-    }
+    resetWindowHoursSettings();
     syncMerchantScope();
     switchTab("merchant");
   }
