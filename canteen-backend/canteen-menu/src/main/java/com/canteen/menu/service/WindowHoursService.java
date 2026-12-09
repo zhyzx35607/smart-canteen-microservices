@@ -76,6 +76,7 @@ public class WindowHoursService {
         }
 
         WindowHoursPause pause = pauseMapper.selectById(merchantId);
+        boolean newPause = pause == null;
         if (pause == null) {
             pause = new WindowHoursPause();
             pause.setMerchantId(merchantId);
@@ -83,7 +84,7 @@ public class WindowHoursService {
         pause.setPaused(paused);
         pause.setResumeAt(paused ? request.getResumeAt() : null);
         pause.setPauseReason(paused ? request.getPauseReason().trim() : null);
-        if (pauseMapper.selectById(merchantId) == null) {
+        if (newPause) {
             pauseMapper.insert(pause);
         } else {
             pauseMapper.updateById(pause);

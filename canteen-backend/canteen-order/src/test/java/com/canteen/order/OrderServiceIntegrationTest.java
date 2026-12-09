@@ -265,6 +265,13 @@ class OrderServiceIntegrationTest {
         OrderVO placed = orderService.placeOrder(1L, buildRequest(), "itg-flow-001");
         assertThat(placed.getStatus()).isEqualTo(Order.STATUS_CREATED);
 
+        MenuMerchantClient.WindowHoursStatus paused = new MenuMerchantClient.WindowHoursStatus();
+        paused.setStatus("PAUSED");
+        paused.setAcceptingOrders(false);
+        when(menuMerchantClient.getWindowHours(1L)).thenReturn(Result.success(paused));
+        OrderVO replay = orderService.placeOrder(1L, buildRequest(), "itg-flow-001");
+        assertThat(replay.getId()).isEqualTo(placed.getId());
+
         OrderVO paid = orderService.payOrder(placed.getId(), 1L);
         assertThat(paid.getStatus()).isEqualTo(Order.STATUS_PAID);
 
@@ -275,6 +282,7 @@ class OrderServiceIntegrationTest {
         assertThat(ready.getStatus()).isEqualTo(Order.STATUS_WAITING_PICKUP);
         assertThat(ready.getPickupCode()).isEqualTo(placed.getPickupCode());
         assertThat(orderService.getOrderDetail(placed.getId()).getStatus()).isEqualTo(Order.STATUS_READY_FOR_PICKUP);
+        org.mockito.Mockito.verify(menuMerchantClient, org.mockito.Mockito.times(1)).getWindowHours(1L);
     }
 
     @Test

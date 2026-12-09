@@ -23,6 +23,7 @@ let submitting = false;
 let menuVersion = 0;
 let windowHoursVersion = 0;
 let windowHoursStatus = null;
+let checkingOrderWindow = false;
 let pickupWindowVersion = 0;
 let ordersVersion = 0;
 let activeOrders = [];
@@ -321,6 +322,7 @@ function onLoginSuccess() {
 function onMenuMerchantChange() {
   SM = parseInt(document.getElementById("menu-merchant-select").value);
   windowHoursStatus = null;
+  renderWindowHours(null);
   CART = {};
   SELECTED_PICKUP_WINDOW = "";
   PICKUP_SLOTS = [];
@@ -332,7 +334,8 @@ function onMenuMerchantChange() {
   loadPickupWindows();
 }
 
-async function loadStudentWindowHours() {
+async function loadStudentWindowHours({ force = false } = {}) {
+  if (!force && document.visibilityState === "hidden") return windowHoursStatus;
   const request = ++windowHoursVersion;
   const merchantId = SM;
   const result = await api(`/api/menu/merchants/${encodeURIComponent(merchantId)}/window-hours`);
@@ -351,6 +354,7 @@ async function loadStudentWindowHours() {
 }
 
 function windowHoursCartMessage() {
+  if (checkingOrderWindow) return "正在确认窗口接单状态，请稍候。";
   const status = windowHoursStatus;
   if (!status) return "正在确认窗口接单状态，请稍候。";
   if (status.errorMessage) return "暂时无法确认窗口接单状态，请稍后刷新再下单。";
@@ -538,7 +542,7 @@ function renderCart() {
     return s + (di ? di.priceCents * e[1] : 0);
   }, 0);
   document.getElementById("cart-total").textContent = (total / 100).toFixed(2);
-  document.getElementById("checkout").disabled = submitting || items.length === 0 || !SELECTED_PICKUP_WINDOW || !windowCanAcceptOrders(windowHoursStatus);
+  document.getElementById("checkout").disabled = submitting || checkingOrderWindow || items.length === 0 || !SELECTED_PICKUP_WINDOW || !windowCanAcceptOrders(windowHoursStatus);
 }
 
 function onPickupWindowChange() {
@@ -548,8 +552,12 @@ function onPickupWindowChange() {
 
 async function placeOrder() {
   if (!session.user && !demoMode()) { window.showLogin(); return; }
-  if (submitting) return;
-  const currentWindowStatus = await loadStudentWindowHours();
+  if (submitting || checkingOrderWindow) return;
+  checkingOrderWindow = true;
+  renderCart();
+  const currentWindowStatus = await loadStudentWindowHours({ force: true });
+  checkingOrderWindow = false;
+  renderCart();
   if (!windowCanAcceptOrders(currentWindowStatus)) {
     renderCart();
     toast("窗口当前暂不能接单，购物车内容已保留", "er");
@@ -839,11 +847,19 @@ subscribeQueues(topics, (topic, payload) => {
 setInterval(renderCountdowns, 1000);
 setInterval(loadOrders, 8000);
 setInterval(() => {
-  if (CT === "menu" && !submitting) {
+  if (CT === "menu" && document.visibilityState === "visible" && !submitting) {
     loadDishes();
-    loadStudentWindowHours();
   }
 }, 5000);
+setInterval(() => {
+  if (CT === "menu" && document.visibilityState === "visible" && !submitting) loadStudentWindowHours();
+}, 30000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && CT === "menu") loadStudentWindowHours();
+});
+window.addEventListener("focus", () => {
+  if (CT === "menu") loadStudentWindowHours();
+});
 initAuth().then(() => {
   if (!session.user) loadDishes();
   loadStudentWindowHours();

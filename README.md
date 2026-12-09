@@ -194,9 +194,31 @@
 
 将请求发给 `PUT /api/menu/merchants/{merchantId}/window-hours` 即可保存；没有列出的星期视为不营业。
 
+临时暂停时，使用同一个完整请求体保留原有 `weeklyPeriods`，并设置以下暂停字段。`resumeAt` 必须是操作时尚未到达的本地日期时间，说明最多 200 字；恢复接单时设 `paused` 为 `false` 并清空这两个字段。暂停只拦截新订单，已成立订单仍按原流程处理。
+
+```json
+{
+  "weeklyPeriods": [
+    { "dayOfWeek": 1, "openTime": "11:00", "closeTime": "14:00" },
+    { "dayOfWeek": 1, "openTime": "17:00", "closeTime": "20:00" }
+  ],
+  "paused": true,
+  "resumeAt": "2026-12-10T13:30:00",
+  "pauseReason": "设备临时检修，预计 13:30 恢复"
+}
+```
+
+首版仅支持当天内的时段，不支持跨午夜排班。运行商家端到学生端的隔离环境浏览器冒烟后，操作轨迹保存在 `frontend/test-results/window-hours-smoke/`；列出 trace 文件并在 Playwright 查看器中打开：
+
 ```bash
 bash scripts/smoke-window-hours.sh
+find frontend/test-results/window-hours-smoke -name trace.zip -print
+cd frontend
+TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
+npx playwright show-trace "$TRACE"
 ```
+
+需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。该脚本启动隔离的本地数据库、五个 Java 服务及前端，验收后清理本次启动的 Compose 容器和卷。持续集成执行的后端与前端检查命令见 [`ci.yml`](.github/workflows/ci.yml)：`cd canteen-backend && mvn test`、`cd frontend && npm ci && npm test && npm run build`。
 
 ### 预约午餐
 

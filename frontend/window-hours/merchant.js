@@ -142,7 +142,7 @@ function readPeriods() {
   return periods;
 }
 
-async function putConfig(payload, successMessage) {
+async function putConfig(payload, successMessage, { renderPeriods = true } = {}) {
   const id = merchantId();
   if (!id) {
     toast("请使用商家账号登录后再操作", "er");
@@ -170,7 +170,7 @@ async function putConfig(payload, successMessage) {
     return false;
   }
   config = { ...payload, ...(result.data && typeof result.data === "object" ? result.data : {}) };
-  renderWeek(config.weeklyPeriods || []);
+  if (renderPeriods) renderWeek(config.weeklyPeriods || []);
   renderSummary(config);
   document.getElementById("window-hours-notice").textContent = successMessage;
   toast(successMessage, "ok");
@@ -187,8 +187,6 @@ export async function saveWindowHours() {
 }
 
 export async function setWindowPaused(paused) {
-  const weeklyPeriods = readPeriods();
-  if (!weeklyPeriods) return;
   let resumeAt = null;
   let pauseReason = null;
   if (paused) {
@@ -203,7 +201,13 @@ export async function setWindowPaused(paused) {
       return;
     }
   }
-  await putConfig({ weeklyPeriods, paused, resumeAt, pauseReason }, paused ? "窗口已暂停接单" : "窗口已恢复接单");
+  // 暂停和恢复只切换接单状态，使用最近一次保存的时段，避免半成品编辑阻止操作或被意外提交。
+  await putConfig({
+    weeklyPeriods: config.weeklyPeriods || [],
+    paused,
+    resumeAt,
+    pauseReason
+  }, paused ? "窗口已暂停接单" : "窗口已恢复接单", { renderPeriods: false });
 }
 
 export function resetWindowHoursSettings() {

@@ -17,6 +17,9 @@ export function windowCanAcceptOrders(status) {
 }
 
 function statusPresentation(status) {
+  if (!status) {
+    return { label: "正在确认营业状态", description: "请稍候", className: "is-unavailable" };
+  }
   if (status?.errorMessage) {
     return { label: "营业状态暂不可用", description: status.errorMessage, className: "is-unavailable" };
   }
@@ -37,7 +40,7 @@ function renderStatus(status, detailed) {
   const periods = Array.isArray(status?.todayPeriods) ? status.todayPeriods : [];
   const periodText = periods.length
     ? periods.map(period => `${formatWindowTime(period.startTime)}–${formatWindowTime(period.endTime)}`).join("、")
-    : "今日暂无营业时段";
+    : !status ? "正在查询今日时段" : status.errorMessage ? "今日时段暂不可用" : "今日暂无营业时段";
   const nextOpen = formatWindowTime(status?.nextOpenAt || (status?.status === "PAUSED" ? status?.resumeAt : null));
   const pauseReason = String(status?.pauseReason || "").trim();
   const resumeAt = formatWindowTime(status?.resumeAt);

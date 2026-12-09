@@ -161,19 +161,19 @@
   <!-- Tab：窗口营业时间与临时暂停 -->
   <div id="tab-window-hours" class="hidden">
     <div class="cd"><h2>🕒 窗口营业时间</h2>
-      <p class="od">按星期设置当天的营业时段，可添加多段时段；首版不支持跨日时段。临时暂停会阻止新订单，已成立订单仍可继续处理。</p>
+      <p class="od">按星期设置当天的营业时段，可添加多段时段；首版不支持跨日时段。某天不添加时段即表示当天休息。营业时段需单独保存；暂停或恢复只切换新订单接收状态，不会自动取消已成立订单，也不会提交未保存的时段编辑。</p>
       <div id="window-hours-notice" class="help-tip" aria-live="polite">正在读取窗口设置…</div>
       <div id="window-hours-summary" class="wh-summary" aria-live="polite"></div>
       <div id="window-hours-weekly" class="wh-week"></div>
       <section class="wh-pause" aria-labelledby="window-hours-pause-title">
         <h3 id="window-hours-pause-title" style="margin-bottom:8px">临时暂停接单</h3>
-        <p class="od" style="margin-bottom:10px">填写预计恢复时间和说明后暂停接单。恢复时段到达后，系统按营业时间自动判断是否接单。</p>
+        <p class="od" style="margin-bottom:10px">填写预计恢复时间和说明后即可暂停当前窗口的新订单。恢复时段到达后，系统按营业时间自动判断是否接单。</p>
         <div class="fg"><label for="window-hours-resume-at">预计恢复时间</label><input id="window-hours-resume-at" type="datetime-local"></div>
         <div class="fg"><label for="window-hours-pause-reason">暂停说明</label><textarea id="window-hours-pause-reason" rows="2" maxlength="200" placeholder="例如：设备检修，预计 14:30 恢复"></textarea></div>
         <div class="wh-actions">
           <button class="bt bt-p bt-sm" type="button" onclick="saveWindowHours()">保存每周时段</button>
-          <button class="bt bt-w bt-sm" id="window-hours-pause-button" type="button" onclick="setWindowPaused(true)">临时暂停接单</button>
-          <button class="bt bt-s bt-sm hidden" id="window-hours-resume-button" type="button" onclick="setWindowPaused(false)">恢复接单</button>
+          <button class="bt bt-w bt-sm" id="window-hours-pause-button" type="button" onclick="setWindowPaused(true)">暂停此窗口接单</button>
+          <button class="bt bt-s bt-sm hidden" id="window-hours-resume-button" type="button" onclick="setWindowPaused(false)">恢复此窗口接单</button>
         </div>
       </section>
     </div>

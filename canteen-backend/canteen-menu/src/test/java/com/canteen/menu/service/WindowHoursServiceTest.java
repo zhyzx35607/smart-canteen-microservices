@@ -44,6 +44,10 @@ class WindowHoursServiceTest {
         assertEquals("CLOSED", gap.getStatus());
         assertEquals(LocalDateTime.parse("2026-12-08T17:00:00"), gap.getNextOpenAt());
         assertEquals(2, gap.getTodayPeriods().size());
+
+        var afterDinner = service("2026-12-08T20:00:00").getStatus(7L);
+        assertEquals("CLOSED", afterDinner.getStatus());
+        assertEquals(LocalDateTime.parse("2026-12-15T11:00:00"), afterDinner.getNextOpenAt());
     }
 
     @Test
@@ -66,6 +70,23 @@ class WindowHoursServiceTest {
         assertEquals("OPEN", resumed.getStatus());
         assertTrue(resumed.getAcceptingOrders());
         assertNull(resumed.getResumeAt());
+    }
+
+    @Test
+    void pauseEndingDuringLunchBreakShowsDinnerAsNextOpening() {
+        when(merchants.selectById(7L)).thenReturn(new Merchant());
+        when(periods.selectList(any(LambdaQueryWrapper.class))).thenReturn(lunchAndDinner());
+        WindowHoursPause pause = new WindowHoursPause();
+        pause.setPaused(true);
+        pause.setResumeAt(LocalDateTime.parse("2026-12-08T15:00:00"));
+        pause.setPauseReason("设备检修");
+        when(pauses.selectById(7L)).thenReturn(pause);
+
+        var status = service("2026-12-08T12:00:00").getStatus(7L);
+
+        assertEquals("PAUSED", status.getStatus());
+        assertFalse(status.getAcceptingOrders());
+        assertEquals(LocalDateTime.parse("2026-12-08T17:00:00"), status.getNextOpenAt());
     }
 
     @Test

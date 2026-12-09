@@ -22,7 +22,8 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - run: mvn test
+      - name: 执行后端测试（含窗口营业时段可控时钟测试）
+        run: mvn test
       - name: Upload Maven test reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -44,8 +45,10 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - run: npm test
-      - run: npm run build
+      - name: 执行前端测试
+        run: npm test
+      - name: 构建前端
+        run: npm run build
         env:
           VITE_DEMO_DEFAULT: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

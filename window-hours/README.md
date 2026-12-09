@@ -48,10 +48,21 @@
 
 先按根目录 README 的[本地快速开始](../README.md#快速开始--本地开发)启动基础设施、五个 Java 服务和前端，再通过真实商家账号登录窗口设置，配置上述午餐和晚餐时段。打开学生端菜单及窗口详情，核对今日时段、当前状态和下一次营业时间。
 
-联动冒烟脚本的预期入口如下：
+当前仓库的浏览器冒烟入口如下。脚本会创建隔离的本地服务环境并使用真实 Chromium 页面执行商家端设置与学生端下单流程，退出时清理本次启动的容器和卷：
 
 ```bash
 bash scripts/smoke-window-hours.sh
 ```
 
-运行脚本会通过真实商家端设置临时暂停，再由学生端确认暂停说明、购物车保留和新订单被拒；随后恢复接单并验证订单可提交。暂停前已成立的订单仍可继续处理。脚本会记录浏览器操作结果，并在退出时清理其启动的本地测试服务；营业时段边界、时段间隙和恢复时间由窗口服务测试覆盖。
+验收步骤应通过商家端设置工作日午餐 11:00–14:00 与晚餐 17:00–20:00，在学生端菜单及窗口详情核对今日时段、状态和下一次营业时间；再通过商家端暂停当前营业窗口，确认学生端提示恢复时间和说明、购物车商品仍保留且提交被拒。暂停前成立的订单保持原状态并可由商家继续处理。随后通过商家端恢复接单并确认新订单可提交。窗口服务的可控时钟测试覆盖开门、关门、时段间隙、下一营业时间和暂停恢复时间。
+
+脚本默认将 Playwright 轨迹保存在 `frontend/test-results/window-hours-smoke/`。查看记录：
+
+```bash
+find frontend/test-results/window-hours-smoke -name trace.zip -print
+cd frontend
+TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
+npx playwright show-trace "$TRACE"
+```
+
+前端单元测试和构建、后端测试使用仓库 CI 中的实际命令：在 `canteen-backend/` 执行 `mvn test`；在 `frontend/` 执行 `npm ci`、`npm test`、`npm run build`。CI 文件为 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。

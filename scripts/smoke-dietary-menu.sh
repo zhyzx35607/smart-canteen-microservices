@@ -251,7 +251,8 @@ fi
 mkdir -p "$RUN_DIR/java-tmp"
 export ROCKETMQ_NAMESRV
 echo "正在打包 Java 服务。"
-if [[ ! -f "$ROOT/canteen-backend/canteen-user/target/canteen-user-1.0.0.jar" \
+if [[ "${SMOKE_FORCE_BUILD:-0}" == 1 \
+  || ! -f "$ROOT/canteen-backend/canteen-user/target/canteen-user-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-menu/target/canteen-menu-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-order/target/canteen-order-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-pickup/target/canteen-pickup-1.0.0.jar" \
