@@ -45,7 +45,7 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
   const run = Date.now();
   const dishes = [
     { label: "花生菜", name: `过敏原烟测花生菜 ${run}`, ingredients: "鸡肉、花生、辣椒、酱油（过敏原筛选烟测）", allergens: "花生", commonAllergen: "花生" },
-    { label: "芝麻菜", name: `过敏原烟测芝麻菜 ${run}`, ingredients: "牛肉、芝麻、米饭（过敏原筛选烟测）", allergens: "芝麻", customAllergen: "芝麻" },
+    { label: "芝麻菜", name: `过敏原烟测芝麻菜 ${run}`, ingredients: "牛肉、芝麻、芒果、米饭（过敏原筛选烟测）", allergens: "芝麻,芒果", customAllergen: "芝麻、芒果" },
     { label: "安全菜", name: `过敏原烟测安全菜 ${run}`, ingredients: "米饭、鸡肉、西兰花（过敏原筛选烟测）", allergens: "" }
   ];
   let merchant;
@@ -113,6 +113,37 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
       expect(persisted.data).toMatchObject({ name: dish.name, ingredients: dish.ingredients, allergens: dish.allergens, allergenInfoProvided: true });
     }
 
+    const editedDish = dishes[0];
+    const editedIngredients = `${editedDish.ingredients}、编辑保存回显确认`;
+    const merchantDishCard = merchantPage.locator("#dish-admin-list .oc").filter({ hasText: editedDish.name });
+    await expect(merchantDishCard).toBeVisible();
+    await merchantDishCard.getByRole("button", { name: "编辑" }).click();
+    await expect(merchantPage.locator("#dish-form-modal")).toBeVisible();
+    await expect(merchantPage.locator("#df-ingredients")).toHaveValue(editedDish.ingredients);
+    await expect(merchantPage.locator('[data-common-allergen="花生"]')).toBeChecked();
+    await merchantPage.locator("#df-ingredients").fill(editedIngredients);
+    await merchantPage.locator('[data-common-allergen="大豆"]').check();
+
+    const updateResponse = merchantPage.waitForResponse(response =>
+      response.url().endsWith(`/api/menu/dishes/${editedDish.id}`) && response.request().method() === "PUT"
+    );
+    await merchantPage.locator('#dish-form-modal button[onclick="saveDish()"]')
+      .click();
+    const updated = await (await updateResponse).json();
+    expect(updated.code).toBe(0);
+    editedDish.ingredients = editedIngredients;
+    editedDish.allergens = "花生,大豆";
+
+    const editedPersisted = await (await request.get(`${apiBase}/api/menu/dishes/${editedDish.id}`)).json();
+    expect(editedPersisted.code).toBe(0);
+    expect(editedPersisted.data).toMatchObject({
+      name: editedDish.name,
+      ingredients: editedIngredients,
+      allergens: editedDish.allergens,
+      allergenInfoProvided: true
+    });
+    await expect(merchantPage.locator("#dish-admin-list .oc").filter({ hasText: editedIngredients })).toBeVisible();
+
     dinerContext = await browser.newContext();
     const dinerPage = await dinerContext.newPage();
     await dinerPage.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
@@ -121,10 +152,19 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
 
     const cardFor = dish => dinerPage.locator("#dish-grid .dc").filter({ hasText: dish.name });
     for (const dish of dishes) await expect(cardFor(dish)).toBeVisible();
+    await expect(cardFor(editedDish)).toContainText(editedIngredients);
+    await expect(cardFor(editedDish)).toContainText("含花生");
+    await expect(cardFor(editedDish)).toContainText("含大豆");
+    await expect(cardFor(dishes[1])).toContainText("含芝麻");
+    await expect(cardFor(dishes[1])).toContainText("含芒果");
     await cardFor(dishes[0]).getByRole("button", { name: "营养与食材详情" }).click();
     const details = dinerPage.locator("#dish-detail-content");
-    await expect(details).toContainText("商户声明含有：花生");
-    await expect(details).toContainText(dishes[0].ingredients);
+    await expect(details).toContainText("商户声明含有：花生、大豆");
+    await expect(details).toContainText(editedIngredients);
+    await details.getByRole("button", { name: "完成" }).click();
+    await cardFor(dishes[1]).getByRole("button", { name: "营养与食材详情" }).click();
+    await expect(details).toContainText("商户声明含有：芝麻、芒果");
+    await expect(details).toContainText(dishes[1].ingredients);
     await details.getByRole("button", { name: "完成" }).click();
 
     const peanutFilteredResponse = menuResponse(dinerPage, "花生");
@@ -141,6 +181,8 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
     await expect(safeCard).toBeVisible();
     await safeCard.locator('.qa button[aria-label^="添加"]').click();
     await expect(dinerPage.locator("#cart-items")).toContainText(dishes[2].name);
+    await expect(dinerPage.locator("#cart-items")).toContainText(dishes[2].ingredients);
+    await expect(dinerPage.locator("#cart-items")).toContainText("商户已声明未标注过敏原");
 
     const sesameFilteredResponse = menuResponse(dinerPage, "芝麻");
     await dinerPage.locator('[data-allergen-filter="花生"]').uncheck();
@@ -154,6 +196,19 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
     await expect(cardFor(dishes[0])).toBeVisible();
     await expect(cardFor(dishes[1])).toHaveCount(0);
     await expect(dinerPage.locator("#cart-items")).toContainText(dishes[2].name);
+
+    const mangoFilteredResponse = menuResponse(dinerPage, "芒果");
+    await dinerPage.locator('[data-allergen-filter="芝麻"]').uncheck();
+    await dinerPage.locator('[data-allergen-filter="芒果"]').check();
+    const mangoFiltered = await (await mangoFilteredResponse).json();
+    expect(mangoFiltered.code).toBe(0);
+    const mangoResultIds = mangoFiltered.data.items.map(item => Number(item.dishId));
+    expect(mangoResultIds).toContain(dishes[0].id);
+    expect(mangoResultIds).not.toContain(dishes[1].id);
+    expect(mangoResultIds).toContain(dishes[2].id);
+    await expect(cardFor(dishes[0])).toBeVisible();
+    await expect(cardFor(dishes[1])).toHaveCount(0);
+    await expect(cardFor(dishes[2])).toBeVisible();
   } finally {
     await merchantContext?.close().catch(() => {});
     await dinerContext?.close().catch(() => {});

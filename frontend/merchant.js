@@ -25,7 +25,7 @@ var MA_DISHES = []; // 菜单发布菜品列表
 var INVENTORY = [];
 
 function splitValues(value) {
-  return String(value || "").split(/[,，;；|]/).map(entry => entry.trim()).filter(Boolean);
+  return String(value || "").split(/[,，;；|、]/).map(entry => entry.trim()).filter(Boolean);
 }
 
 function setDishAllergens(value) {
