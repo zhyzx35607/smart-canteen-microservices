@@ -153,4 +153,32 @@ class DailyMenuServiceTest {
         assertFalse(includingUnknown.getItems().get(1).getAllergenInfoProvided());
         assertTrue(includingUnknown.getItems().get(0).getAllergenInfoProvided());
     }
+
+    @Test
+    void glutenFilterMatchesSeedLabelContainingGluten() {
+        DailyMenu menu = new DailyMenu();
+        menu.setId(4L);
+        menu.setMerchantId(1L);
+        menu.setBizDate(LocalDate.now(clock));
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+        when(menuMapper.selectById(4L)).thenReturn(menu);
+        when(merchantMapper.selectById(1L)).thenReturn(new Merchant());
+
+        DailyMenuItem item = new DailyMenuItem();
+        item.setDishId(2L);
+        item.setStockLeft(5);
+        when(itemMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(item));
+
+        Dish dish = new Dish();
+        dish.setName("Beef noodles");
+        dish.setPriceCents(900);
+        dish.setAllergens("花生、含麸质");
+        dish.setAllergenInfoProvided(true);
+        dish.setOnShelf(1);
+        when(dishMapper.selectById(2L)).thenReturn(dish);
+
+        var filtered = service.getTodayMenu(1L, null, "麸质", false);
+
+        assertTrue(filtered.getItems().isEmpty());
+    }
 }

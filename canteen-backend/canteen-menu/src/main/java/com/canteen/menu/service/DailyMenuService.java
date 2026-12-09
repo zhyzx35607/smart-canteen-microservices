@@ -40,7 +40,7 @@ public class DailyMenuService {
             "花生", Set.of("花生", "peanut"),
             "牛奶", Set.of("牛奶", "乳制品", "奶制品", "milk", "dairy"),
             "鸡蛋", Set.of("鸡蛋", "蛋类", "egg"),
-            "麸质", Set.of("麸质", "小麦", "gluten", "wheat"),
+            "麸质", Set.of("麸质", "含麸质", "小麦", "gluten", "wheat"),
             "大豆", Set.of("大豆", "黄豆", "soy", "soya", "soybean"),
             "甲壳类", Set.of("甲壳类", "虾", "蟹", "shellfish", "crustacean", "shrimp", "prawn", "crab")
     );
@@ -188,7 +188,7 @@ public class DailyMenuService {
     private Set<String> parseLabels(String labels) {
         if (labels == null || labels.isBlank()) return Set.of();
         Set<String> parsed = new HashSet<>();
-        for (String label : labels.split("[,，;；|]")) {
+        for (String label : labels.split("[,，、;；|]")) {
             String normalized = label.trim().toLowerCase(Locale.ROOT);
             if (!normalized.isEmpty()) parsed.add(normalized);
         }

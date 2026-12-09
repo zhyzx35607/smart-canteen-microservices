@@ -92,7 +92,7 @@ function dishAvailabilityLabel(dish) {
 
 const ALLERGEN_ALIASES = {
   花生: ["花生", "peanut"], 牛奶: ["牛奶", "乳制品", "milk", "dairy"],
-  鸡蛋: ["鸡蛋", "蛋类", "egg"], 麸质: ["麸质", "小麦", "gluten", "wheat"],
+  鸡蛋: ["鸡蛋", "蛋类", "egg"], 麸质: ["麸质", "含麸质", "小麦", "gluten", "wheat"],
   大豆: ["大豆", "黄豆", "soy", "soya"], 甲壳类: ["甲壳类", "虾", "蟹", "shellfish", "crustacean"]
 };
 const DIETARY_ALIASES = {
@@ -109,6 +109,11 @@ function splitValues(value) {
 
 function splitAllergenValues(value) {
   return String(value || "").split(/[,，;；|、]/).map(entry => entry.trim()).filter(Boolean);
+}
+
+function splitAllergens(value) {
+  const entries = Array.isArray(value) ? value : splitAllergenValues(value);
+  return entries.map(entry => String(entry).trim()).filter(Boolean);
 }
 
 function uniqueAllergens(values) {
@@ -133,8 +138,10 @@ function customAllergenPreferences() {
 }
 
 function allergenInfoProvided(dish) {
-  if (typeof dish?.allergenInfoProvided === "boolean") return dish.allergenInfoProvided;
-  return splitValues(dish?.allergens).length > 0;
+  const declared = dish?.allergenInfoProvided;
+  if (declared === true || declared === 1 || declared === "1" || declared === "true") return true;
+  if (declared === false || declared === 0 || declared === "0" || declared === "false") return false;
+  return splitAllergens(dish?.allergens).length > 0;
 }
 
 function dishIngredients(dish) {
@@ -148,8 +155,9 @@ function preferenceLabels(dish) {
 function preferenceSummary(dish) {
   const tags = preferenceLabels(dish);
   const ingredients = dishIngredients(dish);
+  const allergens = splitAllergens(dish?.allergens);
   const allergenSummary = allergenInfoProvided(dish)
-    ? (splitValues(dish.allergens).length ? `标注过敏原：${splitValues(dish.allergens).join("、")}` : "商户已声明未标注过敏原")
+    ? (allergens.length ? `标注过敏原：${allergens.join("、")}` : "商户已声明未标注过敏原")
     : "过敏原信息未提供";
   return [
     tags.length ? `饮食标签：${tags.join("、")}` : "饮食标签未提供",
@@ -233,7 +241,7 @@ function filteredDishes() {
   const calorieLimit = document.getElementById("calorie-limit").valueAsNumber;
   const proteinMinimum = document.getElementById("protein-min").valueAsNumber;
   return DISHES.filter(dish => {
-    const allergens = splitValues(dish.allergens);
+    const allergens = splitAllergens(dish.allergens);
     const tags = splitValues(dish.dietaryTags);
     const unknownAllergens = !allergenInfoProvided(dish);
     return dish.dishName.toLocaleLowerCase().includes(query)
@@ -249,7 +257,7 @@ function filteredDishes() {
 }
 
 function allergenBadges(dish) {
-  const allergens = splitValues(dish.allergens);
+  const allergens = splitAllergens(dish.allergens);
   if (!allergenInfoProvided(dish)) return '<span class="diet-badge unknown">过敏原信息未提供</span>';
   return allergens.length
     ? allergens.map(value => `<span class="diet-badge allergen-badge">含${escapeHtml(value)}</span>`).join("")
@@ -275,7 +283,7 @@ function nutritionFacts(dish) {
 function openDishDetails(id) {
   const dish = DISHES.find(entry => Number(entry.dishId) === Number(id));
   if (!dish) return;
-  const allergens = splitValues(dish.allergens);
+  const allergens = splitAllergens(dish.allergens);
   const ingredients = dishIngredients(dish);
   document.getElementById("dish-detail-content").innerHTML = `
     <h2 id="dish-detail-title">${escapeHtml(dish.dishName)}</h2>

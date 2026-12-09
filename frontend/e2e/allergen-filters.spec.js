@@ -8,7 +8,7 @@ function mysql(sql) {
   const password = process.env.MYSQL_PASSWORD;
   if (!password) throw new Error("请通过 MYSQL_PASSWORD 环境变量提供本地数据库密码。");
   return execFileSync("docker", ["exec", "-i", "-e", "MYSQL_PWD", mysqlContainer, "mysql", "-uroot", "-N", "-B"], {
-    encoding: "utf8", input: sql, env: { ...process.env, MYSQL_PWD: password }
+    encoding: "utf8", input: `SET time_zone = '+08:00';\n${sql}`, env: { ...process.env, MYSQL_PWD: password }
   }).trim();
 }
 
@@ -146,6 +146,12 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
       expect(persisted.code).toBe(0);
       expect(persisted.data).toMatchObject({ name: dish.name, ingredients: dish.ingredients, allergens: dish.allergens, allergenInfoProvided: true });
     }
+
+    const preparedMenu = await (await request.get(`${apiBase}/api/menu/daily?merchantId=1`)).json();
+    expect(preparedMenu.code, "服务端应按上海时区日期读取刚准备的当日菜单").toBe(0);
+    expect(preparedMenu.data?.id, "今日菜单 ID 应与烟测准备的菜单一致").toBe(dailyMenuId);
+    const preparedDishIds = preparedMenu.data.items.map(item => Number(item.dishId));
+    for (const dish of dishes) expect(preparedDishIds).toContain(dish.id);
 
     const editedDish = dishes[0];
     const editedIngredients = `${editedDish.ingredients}、编辑保存回显确认`;
