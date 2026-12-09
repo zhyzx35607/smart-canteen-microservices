@@ -66,7 +66,7 @@ public class PickupQueueService {
             throw new RuntimeException("序列化队列条目失败", e);
         }
 
-        log.info("Enqueued: counterId={}, orderId={}, pickupCode={}", req.getCounterId(), req.getOrderId(), req.getPickupCode());
+        log.info("Enqueued: counterId={}, orderId={}", req.getCounterId(), req.getOrderId());
     }
 
     /**
@@ -108,7 +108,7 @@ public class PickupQueueService {
         CallEvent event = new CallEvent(counterId, entry, "CALL");
         broadcastEvent(counterId, event);
 
-        log.info("Called: counterId={}, orderId={}, pickupCode={}", counterId, entry.getOrderId(), entry.getPickupCode());
+        log.info("Called: counterId={}, orderId={}", counterId, entry.getOrderId());
         return entry;
     }
 
@@ -149,7 +149,7 @@ public class PickupQueueService {
         CallEvent event = new CallEvent(counterId, null, "VERIFY");
         broadcastEvent(counterId, event);
 
-        log.info("Verified: counterId={}, pickupCode={}, orderId={}", counterId, req.getPickupCode(), orderIdStr);
+        log.info("Verified: counterId={}, orderId={}", counterId, orderIdStr);
     }
 
     public record EtaEntry(long orderId, int position, long etaSeconds, Instant estimatedReadyAt) {}
@@ -253,7 +253,7 @@ public class PickupQueueService {
             try {
                 entries.add(objectMapper.readValue(json, QueueEntry.class));
             } catch (JsonProcessingException e) {
-                log.error("解析队列条目失败: {}", json, e);
+                log.error("解析队列条目失败: errorType={}", e.getClass().getSimpleName());
             }
         }
         return entries;

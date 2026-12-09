@@ -87,7 +87,7 @@ public class JwtTokenProvider {
             parseToken(token);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
-            log.debug("JWT validation failed: {}", e.getMessage());
+            log.debug("JWT validation failed: errorType={}", e.getClass().getSimpleName());
             return false;
         }
     }

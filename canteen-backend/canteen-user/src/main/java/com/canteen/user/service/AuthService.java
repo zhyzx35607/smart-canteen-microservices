@@ -63,7 +63,7 @@ public class AuthService {
         user.setRole("user");
         userMapper.insert(user);
 
-        log.info("User registered: id={}, phone={}", user.getId(), user.getPhone());
+        log.info("User registered: id={}", user.getId());
         return generateTokenPair(user);
     }
 
@@ -90,7 +90,7 @@ public class AuthService {
             throw new BusinessException(-1, "不支持的登录方式");
         }
 
-        log.info("User logged in: id={}, phone={}", user.getId(), user.getPhone());
+        log.info("User logged in: id={}", user.getId());
         return generateTokenPair(user);
     }
 

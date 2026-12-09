@@ -54,16 +54,25 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
   let dinerContext;
   let dailyMenuId;
   let originalMenuHours;
+  let createdDailyMenu = false;
 
   try {
     merchant = await register(request, "过敏原烟测商家");
     diner = await register(request, "过敏原烟测学生");
     mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=1 WHERE id=${merchant.userId}`);
 
-    originalMenuHours = mysql(`SELECT CONCAT(TIME_FORMAT(sell_start,'%H:%i:%s'),'|',TIME_FORMAT(sell_end,'%H:%i:%s'))
+    const existingMenu = mysql(`SELECT CONCAT(id,'|',TIME_FORMAT(sell_start,'%H:%i:%s'),'|',TIME_FORMAT(sell_end,'%H:%i:%s'))
       FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE()`);
-    expect(originalMenuHours).toMatch(/^\d{2}:\d{2}:\d{2}\|\d{2}:\d{2}:\d{2}$/);
-    dailyMenuId = Number(mysql(`SELECT id FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE()`));
+    if (existingMenu) {
+      const [id, sellStart, sellEnd] = existingMenu.split("|");
+      dailyMenuId = Number(id);
+      originalMenuHours = `${sellStart}|${sellEnd}`;
+    } else {
+      dailyMenuId = Number(mysql(`INSERT INTO canteen_menu.daily_menu
+        (merchant_id,biz_date,sell_start,sell_end) VALUES (1,CURDATE(),'00:00:00','23:59:59');
+        SELECT LAST_INSERT_ID();`));
+      createdDailyMenu = true;
+    }
     expect(dailyMenuId).toBeGreaterThan(0);
     mysql(`UPDATE canteen_menu.daily_menu SET sell_start='00:00:00', sell_end='23:59:59' WHERE id=${dailyMenuId}`);
 
@@ -153,7 +162,9 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
       const ids = dishIds.join(",");
       mysql(`DELETE FROM canteen_menu.daily_menu_item WHERE dish_id IN (${ids}); DELETE FROM canteen_menu.dish WHERE id IN (${ids});`);
     }
-    if (dailyMenuId && originalMenuHours) {
+    if (dailyMenuId && createdDailyMenu) {
+      mysql(`DELETE FROM canteen_menu.daily_menu WHERE id=${dailyMenuId}`);
+    } else if (dailyMenuId && originalMenuHours) {
       const [sellStart, sellEnd] = originalMenuHours.split("|");
       mysql(`UPDATE canteen_menu.daily_menu SET sell_start='${sellStart}', sell_end='${sellEnd}' WHERE id=${dailyMenuId}`);
     }

@@ -110,7 +110,7 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
 
             return java.util.Optional.of(mutatedRequest);
         } catch (Exception e) {
-            log.error("JWT parsing error: {}", e.getMessage());
+            log.error("JWT parsing error: errorType={}", e.getClass().getSimpleName());
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
             return java.util.Optional.empty();
         }

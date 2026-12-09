@@ -80,7 +80,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
         if (path.contains("/auth/login") || path.contains("/auth/register")) {
             String ip = getClientIp(exchange);
             if (isRateLimited(AUTH_LIMIT_PREFIX + ip, AUTH_LIMIT_MAX, AUTH_LIMIT_WINDOW_SEC)) {
-                log.warn("Auth rate limited: ip={}, path={}", ip, path);
+                log.warn("Auth rate limited: path={}", path);
                 return false;
             }
         }
@@ -97,7 +97,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
         // 3. 通用 IP 级限流
         String ip = getClientIp(exchange);
         if (isRateLimited(IP_LIMIT_PREFIX + ip, ipLimitMax, IP_LIMIT_WINDOW_SEC)) {
-            log.warn("IP rate limited: ip={}", ip);
+            log.warn("IP rate limited");
             return false;
         }
 
@@ -123,7 +123,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
             }
             return count != null && count > maxCount;
         } catch (Exception e) {
-            log.error("Rate limit check failed for key={}", key, e);
+            log.error("Rate limit check failed: errorType={}", e.getClass().getSimpleName());
             // 限流检查失败时放行，避免 Redis 故障影响正常请求
             return false;
         }
