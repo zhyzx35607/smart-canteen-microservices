@@ -15,6 +15,7 @@ import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Clock;
 import java.time.LocalDate;
 
 @RestController
@@ -24,6 +25,7 @@ public class DishController {
 
     private final DishService dishService;
     private final InventoryService inventoryService;
+    private final Clock clock;
 
     @GetMapping
     public Result<Page<DishVO>> listDishes(
@@ -50,7 +52,7 @@ public class DishController {
         if (!"admin".equalsIgnoreCase(role) && !ownsMerchant) {
             throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
         }
-        return Result.success(dishService.analyzeMerchant(merchantId, date == null ? LocalDate.now() : date));
+        return Result.success(dishService.analyzeMerchant(merchantId, date == null ? LocalDate.now(clock) : date));
     }
 
     @GetMapping("/{id}/stock")

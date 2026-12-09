@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Locale;
@@ -48,6 +49,7 @@ public class DailyMenuService {
     private final DailyMenuItemMapper dailyMenuItemMapper;
     private final DishMapper dishMapper;
     private final MerchantMapper merchantMapper;
+    private final Clock clock;
 
     @Transactional
     public DailyMenuVO publishMenu(DailyMenuPublishRequest req) {
@@ -101,7 +103,7 @@ public class DailyMenuService {
 
     public DailyMenuVO getTodayMenu(Long merchantId, String dietaryTags, String excludedAllergens,
                                     boolean includeUnknownAllergens) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         DailyMenu menu = dailyMenuMapper.selectOne(
                 new LambdaQueryWrapper<DailyMenu>()
                         .eq(DailyMenu::getMerchantId, merchantId)
@@ -171,7 +173,7 @@ public class DailyMenuService {
             LocalTime availableUntil = item.getAvailabilityUntil() == null ? menu.getSellEnd() : item.getAvailabilityUntil();
             itemVO.setAvailabilityFrom(availableFrom);
             itemVO.setAvailabilityUntil(availableUntil);
-            LocalTime now = LocalTime.now();
+            LocalTime now = LocalTime.now(clock);
             boolean inWindow = (availableFrom == null || !now.isBefore(availableFrom))
                     && (availableUntil == null || now.isBefore(availableUntil));
             itemVO.setAvailable(dish != null && Integer.valueOf(1).equals(dish.getOnShelf())

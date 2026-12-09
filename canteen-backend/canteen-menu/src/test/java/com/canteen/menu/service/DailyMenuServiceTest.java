@@ -9,13 +9,15 @@ import com.canteen.menu.mapper.DailyMenuItemMapper;
 import com.canteen.menu.mapper.DailyMenuMapper;
 import com.canteen.menu.mapper.DishMapper;
 import com.canteen.menu.mapper.MerchantMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,8 +29,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DailyMenuServiceTest {
 
-    @InjectMocks
     private DailyMenuService service;
+
+    private final Clock clock = Clock.system(ZoneId.of("Asia/Shanghai"));
 
     @Mock
     private DailyMenuMapper menuMapper;
@@ -42,12 +45,17 @@ class DailyMenuServiceTest {
     @Mock
     private MerchantMapper merchantMapper;
 
+    @BeforeEach
+    void setUp() {
+        service = new DailyMenuService(menuMapper, itemMapper, dishMapper, merchantMapper, clock);
+    }
+
     @Test
     void menuDetailIncludesDishIngredientsAllergensAndNutrition() {
         DailyMenu menu = new DailyMenu();
         menu.setId(4L);
         menu.setMerchantId(1L);
-        menu.setBizDate(LocalDate.now());
+        menu.setBizDate(LocalDate.now(clock));
         when(menuMapper.selectById(4L)).thenReturn(menu);
 
         Merchant merchant = new Merchant();
@@ -82,7 +90,7 @@ class DailyMenuServiceTest {
         DailyMenu menu = new DailyMenu();
         menu.setId(4L);
         menu.setMerchantId(1L);
-        menu.setBizDate(LocalDate.now());
+        menu.setBizDate(LocalDate.now(clock));
         when(menuMapper.selectById(4L)).thenReturn(menu);
         when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
         when(merchantMapper.selectById(1L)).thenReturn(new Merchant());

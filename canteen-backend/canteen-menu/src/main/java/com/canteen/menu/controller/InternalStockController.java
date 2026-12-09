@@ -5,6 +5,8 @@ import com.canteen.menu.dto.StockDeductRequest;
 import com.canteen.menu.dto.StockReplaceRequest;
 import com.canteen.menu.service.StockService;
 import lombok.RequiredArgsConstructor;
+import java.time.Clock;
+import java.time.LocalDate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 public class InternalStockController {
 
     private final StockService stockService;
+    private final Clock clock;
 
     @Value("${internal.token}")
     private String internalToken;
@@ -21,18 +24,18 @@ public class InternalStockController {
     @GetMapping("/reconciliation")
     public Result<StockService.DailyStockReconciliation> reconcile(
             @RequestHeader("X-Internal-Token") String token,
-            @RequestParam(required = false) java.time.LocalDate date) {
+            @RequestParam(required = false) LocalDate date) {
         validateInternalToken(token);
-        return Result.success(stockService.reconcileStock(date == null ? java.time.LocalDate.now() : date));
+        return Result.success(stockService.reconcileStock(date == null ? LocalDate.now(clock) : date));
     }
 
     @GetMapping("/analysis/{merchantId}")
     public Result<StockService.MerchantStockAnalysis> analyze(
             @RequestHeader("X-Internal-Token") String token, @PathVariable Long merchantId,
-            @RequestParam(required = false) java.time.LocalDate date) {
+            @RequestParam(required = false) LocalDate date) {
         validateInternalToken(token);
         return Result.success(stockService.analyzeMerchant(merchantId,
-                date == null ? java.time.LocalDate.now() : date));
+                date == null ? LocalDate.now(clock) : date));
     }
 
     @PostMapping("/deduct")

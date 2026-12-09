@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -42,6 +43,7 @@ public class StockService {
     private final DishMapper dishMapper;
     private final DailyMenuItemMapper menuItems;
     private final StockReservationMapper reservations;
+    private final Clock clock;
 
     @Transactional
     public boolean deduct(StockDeductRequest request) {
@@ -56,7 +58,7 @@ public class StockService {
         if (rows.size() != quantities.size()) {
             return false;
         }
-        LocalTime now = LocalTime.now();
+        LocalTime now = LocalTime.now(clock);
         if (rows.stream().anyMatch(row -> !availableAt(row, now)
                 || row.getStockLeft() == null || row.getStockLeft() <= 0)
                 || !allDishesOnShelf(quantities.keySet())) {
@@ -179,7 +181,7 @@ public class StockService {
 
     @Scheduled(cron = "${STOCK_RECONCILIATION_CRON:0 30 0 * * *}")
     public void reconcilePreviousDay() {
-        var report = reconcileStock(LocalDate.now().minusDays(1));
+        var report = reconcileStock(LocalDate.now(clock).minusDays(1));
         if (!report.balanced()) {
             log.error("Daily stock reconciliation mismatch date={} byDish={}",
                     report.businessDate(), report.unitsUsedByDish());
@@ -241,7 +243,7 @@ public class StockService {
         if (dish == null) {
             throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND);
         }
-        var row = menuItems.findStock(dishId, LocalDate.now());
+        var row = menuItems.findStock(dishId, LocalDate.now(clock));
         int available = row == null ? 0 : row.getStockLeft();
         int threshold = dish.getThreshold() == null ? 5 : dish.getThreshold();
         return new StockView(dishId, available, threshold, available <= threshold);
@@ -257,7 +259,7 @@ public class StockService {
         if (stockLeft < 0 || stockLeft > 100000) {
             throw new IllegalArgumentException("stockLeft must be between 0 and 100000");
         }
-        var date = LocalDate.now();
+        var date = LocalDate.now(clock);
         var row = menuItems.lockStock(dishId, date);
         if (row == null) {
             throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND, "菜品未列入今日菜单");
@@ -279,7 +281,7 @@ public class StockService {
         if (quantity < 1 || quantity > 100000) {
             throw new IllegalArgumentException("quantity must be between 1 and 100000");
         }
-        var date = LocalDate.now();
+        var date = LocalDate.now(clock);
         var row = menuItems.lockStock(dishId, date);
         if (row == null) {
             throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND, "菜品未列入今日菜单");

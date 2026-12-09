@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -26,6 +27,7 @@ public class InventoryService {
     private final DailyMenuItemMapper menuItems;
     private final DishMapper dishes;
     private final InventoryAdjustmentMapper adjustments;
+    private final Clock clock;
 
     public record InventoryView(long dishId, long merchantId, String dishName, int priceCents,
                                 int stockLeft, int currentStock, int threshold,
@@ -40,7 +42,7 @@ public class InventoryService {
     public record HistoryView(int currentStock, List<AdjustmentView> records) {}
 
     public List<InventoryView> list(Long merchantId, boolean lowStock) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         List<DailyMenuItem> rows = merchantId == null
                 ? menuItems.findDailyStocks(today)
                 : menuItems.findMerchantStocks(merchantId, today);
@@ -52,7 +54,7 @@ public class InventoryService {
 
     public InventoryView get(long dishId) {
         Dish dish = requireDish(dishId);
-        DailyMenuItem row = menuItems.findStock(dishId, LocalDate.now());
+        DailyMenuItem row = menuItems.findStock(dishId, LocalDate.now(clock));
         return row == null ? emptyView(dish) : view(row, dish);
     }
 
@@ -81,7 +83,7 @@ public class InventoryService {
         DailyMenuItem before = lockItem(dishId);
         Dish dish = requireDish(dishId);
         stockService.setStock(dishId, stockLeft);
-        DailyMenuItem after = menuItems.findStock(dishId, LocalDate.now());
+        DailyMenuItem after = menuItems.findStock(dishId, LocalDate.now(clock));
         record(before, after, dish, operatorId, "STOCK_SET", reason);
         return view(after, dish);
     }
@@ -91,7 +93,7 @@ public class InventoryService {
         DailyMenuItem before = lockItem(dishId);
         Dish dish = requireDish(dishId);
         stockService.restock(dishId, quantity);
-        DailyMenuItem after = menuItems.findStock(dishId, LocalDate.now());
+        DailyMenuItem after = menuItems.findStock(dishId, LocalDate.now(clock));
         record(before, after, dish, operatorId, "RESTOCK", reason);
         return view(after, dish);
     }
@@ -106,7 +108,7 @@ public class InventoryService {
         if (menuItems.updateSoldOut(before.getId(), soldOut) != 1) {
             throw new IllegalStateException("Could not update sold-out status for dish " + dishId);
         }
-        DailyMenuItem after = menuItems.findStock(dishId, LocalDate.now());
+        DailyMenuItem after = menuItems.findStock(dishId, LocalDate.now(clock));
         record(before, after, dish, operatorId, "SOLD_OUT", reason);
         return view(after, dish);
     }
@@ -122,13 +124,13 @@ public class InventoryService {
         if (menuItems.updateAvailability(before.getId(), from, until) != 1) {
             throw new IllegalStateException("Could not update availability for dish " + dishId);
         }
-        DailyMenuItem after = menuItems.findStock(dishId, LocalDate.now());
+        DailyMenuItem after = menuItems.findStock(dishId, LocalDate.now(clock));
         record(before, after, dish, operatorId, "AVAILABILITY_WINDOW", reason);
         return view(after, dish);
     }
 
     private DailyMenuItem lockItem(long dishId) {
-        DailyMenuItem row = menuItems.lockStock(dishId, LocalDate.now());
+        DailyMenuItem row = menuItems.lockStock(dishId, LocalDate.now(clock));
         if (row == null) {
             throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND, "菜品未列入今日菜单");
         }
@@ -160,11 +162,11 @@ public class InventoryService {
         event.setAvailabilityUntilBefore(before.getAvailabilityUntil());
         event.setAvailabilityFromAfter(after.getAvailabilityFrom());
         event.setAvailabilityUntilAfter(after.getAvailabilityUntil());
-        event.setCreatedAt(LocalDateTime.now());
+        event.setCreatedAt(LocalDateTime.now(clock));
         adjustments.insert(event);
     }
 
-    private static InventoryView view(DailyMenuItem row, Dish dish) {
+    private InventoryView view(DailyMenuItem row, Dish dish) {
         if (dish == null) {
             return new InventoryView(row.getDishId(), 0, "", 0, value(row.getStockLeft()), value(row.getStockLeft()),
                     0, false, Boolean.TRUE.equals(row.getSoldOut()), false,
@@ -172,7 +174,7 @@ public class InventoryService {
         }
         int stockLeft = value(row.getStockLeft());
         int threshold = dish.getThreshold() == null ? 5 : dish.getThreshold();
-        LocalTime now = LocalTime.now();
+        LocalTime now = LocalTime.now(clock);
         boolean inWindow = (row.getAvailabilityFrom() == null || !now.isBefore(row.getAvailabilityFrom()))
                 && (row.getAvailabilityUntil() == null || now.isBefore(row.getAvailabilityUntil()));
         boolean soldOut = Boolean.TRUE.equals(row.getSoldOut());

@@ -8,16 +8,18 @@ import com.canteen.menu.entity.Dish;
 import com.canteen.menu.mapper.DailyMenuItemMapper;
 import com.canteen.menu.mapper.DishMapper;
 import com.canteen.menu.mapper.StockReservationMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,16 +28,22 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class StockServiceTest {
-    @InjectMocks StockService service;
+    StockService service;
     @Mock StringRedisTemplate redis;
     @Mock DishMapper dishes;
     @Mock DailyMenuItemMapper menuItems;
     @Mock StockReservationMapper reservations;
+    private final Clock clock = Clock.system(ZoneId.of("Asia/Shanghai"));
+
+    @BeforeEach
+    void setUp() {
+        service = new StockService(redis, dishes, menuItems, reservations, clock);
+    }
 
     private StockDeductRequest request(long order, int quantity) {
         var request = new StockDeductRequest();
         request.setOrderId(order);
-        request.setBusinessDate(LocalDate.now().toString());
+        request.setBusinessDate(LocalDate.now(clock).toString());
         request.setItems(List.of(new StockDeductRequest.StockItem(1L, quantity)));
         return request;
     }
@@ -65,7 +73,7 @@ class StockServiceTest {
     private StockReplaceRequest replacementRequest(long orderId) {
         var request = new StockReplaceRequest();
         request.setOrderId(orderId);
-        request.setBusinessDate(LocalDate.now().toString());
+        request.setBusinessDate(LocalDate.now(clock).toString());
         request.setCurrentItems(List.of(new StockReplaceRequest.StockItem(1L, 3)));
         request.setReplacementItems(List.of(new StockReplaceRequest.StockItem(2L, 3)));
         return request;
@@ -131,7 +139,7 @@ class StockServiceTest {
 
     @Test void deductExistingReservationIsIdempotent() {
         when(reservations.lock(3)).thenReturn(new StockReservationMapper.Reservation(
-                3, LocalDate.now(), "{1=3}", "RESERVED"));
+                3, LocalDate.now(clock), "{1=3}", "RESERVED"));
         assertTrue(service.deduct(request(3, 3)));
         verifyNoInteractions(redis);
         verify(menuItems, never()).adjustStock(anyLong(), anyInt());
@@ -139,13 +147,13 @@ class StockServiceTest {
 
     @Test void restoredReservationCannotBeDeductedAgain() {
         when(reservations.lock(3)).thenReturn(new StockReservationMapper.Reservation(
-                3, LocalDate.now(), "{1=3}", "RESTORED"));
+                3, LocalDate.now(clock), "{1=3}", "RESTORED"));
         assertFalse(service.deduct(request(3, 3)));
     }
 
     @Test void reservationCannotBeReusedWithDifferentQuantities() {
         when(reservations.lock(3)).thenReturn(new StockReservationMapper.Reservation(
-                3, LocalDate.now(), "{1=3}", "RESERVED"));
+                3, LocalDate.now(clock), "{1=3}", "RESERVED"));
         assertThrows(BusinessException.class, () -> service.deduct(request(3, 4)));
     }
 
@@ -157,7 +165,7 @@ class StockServiceTest {
 
     @Test void restoreExistingReservationIncreasesBalancesOnce() {
         when(reservations.lock(5)).thenReturn(new StockReservationMapper.Reservation(
-                5, LocalDate.now(), "{1=3}", "RESERVED"));
+                5, LocalDate.now(clock), "{1=3}", "RESERVED"));
         when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(7));
         when(menuItems.adjustStock(eq(1L), eq(3))).thenReturn(1);
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(1L);
@@ -168,7 +176,7 @@ class StockServiceTest {
 
     @Test void repeatedRestoreIsIdempotent() {
         when(reservations.lock(5)).thenReturn(new StockReservationMapper.Reservation(
-                5, LocalDate.now(), "{1=3}", "RESTORED"));
+                5, LocalDate.now(clock), "{1=3}", "RESTORED"));
         service.restore(request(5, 3));
         verifyNoInteractions(redis);
         verify(menuItems, never()).adjustStock(anyLong(), anyInt());
@@ -176,7 +184,7 @@ class StockServiceTest {
 
     @Test void restoreDoesNotTouchRedisWhenRestoreScriptRejects() {
         when(reservations.lock(5)).thenReturn(new StockReservationMapper.Reservation(
-                5, LocalDate.now(), "{1=3}", "RESERVED"));
+                5, LocalDate.now(clock), "{1=3}", "RESERVED"));
         when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(7));
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(0L);
         assertThrows(BusinessException.class, () -> service.restore(request(5, 3)));
@@ -218,7 +226,7 @@ class StockServiceTest {
 
     @Test void replaceReservationMovesStockAndUpdatesStoredQuantities() {
         when(reservations.lock(8)).thenReturn(new StockReservationMapper.Reservation(
-                8, LocalDate.now(), "{1=3}", "RESERVED"));
+                8, LocalDate.now(clock), "{1=3}", "RESERVED"));
         when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(1L, 7));
         when(menuItems.lockStock(eq(2L), any())).thenReturn(stock(2L, 10));
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(1L);
@@ -235,7 +243,7 @@ class StockServiceTest {
 
     @Test void repeatedReplacementRecognizesTheAlreadyUpdatedReservation() {
         when(reservations.lock(9)).thenReturn(new StockReservationMapper.Reservation(
-                9, LocalDate.now(), "{2=3}", "RESERVED"));
+                9, LocalDate.now(clock), "{2=3}", "RESERVED"));
 
         assertTrue(service.replace(replacementRequest(9)));
 
@@ -245,7 +253,7 @@ class StockServiceTest {
 
     @Test void replacementReturnsFalseWhenRedisCannotReserveTheSubstitute() {
         when(reservations.lock(10)).thenReturn(new StockReservationMapper.Reservation(
-                10, LocalDate.now(), "{1=3}", "RESERVED"));
+                10, LocalDate.now(clock), "{1=3}", "RESERVED"));
         when(menuItems.lockStock(eq(1L), any())).thenReturn(stock(1L, 7));
         when(menuItems.lockStock(eq(2L), any())).thenReturn(stock(2L, 2));
         when(redis.execute(any(DefaultRedisScript.class), anyList(), any(String[].class))).thenReturn(0L);

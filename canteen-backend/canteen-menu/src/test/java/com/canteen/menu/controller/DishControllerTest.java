@@ -1,6 +1,7 @@
 package com.canteen.menu.controller;
 
 import com.canteen.common.exception.GlobalExceptionHandler;
+import com.canteen.menu.config.ClockConfig;
 import com.canteen.menu.dto.DishCreateRequest;
 import com.canteen.menu.dto.DishVO;
 import com.canteen.menu.service.DishService;
@@ -34,7 +35,7 @@ class DishControllerTest {
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    @Import({DishController.class, GlobalExceptionHandler.class})
+    @Import({DishController.class, GlobalExceptionHandler.class, ClockConfig.class})
     static class TestApplication {
     }
 
