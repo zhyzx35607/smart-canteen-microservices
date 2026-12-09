@@ -9,6 +9,11 @@ const changedDishId = 2;
 const otherUserDishId = 3;
 const merchantId = 1;
 const changedPriceCents = 2468;
+const alwaysOpenPeriods = Array.from({ length: 7 }, (_, index) => ({
+  dayOfWeek: index + 1,
+  openTime: "00:00",
+  closeTime: "23:59:59"
+}));
 
 function mysql(sql) {
   const password = process.env.MYSQL_PASSWORD;
@@ -24,6 +29,19 @@ function mysql(sql) {
 
 function auth(token) {
   return { Authorization: `Bearer ${token}` };
+}
+
+function shanghaiDateTimeInput(date) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
 async function register(request, nickname) {
@@ -80,6 +98,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
 
   const reasonTag = `favorite-smoke-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   let merchantToken;
+  let originalWindowConfig;
   let diner;
   let otherDiner;
   let merchant;
@@ -97,6 +116,17 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     const merchantLoginResult = await merchantLogin.json();
     expect(merchantLoginResult.code).toBe(0);
     merchantToken = merchantLoginResult.data.accessToken;
+
+    const windowConfig = await (await request.get(`${apiBase}/api/menu/merchants/${merchantId}/window-hours`, {
+      headers: auth(merchantToken)
+    })).json();
+    expect(windowConfig.code).toBe(0);
+    originalWindowConfig = windowConfig.data;
+    const openWindow = await request.put(`${apiBase}/api/menu/merchants/${merchantId}/window-hours`, {
+      headers: auth(merchantToken),
+      data: { weeklyPeriods: alwaysOpenPeriods, paused: false, resumeAt: null, pauseReason: null }
+    });
+    expect((await openWindow.json()).code).toBe(0);
 
     for (const id of dishIds) {
       if (Number(originalDishes[id].onShelf) !== 1) {
@@ -200,12 +230,53 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await expect(changedCard.locator(`[data-favorite-add="${changedDishId}"]`)).toBeDisabled();
 
     const availableCard = page.locator(`#favorite-list [data-favorite-card="${availableDishId}"]`);
+    const pauseWindow = await request.put(`${apiBase}/api/menu/merchants/${merchantId}/window-hours`, {
+      headers: auth(merchantToken),
+      data: {
+        weeklyPeriods: alwaysOpenPeriods,
+        paused: true,
+        resumeAt: shanghaiDateTimeInput(new Date(Date.now() + 2 * 60 * 60 * 1000)),
+        pauseReason: reasonTag
+      }
+    });
+    expect((await pauseWindow.json()).code).toBe(0);
+    const favoritesWhilePaused = await (await request.get(`${apiBase}/api/user/favorites`, {
+      headers: auth(diner.accessToken)
+    })).json();
+    expect(favoritesWhilePaused.code).toBe(0);
+    expect(favoritesWhilePaused.data.find(item => Number(item.dishId) === availableDishId)).toMatchObject({
+      available: false,
+      availabilityStatus: "WINDOW_CLOSED"
+    });
+    await page.locator('[data-tab="menu"]').click();
+    await page.locator('[data-tab="profile"]').click();
+    await expect(availableCard).toContainText("窗口当前未营业");
+    await expect(availableCard.locator(`[data-favorite-add="${availableDishId}"]`)).toBeDisabled();
+
+    const resumedWindow = await request.put(`${apiBase}/api/menu/merchants/${merchantId}/window-hours`, {
+      headers: auth(merchantToken),
+      data: { weeklyPeriods: alwaysOpenPeriods, paused: false, resumeAt: null, pauseReason: null }
+    });
+    expect((await resumedWindow.json()).code).toBe(0);
+    await page.locator('[data-tab="menu"]').click();
+    await page.locator('[data-tab="profile"]').click();
     await expect(availableCard).toContainText("可售");
     await availableCard.locator(`[data-favorite-add="${availableDishId}"]`).click();
     await expect(page.locator("#cart-count")).toHaveText("1");
     await expect(page.locator("#cart-items")).toContainText(originalDishes[availableDishId].dishName || "麻婆豆腐");
   } finally {
     if (merchantToken) {
+      if (originalWindowConfig) {
+        await request.put(`${apiBase}/api/menu/merchants/${merchantId}/window-hours`, {
+          headers: auth(merchantToken),
+          data: {
+            weeklyPeriods: originalWindowConfig.weeklyPeriods || [],
+            paused: originalWindowConfig.paused === true || originalWindowConfig.status === "PAUSED",
+            resumeAt: originalWindowConfig.resumeAt || null,
+            pauseReason: originalWindowConfig.pauseReason || null
+          }
+        }).catch(() => {});
+      }
       for (const id of dishIds) {
         await request.put(`${apiBase}/api/menu/dishes/${id}`, {
           headers: auth(merchantToken), data: originalDishes[id]
