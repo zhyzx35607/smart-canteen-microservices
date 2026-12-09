@@ -23,6 +23,15 @@ async function register(request, nickname) {
   return { phone, password, userId: Number(result.data.userId) };
 }
 
+async function authHeaders(request, account) {
+  const response = await request.post(`${apiBase}/api/user/auth/login`, {
+    data: { phone: account.phone, password: account.password, loginType: "password" }
+  });
+  const result = await response.json();
+  expect(result.code).toBe(0);
+  return { Authorization: `Bearer ${result.data.accessToken}` };
+}
+
 async function login(page, account) {
   await page.locator("#btn-login-out").click();
   await page.locator("#l-phone").fill(account.phone);
@@ -40,7 +49,7 @@ function menuResponse(page, allergen) {
   });
 }
 
-test("商家维护多种过敏原后，学生可分别按过敏原筛选、查看成分并从结果加购", async ({ browser, request }) => {
+test("商家维护多种过敏原后，学生可按过敏原筛选、查看成分、结算前复核并下单保存声明快照", async ({ browser, request }) => {
   test.setTimeout(120_000);
   const run = Date.now();
   const dishes = [
@@ -54,12 +63,37 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
   let dinerContext;
   let dailyMenuId;
   let originalMenuHours;
+  let merchantHeaders;
+  let dinerHeaders;
+  let originalWindowHours;
+  let orderId;
+  let orderCanceled = false;
   let createdDailyMenu = false;
 
   try {
     merchant = await register(request, "过敏原烟测商家");
     diner = await register(request, "过敏原烟测学生");
     mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=1 WHERE id=${merchant.userId}`);
+    merchantHeaders = await authHeaders(request, merchant);
+    dinerHeaders = await authHeaders(request, diner);
+
+    const windowHours = await (await request.get(
+      `${apiBase}/api/menu/merchants/1/window-hours`, { headers: merchantHeaders }
+    )).json();
+    expect(windowHours.code).toBe(0);
+    originalWindowHours = windowHours.data;
+    const opened = await (await request.put(`${apiBase}/api/menu/merchants/1/window-hours`, {
+      headers: merchantHeaders,
+      data: {
+        weeklyPeriods: Array.from({ length: 7 }, (_, index) => ({
+          dayOfWeek: index + 1, openTime: "00:00", closeTime: "23:59"
+        })),
+        paused: false,
+        resumeAt: null,
+        pauseReason: null
+      }
+    })).json();
+    expect(opened.code).toBe(0);
 
     const existingMenu = mysql(`SELECT CONCAT(id,'|',TIME_FORMAT(sell_start,'%H:%i:%s'),'|',TIME_FORMAT(sell_end,'%H:%i:%s'))
       FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE()`);
@@ -209,9 +243,66 @@ test("商家维护多种过敏原后，学生可分别按过敏原筛选、查�
     await expect(cardFor(dishes[0])).toBeVisible();
     await expect(cardFor(dishes[1])).toHaveCount(0);
     await expect(cardFor(dishes[2])).toBeVisible();
+
+    await expect(dinerPage.locator("#pickup-window")).toBeEnabled({ timeout: 30_000 });
+    const pickupWindows = await (await request.get(
+      `${apiBase}/api/order/orders/pickup-windows?merchantId=1`
+    )).json();
+    expect(pickupWindows.code).toBe(0);
+    const pickupSlot = pickupWindows.data.slots.find(slot => Number(slot.remaining) > 0);
+    expect(pickupSlot, "应有可预约的取餐时段").toBeTruthy();
+    await dinerPage.locator("#pickup-window").selectOption(pickupSlot.value);
+    await expect(dinerPage.locator("#checkout")).toBeEnabled();
+
+    const orderResponse = dinerPage.waitForResponse(response =>
+      response.url().endsWith("/api/order/orders") && response.request().method() === "POST"
+    );
+    await dinerPage.locator("#checkout").click();
+    const order = await (await orderResponse).json();
+    expect(order.code).toBe(0);
+    orderId = Number(order.data.id);
+    expect(orderId).toBeGreaterThan(0);
+    expect(order.data.items).toEqual([expect.objectContaining({
+      dishId: dishes[2].id,
+      quantity: 1,
+      ingredientsSnapshot: dishes[2].ingredients,
+      allergensSnapshot: "",
+      allergenInfoProvidedSnapshot: true
+    })]);
+    const orderCard = dinerPage.locator("#order-list .oc").filter({ hasText: `#${orderId}` });
+    await expect(orderCard).toContainText(`食材：${dishes[2].ingredients}`);
+    await expect(orderCard).toContainText("商户已声明未标注过敏原");
   } finally {
     await merchantContext?.close().catch(() => {});
     await dinerContext?.close().catch(() => {});
+    if (orderId && dinerHeaders) {
+      try {
+        const canceled = await (await request.put(
+          `${apiBase}/api/order/orders/${orderId}/cancel?reason=Allergen%20smoke%20cleanup`,
+          { headers: dinerHeaders }
+        )).json();
+        expect(canceled.code).toBe(0);
+        orderCanceled = true;
+      } catch (error) {
+        console.error(`清理烟测订单 #${orderId} 失败：${error.message}`);
+      }
+    }
+    if (orderId && orderCanceled) {
+      mysql(`DELETE FROM canteen_order.order_item WHERE order_id=${orderId};
+        DELETE FROM canteen_order.orders WHERE id=${orderId};
+        DELETE FROM canteen_menu.stock_reservation WHERE order_id=${orderId};`);
+    }
+    if (originalWindowHours && merchantHeaders) {
+      await request.put(`${apiBase}/api/menu/merchants/1/window-hours`, {
+        headers: merchantHeaders,
+        data: {
+          weeklyPeriods: originalWindowHours.weeklyPeriods || [],
+          paused: originalWindowHours.paused === true || originalWindowHours.status === "PAUSED",
+          resumeAt: originalWindowHours.resumeAt || null,
+          pauseReason: originalWindowHours.pauseReason || null
+        }
+      }).catch(error => console.error(`恢复原营业时段失败：${error.message}`));
+    }
     const dishIds = dishes.map(dish => dish.id).filter(id => Number.isInteger(id) && id > 0);
     if (dishIds.length) {
       const ids = dishIds.join(",");

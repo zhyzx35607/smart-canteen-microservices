@@ -2,7 +2,18 @@
 
 本功能让商家在现有菜品维护流程中填写配料和过敏原声明，让学生在当日菜单中排除已标注的过敏原，并在菜品详情与购物车入口再次查看信息。筛选结果仍走现有购物车、结算和下单流程。
 
-实现接在现有菜品服务与点餐前端：商家维护入口见 [`frontend/merchant.html`](../frontend/merchant.html) 和 [`frontend/merchant.js`](../frontend/merchant.js)，学生筛选、详情和购物车展示见 [`frontend/user.html`](../frontend/user.html) 和 [`frontend/user.js`](../frontend/user.js)。菜品字段与当日菜单筛选由 `canteen-menu` 服务提供。
+实现接在现有菜品服务与点餐前端：商家维护入口见 [`frontend/merchant.html`](../frontend/merchant.html) 和 [`frontend/merchant.js`](../frontend/merchant.js)，学生筛选、详情、购物车和订单展示见 [`frontend/user.html`](../frontend/user.html) 和 [`frontend/user.js`](../frontend/user.js)。
+
+## 页面、接口与服务接线
+
+| 场景 | 前端入口与动作 | 网关接口 | 服务端落点 |
+|------|----------------|----------|------------|
+| 商家新增或编辑声明 | `merchant.html` 菜品表单填写 `#df-ingredients`、选择 `[data-common-allergen]` 并设置 `#df-allergen-info-provided`；`merchant.js` 保存 | `POST /api/menu/dishes`、`PUT /api/menu/dishes/{id}`，提交 `ingredients`、`allergens`、`allergenInfoProvided` | `canteen-menu` 的 `DishController` / `DishService`；字段迁移见 `canteen-backend/canteen-menu/src/main/resources/db/V006__declared_allergens.sql` |
+| 学生按标签过滤今日菜单 | `user.html` 的过敏原勾选项及“其他过敏原”；`user.js` 的 `loadDishes()` 请求后再由 `filteredDishes()` 同步更新页面 | `GET /api/menu/daily?merchantId=…&excludedAllergens=…&includeUnknownAllergens=false` | `canteen-menu` 的 `DailyMenuController` / `DailyMenuService`；从当日已发布菜单取当前可售菜品，排除命中项及默认隐藏的未知声明项 |
+| 查看菜品及下单前复核 | 菜品卡片、`openDishDetails()` 详情和 `renderCart()` 结算区展示商家填写的成分与声明状态 | 菜品信息来自上述当日菜单响应；无需另一个过敏原推断接口 | `user.js` 只展示服务端菜品声明，不根据菜名推断 |
+| 创建订单并查看下单快照 | `placeOrder()` 提交菜品 ID、数量、商户和取餐时段；“我的订单”由 `renderOrderItems()` 展示下单时声明 | `POST /api/order/orders`；随后 `GET /api/order/orders?page=1&size=50` | `canteen-order` 的 `OrderService.placeOrder()` 读取点餐时菜品声明并写入订单明细快照；字段迁移见 `canteen-backend/canteen-order/src/main/resources/db/V005__dietary_order_item_snapshot.sql` |
+
+订单请求不接受浏览器提交的成分快照：菜品 ID 与数量经现有下单校验后，由订单服务取得菜品服务当前声明并保存 `ingredientsSnapshot`、`allergensSnapshot`、`dietaryTagsSnapshot` 与 `allergenInfoProvidedSnapshot`。之后菜品声明变化时，订单仍显示下单时的记录。
 
 ## 商家维护
 
@@ -39,6 +50,17 @@ curl --get 'http://localhost:8080/api/menu/daily' \
 bash scripts/smoke-menu-allergens.sh
 ```
 
-脚本会启动隔离的基础设施和 Java 服务，通过商家页面录入并保存示例菜品，再通过学生页面对比多种过敏原筛选结果、查看配料详情，并将筛选后仍可见的菜品加入购物车。退出时会清理本次启动的 Compose 容器和数据卷。依赖、可选本机 Nacos/RocketMQ 配置及详细流程见[根目录 README 的功能说明](../README.md#菜品配料过敏原与忌口筛选)。真实浏览器用例见 [`frontend/e2e/allergen-filters.spec.js`](../frontend/e2e/allergen-filters.spec.js)。
+脚本会启动隔离的基础设施和 Java 服务，通过商家页面录入并保存示例菜品，再通过学生页面对比多种过敏原筛选结果、查看详情并加购。完整验收还会在结算前检查成分声明、选择有余量的取餐时段下单，再从订单记录核对服务端保存的下单快照。退出时会清理本次启动的 Compose 容器和数据卷。依赖、可选本机 Nacos/RocketMQ 配置及启动命令见[根目录 README 的功能说明](../README.md#菜品配料过敏原与忌口筛选)。真实浏览器用例见 [`frontend/e2e/allergen-filters.spec.js`](../frontend/e2e/allergen-filters.spec.js)。
+
+## 手动复现前后端完整流程
+
+以下步骤使用真实页面和服务；全新本地数据库没有可复用账号或密码。先按[根目录 README 的本地开发说明](../README.md#快速开始--本地开发)启动 MySQL、Redis、Nacos、RocketMQ、五个 Java 服务和 Vite 前端。网关默认为 `http://localhost:8080`，前端默认为 `http://localhost:5173`。如果本地库还没有商家账号，在商家页面注册一个测试账号后，将它关联到 C01 商户（本地演示商家角色配置见[取餐与大屏演示](../docs/取餐叫号与大屏演示.md)）；再单独注册学生账号。用独立浏览器配置或隐私窗口保留两个登录会话。
+
+1. 商家打开 `http://localhost:5173/merchant.html`，进入「菜品管理」，新增一个易识别的测试菜品，例如“花生测试菜”，填写完整的食材配料，在过敏原核对项中选“已核对”，标注“花生”并保存。再新增一份含“芝麻、芒果”的菜品，以及一份已核对但没有需声明过敏原的菜品；也可编辑已有菜品并刷新复核保存结果。按现有菜单流程把测试菜加入 C01 当日菜单并设为可售。
+2. 学生打开 `http://localhost:5173/user.html`，登录并选择 C01 对应的今日菜单。在筛选项选择“花生”，检查花生测试菜已隐藏，而芝麻/芒果菜及已核对留空的菜仍显示；分别改选“芝麻”及自定义过敏原“芒果”，检查包含该标签的菜被隐藏。打开留下的菜品详情，核对配料和声明状态。筛选至少一项过敏原时默认隐藏“过敏原信息未提供”的菜；可切换页面选项复核未知信息的显示行为。
+3. 从筛选结果将一份菜品加到购物车，打开购物车，检查结算按钮前仍显示所选菜品的配料和商家声明。选择页面提供且仍有余量的取餐时段，再点击结算并确认下单。
+4. 切换到「我的订单」，找到刚创建的订单，核对菜品名、数量和“下单时商户声明”。此处展示的是订单明细的服务端快照，不依赖菜品当前详情。
+
+需要自动执行同样的浏览器验收时，在仓库根目录运行 `bash scripts/smoke-menu-allergens.sh`。它会通过真实注册/登录、商家与学生页面以及本地服务执行隔离测试；不用复制本节的示例账号或编造已有密码。
 
 已有的 `scripts/smoke-dietary-menu.sh` 继续覆盖忌口偏好、未知声明及完整购物车、下单和取餐流程。

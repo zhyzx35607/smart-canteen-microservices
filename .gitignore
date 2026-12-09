@@ -2,6 +2,7 @@
 target/
 .smoke-maven-cache/
 .ci-maven-repo/
+.ci-m2/
 .favorite-dishes-check/
 *.jar
 *.war
