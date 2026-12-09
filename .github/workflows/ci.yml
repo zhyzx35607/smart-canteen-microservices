@@ -23,7 +23,7 @@ jobs:
           java-version: '17'
           cache: maven
       - name: 执行后端测试（含窗口营业时段可控时钟测试）
-        run: mvn test
+        run: mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test
       - name: Upload Maven test reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
