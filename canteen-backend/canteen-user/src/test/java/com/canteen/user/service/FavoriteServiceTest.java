@@ -1,6 +1,8 @@
 package com.canteen.user.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.canteen.common.result.Result;
 import com.canteen.user.dto.FavoriteVO;
 import com.canteen.user.entity.FavoriteDish;
@@ -8,6 +10,8 @@ import com.canteen.user.feign.MenuDishClient;
 import com.canteen.user.feign.MenuInventoryClient;
 import com.canteen.user.feign.MenuMerchantClient;
 import com.canteen.user.mapper.FavoriteDishMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -25,6 +29,12 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class FavoriteServiceTest {
+
+    @BeforeAll
+    static void initializeFavoriteDishLambdaMetadata() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), "test"), FavoriteDish.class);
+    }
 
     @Mock
     private FavoriteDishMapper favoriteDishMapper;
@@ -78,6 +88,7 @@ class FavoriteServiceTest {
 
         ArgumentCaptor<LambdaQueryWrapper<FavoriteDish>> query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         verify(favoriteDishMapper).selectList(query.capture());
+        assertThat(query.getValue().getSqlSegment()).contains("user_id");
         assertThat(query.getValue().getParamNameValuePairs().values()).contains(42L);
         assertThat(favorites).singleElement().satisfies(view -> {
             assertThat(view.getDishName()).isEqualTo("今日菜名");
