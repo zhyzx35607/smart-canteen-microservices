@@ -15,20 +15,24 @@
 所有接口通过网关访问，并使用当前顾客的 Bearer Token。网关从令牌取得用户 ID，客户端不能指定收藏所属用户。
 
 ```http
-GET /api/order/favorites
+GET /api/user/favorites
 Authorization: Bearer <顾客令牌>
 
-PUT /api/order/favorites/{dishId}
+PUT /api/user/favorites/{dishId}
 Authorization: Bearer <顾客令牌>
 Content-Type: application/json
 
 {"merchantId": 1}
 
-DELETE /api/order/favorites/{dishId}
+DELETE /api/user/favorites/{dishId}
 Authorization: Bearer <顾客令牌>
 ```
 
 `PUT` 可重复调用；同一顾客对同一道菜只有一条收藏。列表每次读取菜品和库存服务中的当前数据，收藏表仅保留菜品 ID、所属窗口和名称快照，以便下架或删除后仍显示可识别的记录。加购继续使用点餐前端现有购物车逻辑，不会创建订单，也不需要历史订单。
+
+## 数据库升级
+
+已有本地数据库需先应用用户服务 V003 收藏表迁移，再启动用户服务。该迁移在 `canteen_user.user_favorite_dish` 建表；如果 `canteen_order.user_favorite_dish` 仍存在，会自动复制其中的收藏，因此执行账号需要同时访问 `canteen_user` 和 `canteen_order`。迁移文件为 `canteen-backend/canteen-user/src/main/resources/db/V003__user_favorite_dish.sql`。本地开发环境的执行命令见根目录 [`README.md`](../README.md) 的数据库升级步骤；全新数据库由 `canteen-backend/scripts/init-db.sql` 在 `canteen_user` 创建收藏表。
 
 ## 真实服务冒烟
 

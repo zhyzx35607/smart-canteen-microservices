@@ -99,6 +99,12 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     merchantToken = merchantLoginResult.data.accessToken;
 
     for (const id of dishIds) {
+      if (Number(originalDishes[id].onShelf) !== 1) {
+        const listed = await request.put(`${apiBase}/api/menu/dishes/${id}/on-shelf`, {
+          headers: auth(merchantToken)
+        });
+        expect((await listed.json()).code).toBe(0);
+      }
       const stock = await request.put(`${apiBase}/api/menu/inventory/${id}/quantity`, {
         headers: auth(merchantToken),
         data: { stockLeft: 6, reason: `${reasonTag}-准备库存` }
@@ -119,11 +125,25 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
 
     await favoriteFromDishDetail(page, availableDishId);
     await favoriteFromDishDetail(page, changedDishId);
-    const dinerFavorites = await (await request.get(`${apiBase}/api/order/favorites`, {
+    const dinerFavorites = await (await request.get(`${apiBase}/api/user/favorites`, {
       headers: auth(diner.accessToken)
     })).json();
     expect(dinerFavorites.code).toBe(0);
     expect(dinerFavorites.data.map(item => Number(item.dishId)).sort()).toEqual([availableDishId, changedDishId]);
+
+    await favoriteFromMenuCard(page, otherUserDishId);
+    const addedFavorite = await (await request.get(`${apiBase}/api/user/favorites`, {
+      headers: auth(diner.accessToken)
+    })).json();
+    expect(addedFavorite.data.map(item => Number(item.dishId))).toContain(otherUserDishId);
+    const cancelFavorite = page.locator(`#dish-grid [data-favorite-dish="${otherUserDishId}"]`);
+    await cancelFavorite.click();
+    await expect(cancelFavorite).toHaveAttribute("aria-pressed", "false");
+    const favoritesAfterCancel = await (await request.get(`${apiBase}/api/user/favorites`, {
+      headers: auth(diner.accessToken)
+    })).json();
+    expect(favoritesAfterCancel.code).toBe(0);
+    expect(favoritesAfterCancel.data.map(item => Number(item.dishId)).sort()).toEqual([availableDishId, changedDishId]);
 
     otherContext = await browser.newContext();
     const otherPage = await otherContext.newPage();
@@ -134,7 +154,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await expect(otherPage.locator("#favorite-list")).toContainText("还没有收藏菜品");
     await otherPage.locator('[data-tab="menu"]').click();
     await favoriteFromMenuCard(otherPage, otherUserDishId);
-    const otherFavorites = await (await request.get(`${apiBase}/api/order/favorites`, {
+    const otherFavorites = await (await request.get(`${apiBase}/api/user/favorites`, {
       headers: auth(otherDiner.accessToken)
     })).json();
     expect(otherFavorites.code).toBe(0);
@@ -169,6 +189,16 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await expect(changedCard).toContainText(`当前价格 ¥${(changedPriceCents / 100).toFixed(2)}`);
     await expect(changedCard).toContainText("已售罄");
     await expect(changedCard.locator(`[data-favorite-add="${changedDishId}"]`)).toBeDisabled();
+
+    const unlisted = await request.put(`${apiBase}/api/menu/dishes/${changedDishId}/on-shelf`, {
+      headers: auth(merchantToken)
+    });
+    expect((await unlisted.json()).code).toBe(0);
+    await page.locator('[data-tab="menu"]').click();
+    await page.locator('[data-tab="profile"]').click();
+    await expect(changedCard).toContainText("当前未售卖");
+    await expect(changedCard.locator(`[data-favorite-add="${changedDishId}"]`)).toBeDisabled();
+
     const availableCard = page.locator(`#favorite-list [data-favorite-card="${availableDishId}"]`);
     await expect(availableCard).toContainText("可售");
     await availableCard.locator(`[data-favorite-add="${availableDishId}"]`).click();
@@ -188,11 +218,19 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
           headers: auth(merchantToken),
           data: { soldOut: Boolean(originalInventory[id].soldOut), reason: `${reasonTag}-恢复售卖状态` }
         }).catch(() => {});
+        const currentDish = await request.get(`${apiBase}/api/menu/dishes/${id}`, {
+          headers: auth(merchantToken)
+        }).then(response => response.json()).catch(() => null);
+        if (currentDish?.code === 0 && Number(currentDish.data?.onShelf) !== Number(originalDishes[id]?.onShelf)) {
+          await request.put(`${apiBase}/api/menu/dishes/${id}/on-shelf`, {
+            headers: auth(merchantToken)
+          }).catch(() => {});
+        }
       }
     }
     const userIds = [diner?.userId, otherDiner?.userId, merchant?.userId].filter(Boolean).join(",") || "0";
     mysql(`
-      DELETE FROM canteen_order.user_favorite_dish WHERE user_id IN (${userIds});
+      DELETE FROM canteen_user.user_favorite_dish WHERE user_id IN (${userIds});
       DELETE FROM canteen_menu.inventory_adjustment WHERE reason LIKE '${reasonTag}%';
       DELETE FROM canteen_user.refresh_token WHERE user_id IN (${userIds});
       DELETE FROM canteen_user.\`user\` WHERE id IN (${userIds});

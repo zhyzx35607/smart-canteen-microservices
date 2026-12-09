@@ -30,7 +30,7 @@ echo "检查本地 Java 网关和 MySQL。"
 curl -fsS "$E2E_API_BASE_URL/api/menu/daily?merchantId=1" >/dev/null
 docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" mysqladmin ping -h localhost --silent >/dev/null
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" \
-  mysql -uroot -D canteen_order < "$ROOT/canteen-backend/canteen-order/src/main/resources/db/V006__user_favorite_dish.sql"
+  mysql -uroot -D canteen_user < "$ROOT/canteen-backend/canteen-user/src/main/resources/db/V003__user_favorite_dish.sql"
 
 if [[ ! -x "$ROOT/frontend/node_modules/.bin/playwright" ]]; then
   echo "安装前端测试依赖。"

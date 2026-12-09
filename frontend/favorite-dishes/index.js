@@ -77,7 +77,7 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       syncFavoriteButtons();
       return;
     }
-    const result = await api("/api/order/favorites");
+    const result = await api("/api/user/favorites");
     if (request !== state.request) return;
     if (result.code !== 0) {
       toast(result.message || "收藏列表加载失败", "er");
@@ -100,7 +100,7 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
     if (button) button.disabled = true;
     const favorite = favoriteById(id);
     try {
-      const result = await api(`/api/order/favorites/${id}`, {
+      const result = await api(`/api/user/favorites/${id}`, {
         method: favorite ? "DELETE" : "PUT",
         ...(favorite ? {} : { body: JSON.stringify({ merchantId: Number(merchantId) }) })
       });

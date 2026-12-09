@@ -298,7 +298,7 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
     if (method === "PUT") Object.assign(state.profile, data);
     return success(state.profile);
   }
-  if (service === "order" && resource === "favorites") {
+  if (service === "user" && resource === "favorites") {
     state.favorites ||= {};
     const owner = String(state.profile?.id ?? 1);
     const saved = state.favorites[owner] || (state.favorites[owner] = []);

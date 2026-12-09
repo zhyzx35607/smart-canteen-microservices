@@ -113,7 +113,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     const favoriteButton = dishCard(normalDishId).locator(`[data-favorite-dish="${normalDishId}"]`);
     await favoriteButton.click();
     await expect(favoriteButton).toHaveAttribute("aria-pressed", "true");
-    const favorites = await (await request.get(`${apiBase}/api/order/favorites`, {
+    const favorites = await (await request.get(`${apiBase}/api/user/favorites`, {
       headers: auth(diner.accessToken)
     })).json();
     expect(favorites.code).toBe(0);
@@ -124,7 +124,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await otherPage.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
     await otherPage.goto("/user.html");
     await login(otherPage, otherDiner);
-    const otherFavorites = await (await request.get(`${apiBase}/api/order/favorites`, {
+    const otherFavorites = await (await request.get(`${apiBase}/api/user/favorites`, {
       headers: auth(otherDiner.accessToken)
     })).json();
     expect(otherFavorites.code).toBe(0);
@@ -257,7 +257,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       DELETE FROM canteen_order.order_item WHERE order_id IN (${orderIds});
       DELETE FROM canteen_menu.stock_reservation WHERE order_id IN (${orderIds});
       DELETE FROM canteen_order.orders WHERE id IN (${orderIds});
-      DELETE FROM canteen_order.user_favorite_dish WHERE user_id IN (${userIds});
+      DELETE FROM canteen_user.user_favorite_dish WHERE user_id IN (${userIds});
       DELETE FROM canteen_menu.inventory_adjustment WHERE reason LIKE '${reasonTag}%';
       DELETE FROM canteen_user.refresh_token WHERE user_id IN (${userIds});
       DELETE FROM canteen_user.\`user\` WHERE id IN (${userIds});

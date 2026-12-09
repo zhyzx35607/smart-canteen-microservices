@@ -211,7 +211,7 @@ bash scripts/smoke-window-hours.sh
 
 登录后可在今日菜单的菜品详情收藏或取消收藏，并在个人中心的「常点菜」统一查看。收藏按当前账号保存，不依赖历史订单；列表重新读取菜品当前价格、窗口供应时段和可售状态。菜品停售或下架后仍会以收藏时保存的名称显示，顾客可以取消收藏，但不能把它加入购物车。可售菜品通过现有购物车和结算流程继续点餐，不会创建另一套订单流程。
 
-收藏接口为 `GET /api/order/favorites`、`PUT /api/order/favorites/{dishId}` 和 `DELETE /api/order/favorites/{dishId}`。收藏请求体提供菜品所属的 `merchantId`。接口需要登录令牌，服务端根据令牌中的用户 ID 隔离数据。完整的页面操作、账号隔离和价格/售卖状态验收步骤见 [`favorite-dishes/`](favorite-dishes/README.md)。
+收藏接口为 `GET /api/user/favorites`、`PUT /api/user/favorites/{dishId}` 和 `DELETE /api/user/favorites/{dishId}`。收藏请求体提供菜品所属的 `merchantId`。接口需要登录令牌，服务端根据令牌中的用户 ID 隔离数据。完整的页面操作、账号隔离和价格/售卖状态验收步骤见 [`favorite-dishes/`](favorite-dishes/README.md)。
 
 ### 历史订单复购
 
@@ -381,7 +381,7 @@ cd canteen-backend
 mvn clean package -DskipTests
 ```
 
-已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表），以及订单服务 V006（增加常点菜收藏）迁移；全新数据库由 `init-db.sql` 创建这些字段和表。以下命令从仓库根目录执行：
+已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表），以及用户服务 V003 迁移。V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 在 `canteen_user` 创建收藏表，并初始化其他字段和表。以下命令从仓库根目录执行：
 
 ```bash
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
@@ -390,8 +390,8 @@ docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
   < canteen-backend/canteen-menu/src/main/resources/db/V007__merchant_window_hours.sql
 
-docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
-  < canteen-backend/canteen-order/src/main/resources/db/V006__user_favorite_dish.sql
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_user \
+  < canteen-backend/canteen-user/src/main/resources/db/V003__user_favorite_dish.sql
 ```
 
 ### 4. 启动服务
@@ -619,9 +619,9 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | GET | `/api/order/orders` | 我的订单列表（分页） |
 | GET | `/api/order/orders/{id}` | 订单详情 |
 | GET | `/api/order/orders/{id}/again` | 按当前售价和库存预览历史订单复购 |
-| GET | `/api/order/favorites` | 查询当前账号的常点菜 |
-| PUT | `/api/order/favorites/{dishId}` | 收藏菜品（JSON 提供 `merchantId`） |
-| DELETE | `/api/order/favorites/{dishId}` | 取消收藏 |
+| GET | `/api/user/favorites` | 查询当前账号的常点菜 |
+| PUT | `/api/user/favorites/{dishId}` | 收藏菜品（JSON 提供 `merchantId`） |
+| DELETE | `/api/user/favorites/{dishId}` | 取消收藏 |
 | PUT | `/api/order/orders/{id}/accept` | 商家接单（PAID → PREPARING） |
 | PUT | `/api/order/orders/{id}/start` | 开始制作（PAID → PREPARING） |
 | PUT | `/api/order/orders/{id}/ready` | 标记为可取并入队（PREPARING → READY_FOR_PICKUP） |
@@ -642,7 +642,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 
 ### 测试数据
 
-`init-db.sql` 在 Docker Compose 初次启动时自动执行，写入：
+`canteen-backend/scripts/init-db.sql` 在 Docker Compose 初次启动时自动执行，写入：
 
 | 类型 | 数据 |
 |------|------|
@@ -651,7 +651,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 每日菜单与库存 | 当前日期的菜单按数据库时间生成可售时间，每道菜初始及剩余库存各 30 份 |
 | 取餐时段 | 每日菜单售卖时间拆为半小时窗口，每个窗口初始容量 12 单；取消订单会释放名额 |
 
-已有数据库升级到窗口预约容量时，先按原步骤应用 `canteen-order/src/main/resources/db/V003__add_pickup_window.sql`，再应用 `V004__seed_pickup_window_capacity.sql`。全新数据库会由 `scripts/init-db.sql` 创建表并预置当天窗口。
+已有数据库升级到窗口预约容量时，先按原步骤应用 `canteen-order/src/main/resources/db/V003__add_pickup_window.sql`，再应用 `V004__seed_pickup_window_capacity.sql`。全新数据库会由 `canteen-backend/scripts/init-db.sql` 创建表并预置当天窗口。
 
 ---
 

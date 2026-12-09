@@ -48,13 +48,3 @@ CREATE TABLE IF NOT EXISTS pickup_window_capacity (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (merchant_id, biz_date, pickup_window)
 );
-
-CREATE TABLE IF NOT EXISTS user_favorite_dish (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT NOT NULL,
-    dish_id BIGINT NOT NULL,
-    merchant_id BIGINT NOT NULL,
-    dish_name_snapshot VARCHAR(100) NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (user_id, dish_id)
-);

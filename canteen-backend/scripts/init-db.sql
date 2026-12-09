@@ -36,6 +36,18 @@ CREATE TABLE IF NOT EXISTS `refresh_token` (
     KEY `idx_user_id` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `user_favorite_dish` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT NOT NULL,
+    `dish_id` BIGINT NOT NULL,
+    `merchant_id` BIGINT NOT NULL,
+    `dish_name_snapshot` VARCHAR(100) NOT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_favorite_dish` (`user_id`, `dish_id`),
+    KEY `idx_user_favorite_created` (`user_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ========== canteen_menu ==========
 USE `canteen_menu`;
 
@@ -186,18 +198,6 @@ CREATE TABLE IF NOT EXISTS `order_item` (
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     KEY `idx_order_id` (`order_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `user_favorite_dish` (
-    `id` BIGINT NOT NULL AUTO_INCREMENT,
-    `user_id` BIGINT NOT NULL,
-    `dish_id` BIGINT NOT NULL,
-    `merchant_id` BIGINT NOT NULL,
-    `dish_name_snapshot` VARCHAR(100) NOT NULL,
-    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_user_favorite_dish` (`user_id`, `dish_id`),
-    KEY `idx_user_favorite_created` (`user_id`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 USE `canteen_menu`;

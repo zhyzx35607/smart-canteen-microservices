@@ -1,5 +1,6 @@
 # --- Maven / Java ---
 target/
+.ci-maven-repo/
 .favorite-dishes-check/
 *.jar
 *.war

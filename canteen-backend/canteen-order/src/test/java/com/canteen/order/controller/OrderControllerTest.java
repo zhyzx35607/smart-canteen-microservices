@@ -5,10 +5,8 @@ import com.canteen.order.dto.OrderVO;
 import com.canteen.order.dto.PickupBoardEntryVO;
 import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.dto.OrderAgainVO;
-import com.canteen.order.dto.FavoriteVO;
 import com.canteen.order.mapper.OrderItemMapper;
 import com.canteen.order.mapper.OrderMapper;
-import com.canteen.order.mapper.FavoriteDishMapper;
 import com.canteen.order.service.OrderService;
 import com.canteen.order.service.OrderAgainService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -30,7 +28,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest({OrderController.class, FavoriteController.class})
+@WebMvcTest(OrderController.class)
 class OrderControllerTest {
 
     @Autowired
@@ -51,9 +49,6 @@ class OrderControllerTest {
 
     @MockBean
     private OrderItemMapper orderItemMapper;
-
-    @MockBean
-    private FavoriteDishMapper favoriteDishMapper;
 
     @MockBean
     private RedissonClient redissonClient;
@@ -87,25 +82,6 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.id").value(1))
                 .andExpect(jsonPath("$.data.status").value("PLACED"));
-    }
-
-    @Test
-    @DisplayName("GET /favorites - 使用认证账号查询收藏")
-    void testListFavoritesForAuthenticatedUser() throws Exception {
-        FavoriteVO favorite = new FavoriteVO();
-        favorite.setDishId(7L);
-        favorite.setMerchantId(2L);
-        favorite.setDishName("白切鸡");
-        favorite.setCurrentPriceCents(2200);
-        favorite.setStockLeft(3);
-        favorite.setAvailable(true);
-        when(orderAgainService.listFavorites(42L)).thenReturn(List.of(favorite));
-
-        mockMvc.perform(get("/favorites").header("X-User-Id", "42"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].dishId").value(7))
-                .andExpect(jsonPath("$.data[0].currentPriceCents").value(2200));
-        verify(orderAgainService).listFavorites(42L);
     }
 
     @Test
