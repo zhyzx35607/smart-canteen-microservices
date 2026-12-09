@@ -9,6 +9,7 @@ public class FavoriteVO {
     private Long dishId;
     private Long merchantId;
     private String merchantName;
+    private String counterId;
     private String dishName;
     private Integer currentPriceCents;
     private Integer stockLeft;

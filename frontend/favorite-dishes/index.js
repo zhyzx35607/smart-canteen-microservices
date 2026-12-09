@@ -1,7 +1,7 @@
 const MAX_ITEM_QUANTITY = 100;
 
 export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, addCart, onCartAdded }) {
-  const state = { items: [], request: 0, pending: new Set() };
+  const state = { items: [], request: 0, pending: new Set(), availableOnly: false };
   const favoriteById = dishId => state.items.find(item => Number(item.dishId) === Number(dishId));
   const money = cents => cents == null ? "当前价格暂不可用" : `¥${(Number(cents) / 100).toFixed(2)}`;
   const escapeText = value => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
@@ -54,19 +54,28 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       roots.forEach(root => { root.innerHTML = '<div class="em"><div class="ic">☆</div><p>还没有收藏菜品。可在今日菜单的菜品详情中收藏喜欢的菜。</p></div>'; });
       return;
     }
-    const html = state.items.map(item => {
+    const visibleItems = state.availableOnly
+      ? state.items.filter(item => item.available === true && Number(item.stockLeft) > 0)
+      : state.items;
+    const cards = visibleItems.map(item => {
       const id = Number(item.dishId);
       const available = item.available === true && Number(item.stockLeft) > 0;
       const merchant = escapeText(item.merchantName || `窗口 ${item.merchantId}`);
+      const counter = item.counterId ? `（${escapeText(item.counterId)}）` : "";
       const reason = item.reason && !available ? `<p class="favorite-dish-reason">${escapeText(item.reason)}</p>` : "";
       return `<article class="favorite-dish-card" data-favorite-card="${id}">
-        <div class="favorite-dish-info"><h3>${escapeText(item.dishName || "菜品")}</h3><p class="favorite-dish-meta">${merchant} · ${windowLabel(item)}</p><p class="favorite-dish-meta">当前价格 ${money(item.currentPriceCents)} · ${escapeText(availabilityLabel(item))}</p>${reason}</div>
+        <div class="favorite-dish-info"><h3>${escapeText(item.dishName || "菜品")}</h3><p class="favorite-dish-meta">${merchant}${counter} · ${windowLabel(item)}</p><p class="favorite-dish-meta">当前价格 ${money(item.currentPriceCents)} · <span class="favorite-dish-status${available ? " is-available" : ""}">${escapeText(availabilityLabel(item))}</span></p>${reason}</div>
         <div class="favorite-dish-actions">${favoriteButtonHtml(id, item.merchantId, item.dishName || "菜品")}
           <button class="bt bt-p bt-sm" type="button" data-favorite-add="${id}" ${available ? "" : "disabled"}>加入购物车</button>
         </div>
       </article>`;
     }).join("");
-    roots.forEach(root => { root.innerHTML = html; });
+    const emptyResults = '<div class="em favorite-dishes-filter-empty"><p>当前没有正在供应的收藏菜品。</p></div>';
+    roots.forEach(root => {
+      const hadFilterFocus = root.contains(document.activeElement) && document.activeElement.matches("[data-favorite-available-only]");
+      root.innerHTML = `<label class="favorite-dishes-filter"><input type="checkbox" data-favorite-available-only ${state.availableOnly ? "checked" : ""}> 只看正在供应的菜</label>${cards || (state.availableOnly ? emptyResults : "")}`;
+      if (hadFilterFocus) root.querySelector("[data-favorite-available-only]")?.focus();
+    });
   }
 
   async function loadFavorites() {
@@ -169,6 +178,12 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
     const add = event.target.closest("[data-favorite-add]");
     if (add) addFavoriteToCart(add.dataset.favoriteAdd);
     if (event.target.closest("[data-favorite-refresh]")) loadFavorites();
+  });
+
+  document.addEventListener("change", event => {
+    if (!event.target.matches("[data-favorite-available-only]")) return;
+    state.availableOnly = event.target.checked;
+    renderFavorites();
   });
 
   return {

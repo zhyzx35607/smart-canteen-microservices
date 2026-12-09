@@ -20,6 +20,7 @@ public interface MenuMerchantClient {
     class MerchantInfo {
         private Long id;
         private String name;
+        private String counterId;
     }
 
     @lombok.Data

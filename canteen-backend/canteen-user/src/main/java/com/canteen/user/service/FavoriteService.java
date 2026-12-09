@@ -101,6 +101,7 @@ public class FavoriteService {
         response.setDishId(favorite.getDishId());
         response.setMerchantId(favorite.getMerchantId());
         response.setMerchantName(merchant == null ? null : merchant.getName());
+        response.setCounterId(merchant == null ? null : merchant.getCounterId());
         response.setDishName(dish != null && dish.getName() != null && !dish.getName().isBlank()
                 ? dish.getName() : favorite.getDishNameSnapshot());
         response.setCurrentPriceCents(dish == null ? null : dish.getPriceCents());

@@ -160,6 +160,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     })).json();
     expect(dinerFavorites.code).toBe(0);
     expect(dinerFavorites.data.map(item => Number(item.dishId)).sort()).toEqual([availableDishId, changedDishId]);
+    expect(dinerFavorites.data.find(item => Number(item.dishId) === availableDishId).counterId).toBeTruthy();
 
     await favoriteFromMenuCard(page, otherUserDishId);
     const addedFavorite = await (await request.get(`${apiBase}/api/user/favorites`, {
@@ -200,6 +201,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await page.locator('[data-tab="profile"]').click();
     const changedCard = page.locator(`#favorite-list [data-favorite-card="${changedDishId}"]`);
     await expect(changedCard).toBeVisible();
+    await expect(changedCard.locator(".favorite-dish-meta").first()).toContainText(/\([^)]+\)/);
     await expect(changedCard).toContainText(`当前价格 ¥${(originalDishes[changedDishId].priceCents / 100).toFixed(2)}`);
     await expect(page.locator(`#favorite-list [data-favorite-card="${otherUserDishId}"]`)).toHaveCount(0);
 
@@ -230,6 +232,13 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await expect(changedCard.locator(`[data-favorite-add="${changedDishId}"]`)).toBeDisabled();
 
     const availableCard = page.locator(`#favorite-list [data-favorite-card="${availableDishId}"]`);
+    const availableOnly = page.locator("#favorite-list [data-favorite-available-only]");
+    await availableOnly.check();
+    await expect(changedCard).toHaveCount(0);
+    await expect(availableCard).toBeVisible();
+    await availableOnly.uncheck();
+    await expect(changedCard).toBeVisible();
+
     const pauseWindow = await request.put(`${apiBase}/api/menu/merchants/${merchantId}/window-hours`, {
       headers: auth(merchantToken),
       data: {
@@ -263,7 +272,11 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await expect(availableCard).toContainText("可售");
     await availableCard.locator(`[data-favorite-add="${availableDishId}"]`).click();
     await expect(page.locator("#cart-count")).toHaveText("1");
-    await expect(page.locator("#cart-items")).toContainText(originalDishes[availableDishId].dishName || "麻婆豆腐");
+    const cartItem = page.locator("#cart-items .cart-review-item");
+    await expect(cartItem).toHaveCount(1);
+    await expect(cartItem.locator(".cn")).toHaveText(`${originalDishes[availableDishId].dishName} × 1`);
+    await expect(cartItem.locator(".cp")).toHaveText(`¥${(originalDishes[availableDishId].priceCents / 100).toFixed(2)}`);
+    await expect(page.locator("#cart-total")).toHaveText((originalDishes[availableDishId].priceCents / 100).toFixed(2));
   } finally {
     if (merchantToken) {
       if (originalWindowConfig) {

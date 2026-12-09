@@ -1,0 +1,91 @@
+package com.canteen.user.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.canteen.common.result.Result;
+import com.canteen.user.dto.FavoriteVO;
+import com.canteen.user.entity.FavoriteDish;
+import com.canteen.user.feign.MenuDishClient;
+import com.canteen.user.feign.MenuInventoryClient;
+import com.canteen.user.feign.MenuMerchantClient;
+import com.canteen.user.mapper.FavoriteDishMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class FavoriteServiceTest {
+
+    @Mock
+    private FavoriteDishMapper favoriteDishMapper;
+
+    @Mock
+    private MenuDishClient menuDishClient;
+
+    @Mock
+    private MenuInventoryClient menuInventoryClient;
+
+    @Mock
+    private MenuMerchantClient menuMerchantClient;
+
+    @InjectMocks
+    private FavoriteService favoriteService;
+
+    @Test
+    void listReturnsLiveDishAndWindowDataForCurrentUser() {
+        FavoriteDish favorite = new FavoriteDish();
+        favorite.setUserId(42L);
+        favorite.setDishId(7L);
+        favorite.setMerchantId(3L);
+        favorite.setDishNameSnapshot("旧菜名");
+        when(favoriteDishMapper.selectList(any())).thenReturn(List.of(favorite));
+
+        MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
+        dish.setId(7L);
+        dish.setMerchantId(3L);
+        dish.setName("今日菜名");
+        dish.setPriceCents(1250);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(7L)).thenReturn(Result.success(dish));
+
+        MenuInventoryClient.InventoryInfo inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setStockLeft(9);
+        inventory.setAvailable(true);
+        inventory.setAvailabilityFrom(LocalTime.of(10, 0));
+        inventory.setAvailabilityUntil(LocalTime.of(14, 0));
+        when(menuInventoryClient.getInventory(7L)).thenReturn(Result.success(inventory));
+
+        MenuMerchantClient.MerchantInfo merchant = new MenuMerchantClient.MerchantInfo();
+        merchant.setName("一号食堂");
+        merchant.setCounterId("A-03");
+        when(menuMerchantClient.getMerchant(3L)).thenReturn(Result.success(merchant));
+
+        MenuMerchantClient.WindowHoursStatus window = new MenuMerchantClient.WindowHoursStatus();
+        window.setAcceptingOrders(true);
+        when(menuMerchantClient.getWindowHours(3L)).thenReturn(Result.success(window));
+
+        List<FavoriteVO> favorites = favoriteService.listFavorites(42L);
+
+        ArgumentCaptor<LambdaQueryWrapper<FavoriteDish>> query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(favoriteDishMapper).selectList(query.capture());
+        assertThat(query.getValue().getParamNameValuePairs().values()).contains(42L);
+        assertThat(favorites).singleElement().satisfies(view -> {
+            assertThat(view.getDishName()).isEqualTo("今日菜名");
+            assertThat(view.getCurrentPriceCents()).isEqualTo(1250);
+            assertThat(view.getMerchantName()).isEqualTo("一号食堂");
+            assertThat(view.getCounterId()).isEqualTo("A-03");
+            assertThat(view.getStockLeft()).isEqualTo(9);
+            assertThat(view.getAvailable()).isTrue();
+        });
+    }
+}
