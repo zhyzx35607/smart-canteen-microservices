@@ -83,12 +83,21 @@ public class DishController {
     }
 
     @PostMapping
-    public Result<DishVO> createDish(@Valid @RequestBody DishCreateRequest req) {
+    public Result<DishVO> createDish(
+            @Valid @RequestBody DishCreateRequest req,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId) {
+        authorizeCreate(req, role, authenticatedMerchantId);
         return Result.success(dishService.createDish(req));
     }
 
     @PutMapping("/{id}")
-    public Result<DishVO> updateDish(@PathVariable Long id, @Valid @RequestBody DishCreateRequest req) {
+    public Result<DishVO> updateDish(
+            @PathVariable Long id,
+            @Valid @RequestBody DishCreateRequest req,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId) {
+        authorizeUpdate(id, req, role, authenticatedMerchantId);
         return Result.success(dishService.updateDish(id, req));
     }
 
@@ -96,5 +105,26 @@ public class DishController {
     public Result<Void> toggleShelf(@PathVariable Long id) {
         dishService.toggleShelf(id);
         return Result.success();
+    }
+
+    private void authorizeCreate(DishCreateRequest req, String role, Long authenticatedMerchantId) {
+        if ("admin".equalsIgnoreCase(role)) {
+            return;
+        }
+        if (!"merchant".equalsIgnoreCase(role) || authenticatedMerchantId == null
+                || !authenticatedMerchantId.equals(req.getMerchantId())) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
+    }
+
+    private void authorizeUpdate(Long dishId, DishCreateRequest req, String role, Long authenticatedMerchantId) {
+        if ("admin".equalsIgnoreCase(role)) {
+            return;
+        }
+        if (!"merchant".equalsIgnoreCase(role) || authenticatedMerchantId == null
+                || !authenticatedMerchantId.equals(req.getMerchantId())
+                || !inventoryService.belongsToMerchant(dishId, authenticatedMerchantId)) {
+            throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
     }
 }

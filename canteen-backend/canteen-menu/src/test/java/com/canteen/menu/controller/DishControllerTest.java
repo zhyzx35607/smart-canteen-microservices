@@ -18,6 +18,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -63,6 +65,7 @@ class DishControllerTest {
         req.setPriceCents(1200);
 
         mockMvc.perform(post("/dishes")
+                        .header("X-User-Role", "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
@@ -85,6 +88,7 @@ class DishControllerTest {
         when(dishService.createDish(any(DishCreateRequest.class))).thenReturn(vo);
 
         mockMvc.perform(post("/dishes")
+                        .header("X-User-Role", "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"merchantId":1,"name":"Peanut noodles","priceCents":900,
@@ -98,6 +102,51 @@ class DishControllerTest {
                 .andExpect(jsonPath("$.data.allergenInfoProvided").value(true))
                 .andExpect(jsonPath("$.data.caloriesKcal").value(520))
                 .andExpect(jsonPath("$.data.carbsGrams").value(64));
+    }
+
+    @Test
+    @DisplayName("创建菜品拒绝未认证用户和其他档口商家")
+    void createDishRejectsUnauthenticatedAndMismatchedMerchant() throws Exception {
+        DishCreateRequest req = new DishCreateRequest();
+        req.setMerchantId(2L);
+        req.setName("测试菜品");
+        req.setPriceCents(800);
+        String body = objectMapper.writeValueAsString(req);
+
+        mockMvc.perform(post("/dishes")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(50002));
+
+        mockMvc.perform(post("/dishes")
+                        .header("X-User-Role", "merchant")
+                        .header("X-Merchant-Id", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(50002));
+
+        verify(dishService, never()).createDish(any(DishCreateRequest.class));
+    }
+
+    @Test
+    @DisplayName("商家不能更新其他档口的菜品")
+    void updateDishRejectsAnotherMerchantsDish() throws Exception {
+        when(inventoryService.belongsToMerchant(9L, 1L)).thenReturn(false);
+
+        mockMvc.perform(put("/dishes/9")
+                        .header("X-User-Role", "merchant")
+                        .header("X-Merchant-Id", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"merchantId":1,"name":"测试菜品","priceCents":800}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(50002));
+
+        verify(dishService, never()).updateDish(any(Long.class), any(DishCreateRequest.class));
+        verify(inventoryService).belongsToMerchant(9L, 1L);
     }
 
     @Test
