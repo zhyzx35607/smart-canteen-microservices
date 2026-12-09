@@ -41,7 +41,7 @@ function renderStatus(status, detailed) {
   const periodText = periods.length
     ? periods.map(period => `${formatWindowTime(period.startTime)}–${formatWindowTime(period.endTime)}`).join("、")
     : !status ? "正在查询今日时段" : status.errorMessage ? "今日时段暂不可用" : "今日暂无营业时段";
-  const nextOpen = formatWindowTime(status?.nextOpenAt || (status?.status === "PAUSED" ? status?.resumeAt : null));
+  const nextOpen = formatWindowTime(status?.nextOpenAt);
   const pauseReason = String(status?.pauseReason || "").trim();
   const resumeAt = formatWindowTime(status?.resumeAt);
 
