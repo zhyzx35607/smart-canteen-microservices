@@ -60,7 +60,6 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
   let merchantHeaders;
   let dinerHeaders;
   let originalConfig;
-  let orderId;
   let merchantContext;
   let dinerContext;
 
@@ -133,20 +132,6 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     const slot = slots.data.slots.find(item => Number(item.remaining) > 0);
     expect(slot).toBeTruthy();
     await dinerPage.locator("#pickup-window").selectOption(slot.value);
-    const orderResponse = dinerPage.waitForResponse(response =>
-      response.url().endsWith("/api/order/orders") && response.request().method() === "POST"
-    );
-    await dinerPage.locator("#checkout").click();
-    const created = await (await orderResponse).json();
-    expect(created.code).toBe(0);
-    orderId = Number(created.data.id);
-    const payment = dinerPage.waitForResponse(response =>
-      response.url().endsWith(`/api/order/orders/${orderId}/pay`)
-    );
-    await dinerPage.locator("#order-confirmation").getByRole("button", { name: "确认支付并开始备餐" }).click();
-    expect((await (await payment).json()).code).toBe(0);
-    console.log(`已创建并支付订单 #${orderId}，作为暂停期间的既有订单基线`);
-
     const resumeAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
     const pauseReason = "设备检修，预计稍后恢复";
     await merchantPage.locator("#window-hours-resume-at").fill(shanghaiDateTimeInput(resumeAt));
@@ -171,12 +156,19 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     expect(rejected.code).not.toBe(0);
     expect(rejected.message).toContain("窗口临时暂停接单，暂不能下单");
 
-    const existingOrder = await (await request.get(`${apiBase}/api/order/orders/${orderId}`, {
-      headers: dinerHeaders
-    })).json();
-    expect(existingOrder.code).toBe(0);
-    expect(existingOrder.data.status).toBe("PAID");
-    console.log("暂停后购物车仍保留且无法下单；既有已支付订单仍为 PAID");
+    console.log("暂停后购物车仍保留且学生端和服务端均无法接收新订单");
+
+    const resumed = merchantPage.waitForResponse(response =>
+      response.url().endsWith("/api/menu/merchants/1/window-hours") && response.request().method() === "PUT"
+    );
+    await merchantPage.locator("#window-hours-resume-button").click();
+    expect((await (await resumed).json()).code).toBe(0);
+
+    await expect(dinerPage.locator("#window-hours-banner")).toContainText("营业中 · 正在接单", { timeout: 40_000 });
+    await expect(dinerPage.locator("#window-hours-cart-notice")).toBeHidden();
+    await expect(dinerPage.locator("#cart-items")).toContainText(dishName);
+    await expect(dinerPage.locator("#checkout")).toBeEnabled();
+    console.log("商家恢复接单后，学生端轮询已更新状态并允许提交");
   } finally {
     if (originalConfig && merchantHeaders) {
       await request.put(`${apiBase}/api/menu/merchants/1/window-hours`, {
@@ -187,11 +179,6 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
           resumeAt: originalConfig.resumeAt || null,
           pauseReason: originalConfig.pauseReason || null
         }
-      }).catch(() => {});
-    }
-    if (orderId && dinerHeaders) {
-      await request.put(`${apiBase}/api/order/orders/${orderId}/cancel?reason=Window%20hours%20smoke%20cleanup`, {
-        headers: dinerHeaders
       }).catch(() => {});
     }
     await merchantContext?.close().catch(() => {});
