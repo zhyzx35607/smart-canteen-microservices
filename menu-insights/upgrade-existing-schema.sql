@@ -7,6 +7,7 @@ SET @menu_insights_columns = (
     )
     FROM (
         SELECT 'allergens' AS column_name, 'VARCHAR(500) DEFAULT NULL' AS definition
+        UNION ALL SELECT 'allergen_info_provided', 'TINYINT(1) NOT NULL DEFAULT 0'
         UNION ALL SELECT 'calories_kcal', 'INT DEFAULT NULL'
         UNION ALL SELECT 'carbs_grams', 'INT DEFAULT NULL'
         UNION ALL SELECT 'dietary_tags', 'VARCHAR(300) DEFAULT NULL'
@@ -32,3 +33,8 @@ SET @menu_insights_sql = IF(
 PREPARE menu_insights_statement FROM @menu_insights_sql;
 EXECUTE menu_insights_statement;
 DEALLOCATE PREPARE menu_insights_statement;
+
+-- Match V006: existing non-empty allergen declarations are known declarations.
+UPDATE `dish`
+SET `allergen_info_provided` = 1
+WHERE `allergens` IS NOT NULL AND TRIM(`allergens`) <> '';

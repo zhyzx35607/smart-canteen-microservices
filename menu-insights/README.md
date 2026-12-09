@@ -4,7 +4,7 @@ Use the local Java stack and Vite frontend described in the repository [quick st
 
 ## Existing database
 
-Apply [upgrade-existing-schema.sql](upgrade-existing-schema.sql) before starting the updated menu service. The script selects `canteen_menu` with `USE canteen_menu;`, checks each dish column, and adds only columns that are missing. From the repository root, run it against the local MySQL instance with:
+Apply [upgrade-existing-schema.sql](upgrade-existing-schema.sql) before starting the updated menu service. The script selects `canteen_menu` with `USE canteen_menu;`, checks each dish column, and adds only columns that are missing. It also adds the V006 allergen declaration flag and marks existing non-empty allergen labels as declared. This script is an alternative to applying V006 separately; do not run both paths. From the repository root, run it against the local MySQL instance with:
 
 ```bash
 mysql --host=127.0.0.1 --port=13306 --user=root --password < menu-insights/upgrade-existing-schema.sql

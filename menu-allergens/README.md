@@ -2,6 +2,8 @@
 
 本功能让商家在现有菜品维护流程中填写配料和过敏原声明，让学生在当日菜单中排除已标注的过敏原，并在菜品详情与购物车入口再次查看信息。筛选结果仍走现有购物车、结算和下单流程。
 
+实现接在现有菜品服务与点餐前端：商家维护入口见 [`frontend/merchant.html`](../frontend/merchant.html) 和 [`frontend/merchant.js`](../frontend/merchant.js)，学生筛选、详情和购物车展示见 [`frontend/user.html`](../frontend/user.html) 和 [`frontend/user.js`](../frontend/user.js)。菜品字段与当日菜单筛选由 `canteen-menu` 服务提供。
+
 ## 商家维护
 
 登录商家端并打开「菜品管理」，新增或编辑菜品时填写「食材与配料说明」，勾选已核对过敏原信息，再选择花生、牛奶、鸡蛋、麸质、大豆、甲壳类等常见项；其他过敏原可在自定义栏填写，多个标签用逗号分隔。
@@ -34,9 +36,9 @@ curl --get 'http://localhost:8080/api/menu/daily' \
 在仓库根目录运行：
 
 ```bash
-bash scripts/smoke-allergen-filters.sh
+bash scripts/smoke-menu-allergens.sh
 ```
 
-脚本会启动隔离的基础设施和 Java 服务，通过商家页面录入并保存示例菜品，再通过学生页面验证过敏原筛选和详情展示。退出时会清理本次启动的 Compose 容器和数据卷。依赖、可选本机 Nacos/RocketMQ 配置及详细流程见[根目录 README 的功能说明](../README.md#菜品配料过敏原与忌口筛选)。示例数据见[烟测示例菜单](../dietary-menu/示例菜单.json)。
+脚本会启动隔离的基础设施和 Java 服务，通过商家页面录入并保存示例菜品，再通过学生页面对比多种过敏原筛选结果、查看配料详情，并将筛选后仍可见的菜品加入购物车。退出时会清理本次启动的 Compose 容器和数据卷。依赖、可选本机 Nacos/RocketMQ 配置及详细流程见[根目录 README 的功能说明](../README.md#菜品配料过敏原与忌口筛选)。真实浏览器用例见 [`frontend/e2e/allergen-filters.spec.js`](../frontend/e2e/allergen-filters.spec.js)。
 
 已有的 `scripts/smoke-dietary-menu.sh` 继续覆盖忌口偏好、未知声明及完整购物车、下单和取餐流程。

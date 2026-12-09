@@ -31,24 +31,27 @@ async function login(page, account) {
   await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
 }
 
-function menuResponse(page) {
+function menuResponse(page, allergen) {
   return page.waitForResponse(response => {
     if (!response.url().includes("/api/menu/daily?")) return false;
     const query = new URL(response.url()).searchParams;
-    return query.get("excludedAllergens") === "花生"
+    return query.get("excludedAllergens") === allergen
       && query.get("includeUnknownAllergens") === "false";
   });
 }
 
-test("商家录入菜品后，学生可按过敏原筛选、查看配料并加购", async ({ browser, request }) => {
+test("商家维护多种过敏原后，学生可分别按过敏原筛选、查看成分并从结果加购", async ({ browser, request }) => {
   test.setTimeout(120_000);
-  const dishName = `过敏原烟测菜品 ${Date.now()}`;
-  const ingredients = "鸡肉、花生、辣椒、酱油（过敏原筛选烟测）";
+  const run = Date.now();
+  const dishes = [
+    { label: "花生菜", name: `过敏原烟测花生菜 ${run}`, ingredients: "鸡肉、花生、辣椒、酱油（过敏原筛选烟测）", allergens: "花生", commonAllergen: "花生" },
+    { label: "芝麻菜", name: `过敏原烟测芝麻菜 ${run}`, ingredients: "牛肉、芝麻、米饭（过敏原筛选烟测）", allergens: "芝麻", customAllergen: "芝麻" },
+    { label: "安全菜", name: `过敏原烟测安全菜 ${run}`, ingredients: "米饭、鸡肉、西兰花（过敏原筛选烟测）", allergens: "" }
+  ];
   let merchant;
   let diner;
   let merchantContext;
   let dinerContext;
-  let dishId;
   let dailyMenuId;
   let originalMenuHours;
 
@@ -70,31 +73,36 @@ test("商家录入菜品后，学生可按过敏原筛选、查看配料并加�
     await merchantPage.goto("/merchant.html");
     await login(merchantPage, merchant);
     await merchantPage.locator('[data-tab="dishes-admin"]').click();
-    await merchantPage.locator('button[onclick="showDishForm()"]').click();
-    await merchantPage.locator("#df-name").fill(dishName);
-    await merchantPage.locator("#df-price").fill("1780");
-    await merchantPage.locator("#df-merchant").selectOption("1");
-    await merchantPage.locator("#df-ingredients").fill(ingredients);
-    await merchantPage.locator('[data-common-allergen="花生"]').check();
-    await merchantPage.locator("#df-allergen-info-provided").setChecked(true);
 
-    const createResponse = merchantPage.waitForResponse(response =>
-      response.url().endsWith("/api/menu/dishes") && response.request().method() === "POST"
-    );
-    await merchantPage.locator('#dish-form-modal button[onclick="saveDish()"]')
-      .click();
-    const created = await (await createResponse).json();
-    expect(created.code).toBe(0);
-    dishId = Number(created.data.id);
+    for (const dish of dishes) {
+      await merchantPage.locator('button[onclick="showDishForm()"]')
+        .click();
+      await merchantPage.locator("#df-name").fill(dish.name);
+      await merchantPage.locator("#df-price").fill("1780");
+      await merchantPage.locator("#df-merchant").selectOption("1");
+      await merchantPage.locator("#df-ingredients").fill(dish.ingredients);
+      if (dish.commonAllergen) await merchantPage.locator(`[data-common-allergen="${dish.commonAllergen}"]`).check();
+      if (dish.customAllergen) await merchantPage.locator("#df-allergens").fill(dish.customAllergen);
+      await merchantPage.locator("#df-allergen-info-provided").setChecked(true);
 
-    const linkCount = Number(mysql(`INSERT INTO canteen_menu.daily_menu_item
-      (daily_menu_id,dish_id,stock_init,stock_left,availability_from,availability_until)
-      VALUES (${dailyMenuId},${dishId},8,8,'00:00:00','23:59:59'); SELECT ROW_COUNT();`).split("\n").at(-1));
-    expect(linkCount).toBe(1);
+      const createResponse = merchantPage.waitForResponse(response =>
+        response.url().endsWith("/api/menu/dishes") && response.request().method() === "POST"
+      );
+      await merchantPage.locator('#dish-form-modal button[onclick="saveDish()"]')
+        .click();
+      const created = await (await createResponse).json();
+      expect(created.code).toBe(0);
+      dish.id = Number(created.data.id);
 
-    const persisted = await (await request.get(`${apiBase}/api/menu/dishes/${dishId}`)).json();
-    expect(persisted.code).toBe(0);
-    expect(persisted.data).toMatchObject({ name: dishName, ingredients, allergens: "花生", allergenInfoProvided: true });
+      const linkCount = Number(mysql(`INSERT INTO canteen_menu.daily_menu_item
+        (daily_menu_id,dish_id,stock_init,stock_left,availability_from,availability_until)
+        VALUES (${dailyMenuId},${dish.id},8,8,'00:00:00','23:59:59'); SELECT ROW_COUNT();`).split("\n").at(-1));
+      expect(linkCount).toBe(1);
+
+      const persisted = await (await request.get(`${apiBase}/api/menu/dishes/${dish.id}`)).json();
+      expect(persisted.code).toBe(0);
+      expect(persisted.data).toMatchObject({ name: dish.name, ingredients: dish.ingredients, allergens: dish.allergens, allergenInfoProvided: true });
+    }
 
     dinerContext = await browser.newContext();
     const dinerPage = await dinerContext.newPage();
@@ -102,27 +110,49 @@ test("商家录入菜品后，学生可按过敏原筛选、查看配料并加�
     await dinerPage.goto("/user.html");
     await login(dinerPage, diner);
 
-    const dishCard = dinerPage.locator("#dish-grid .dc").filter({ hasText: dishName });
-    await expect(dishCard).toBeVisible();
-    await dishCard.getByRole("button", { name: "营养与食材详情" }).click();
+    const cardFor = dish => dinerPage.locator("#dish-grid .dc").filter({ hasText: dish.name });
+    for (const dish of dishes) await expect(cardFor(dish)).toBeVisible();
+    await cardFor(dishes[0]).getByRole("button", { name: "营养与食材详情" }).click();
     const details = dinerPage.locator("#dish-detail-content");
     await expect(details).toContainText("商户声明含有：花生");
-    await expect(details).toContainText(ingredients);
+    await expect(details).toContainText(dishes[0].ingredients);
     await details.getByRole("button", { name: "完成" }).click();
-    await dishCard.locator('.qa button[aria-label^="添加"]').click();
-    await expect(dinerPage.locator("#cart-items")).toContainText(dishName);
 
-    const filteredResponse = menuResponse(dinerPage);
+    const peanutFilteredResponse = menuResponse(dinerPage, "花生");
     await dinerPage.locator('[data-allergen-filter="花生"]').check();
-    const filtered = await (await filteredResponse).json();
-    expect(filtered.code).toBe(0);
-    expect(filtered.data.items.some(item => Number(item.dishId) === dishId)).toBe(false);
-    await expect(dishCard).toHaveCount(0);
-    await expect(dinerPage.locator("#cart-items")).toContainText(dishName);
+    const peanutFiltered = await (await peanutFilteredResponse).json();
+    expect(peanutFiltered.code).toBe(0);
+    const peanutResultIds = peanutFiltered.data.items.map(item => Number(item.dishId));
+    expect(peanutResultIds).not.toContain(dishes[0].id);
+    expect(peanutResultIds).toContain(dishes[1].id);
+    expect(peanutResultIds).toContain(dishes[2].id);
+    await expect(cardFor(dishes[0])).toHaveCount(0);
+    await expect(cardFor(dishes[1])).toBeVisible();
+    const safeCard = cardFor(dishes[2]);
+    await expect(safeCard).toBeVisible();
+    await safeCard.locator('.qa button[aria-label^="添加"]').click();
+    await expect(dinerPage.locator("#cart-items")).toContainText(dishes[2].name);
+
+    const sesameFilteredResponse = menuResponse(dinerPage, "芝麻");
+    await dinerPage.locator('[data-allergen-filter="花生"]').uncheck();
+    await dinerPage.locator('[data-allergen-filter="芝麻"]').check();
+    const sesameFiltered = await (await sesameFilteredResponse).json();
+    expect(sesameFiltered.code).toBe(0);
+    const sesameResultIds = sesameFiltered.data.items.map(item => Number(item.dishId));
+    expect(sesameResultIds).toContain(dishes[0].id);
+    expect(sesameResultIds).not.toContain(dishes[1].id);
+    expect(sesameResultIds).toContain(dishes[2].id);
+    await expect(cardFor(dishes[0])).toBeVisible();
+    await expect(cardFor(dishes[1])).toHaveCount(0);
+    await expect(dinerPage.locator("#cart-items")).toContainText(dishes[2].name);
   } finally {
     await merchantContext?.close().catch(() => {});
     await dinerContext?.close().catch(() => {});
-    if (dishId) mysql(`DELETE FROM canteen_menu.daily_menu_item WHERE dish_id=${dishId}; DELETE FROM canteen_menu.dish WHERE id=${dishId};`);
+    const dishIds = dishes.map(dish => dish.id).filter(id => Number.isInteger(id) && id > 0);
+    if (dishIds.length) {
+      const ids = dishIds.join(",");
+      mysql(`DELETE FROM canteen_menu.daily_menu_item WHERE dish_id IN (${ids}); DELETE FROM canteen_menu.dish WHERE id IN (${ids});`);
+    }
     if (dailyMenuId && originalMenuHours) {
       const [sellStart, sellEnd] = originalMenuHours.split("|");
       mysql(`UPDATE canteen_menu.daily_menu SET sell_start='${sellStart}', sell_end='${sellEnd}' WHERE id=${dailyMenuId}`);

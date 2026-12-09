@@ -106,7 +106,7 @@
 ├── README.md
 ├── LICENSE
 ├── deploy/docker-compose.yml
-├── allergen-filters/                 # 菜品过敏原维护、菜单筛选与真实服务验收说明
+├── menu-allergens/                   # 菜品过敏原维护、菜单筛选与真实服务验收说明
 ├── dietary-menu/                    # 忌口菜单示例与真实服务验收步骤
 ├── order-again/                      # 历史订单复购示例与真实服务验收步骤
 ├── favorite-dishes/                  # 常点菜收藏说明与真实服务验收步骤
@@ -248,10 +248,10 @@ npx playwright show-trace "$TRACE"
 
 顾客可在「今日菜单」勾选需要避开的常见过敏原，也可在「其他过敏原」中填写与商家自定义标注一致的标签（多个标签用逗号分隔）。启用过敏原筛选后，菜单默认隐藏命中项和过敏原信息未提供的菜品；如希望查看未知菜品，可单独勾选「也显示过敏原信息未提供的菜品」。菜单页的饮食偏好和过敏原选择会记在当前设备，可在「个人中心」修改。菜品卡片、详情和购物车都会展示商家填写的配料和过敏原状态；筛选只读取商家提交的信息，不根据菜名推断过敏原。商家标注不保证没有未列出的过敏原或厨房交叉接触，筛选结果也不是医疗保证。
 
-商家维护和学生筛选的操作说明、接口示例及验收入口见 [`allergen-filters/README.md`](allergen-filters/README.md)；三道烟测示例菜见 [`dietary-menu/示例菜单.json`](dietary-menu/示例菜单.json)。过敏原专用真实服务冒烟脚本会启动隔离的本地基础设施、Java 服务及 Playwright 浏览器，完成商家维护、菜单筛选和详情查看，并在退出时移除它启动的 Compose 容器和卷：
+商家维护和学生筛选的操作说明、接口示例及验收入口见 [`menu-allergens/README.md`](menu-allergens/README.md)；三道烟测示例菜见 [`dietary-menu/示例菜单.json`](dietary-menu/示例菜单.json)。过敏原专用真实服务冒烟脚本会启动隔离的本地基础设施、Java 服务及 Playwright 浏览器，完成商家维护、多种过敏原筛选、详情查看和筛选后加购，并在退出时移除它启动的 Compose 容器和卷：
 
 ```bash
-bash scripts/smoke-allergen-filters.sh
+bash scripts/smoke-menu-allergens.sh
 ```
 
 需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium；脚本会在本地构建服务并安装前端依赖。它使用独立的随机端口、数据库和临时配置，不连接共享演示数据库。已有的 `scripts/smoke-dietary-menu.sh` 仍可运行，覆盖忌口偏好、未知声明和完整下单取餐流程。
@@ -261,7 +261,7 @@ bash scripts/smoke-allergen-filters.sh
 ```bash
 DIETARY_NACOS_ADDR=127.0.0.1:18848 \
 DIETARY_ROCKETMQ_NAMESRV=127.0.0.1:19876 \
-bash scripts/smoke-allergen-filters.sh
+bash scripts/smoke-menu-allergens.sh
 ```
 
 ---
@@ -688,7 +688,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
-| 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生筛选当前菜单并查看菜品详情 | `bash scripts/smoke-allergen-filters.sh` |
+| 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情并将结果加购 | `bash scripts/smoke-menu-allergens.sh` |
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证历史订单在价格变化或售罄时的预览、调整及原有购物车/下单流程 | `bash scripts/smoke-order-again.sh` |

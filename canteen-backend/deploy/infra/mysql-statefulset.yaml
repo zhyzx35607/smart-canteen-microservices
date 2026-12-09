@@ -179,6 +179,7 @@ data:
         `ingredients` VARCHAR(2000) DEFAULT NULL,
         `allergens` VARCHAR(500) DEFAULT NULL,
         `dietary_tags` VARCHAR(300) DEFAULT NULL,
+        `allergen_info_provided` TINYINT(1) NOT NULL DEFAULT 0,
         PRIMARY KEY (`id`),
         KEY `idx_merchant_id` (`merchant_id`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -219,6 +220,10 @@ data:
     (6, 3, '牛肉面', 1600, 1, 5, 520, 24, 67, 16, 3, 1150, 4, '牛肉,小麦面条,青菜', '含麸质', '高蛋白'),
     (7, 3, '炸酱面', 1200, 1, 5, 480, 19, 62, 17, 4, 990, 6, '小麦面条,猪肉,黄豆酱', '含麸质,大豆', ''),
     (8, 1, '花生香辣鸡', 1900, 1, 5, 560, 36, 24, 34, 5, 870, 5, '鸡腿肉,花生,辣椒,酱油', '花生,大豆', '高蛋白');
+
+    UPDATE `dish`
+    SET `allergen_info_provided` = 1
+    WHERE `allergens` IS NOT NULL AND TRIM(`allergens`) <> '';
 
     SET @demo_sell_start_sec = LEAST(CEIL(TIME_TO_SEC(CURTIME()) / 1800) * 1800, 84600);
     SET @demo_sell_end_sec = LEAST(@demo_sell_start_sec + 10800, 86399);
