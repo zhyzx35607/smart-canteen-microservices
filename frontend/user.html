@@ -27,6 +27,13 @@
 .merchant-label-notice{margin:.65rem 0;padding:.65rem .8rem;border:1px solid #e5c77a;border-radius:8px;background:#fff8df;color:#684f13;font-size:.82em;line-height:1.5}
 .cart-review-item{flex-wrap:wrap;gap:.3rem .65rem}
 .cart-review-declarations{flex:1 0 100%;color:var(--tl);font-size:.78em;line-height:1.45}
+.cart-review-nutrition{flex:1 0 100%;color:#37634c;font-size:.78em;line-height:1.45}
+.cart-nutrition{margin-top:12px;padding:12px;border:1px solid #cde4d3;border-radius:var(--rs);background:#f3fbf5}
+.cart-nutrition[hidden]{display:none}
+.cart-nutrition h4{margin:0 0 8px;font-size:.9em}
+.cart-nutrition-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.cart-nutrition-total{display:flex;justify-content:space-between;gap:8px;font-size:.82em}
+.cart-nutrition-total strong{text-align:right}
 .declared-none{background:#e9f1f7;color:#36546b}
 .declared-none-warning{border-color:#52748b;background:#edf5fa;color:#29475d}
 .dish-declaration-notes{margin:.35rem 0;color:var(--tl);font-size:.78em;line-height:1.45}
@@ -130,6 +137,7 @@
     <div class="cart" id="cart-panel">
       <h3>🛒 购物车 <span id="cart-count" class="badge">0</span></h3>
       <div id="cart-items"><div style="color:var(--tl);font-size:.85em">购物车空空如也，快选几道美食吧~</div></div>
+      <section id="cart-nutrition" class="cart-nutrition" aria-label="整餐营养合计" aria-live="polite" hidden></section>
       <div class="pickup-window">
         <div><strong>预约取餐时段</strong><p id="pickup-window-date">正在查看余量…</p></div>
         <select id="pickup-window" aria-label="选择取餐时段" disabled><option>正在加载时段…</option></select>

@@ -9,6 +9,7 @@ import { createSavedMeals } from "./saved-meals/index.js";
 import { createDishReviews, reviewDate, reviewSummaryText } from "./dish-reviews/index.js";
 import { formatWindowTime, renderWindowHours, windowCanAcceptOrders } from "./window-hours/student.js";
 import { renderStudentOrderProgress, renderStudentPickupCode, studentStatusLabel } from "./pickup-progress/student.js";
+import { CART_NUTRIENTS, summarizeCartNutrition } from "./cart-nutrition.js";
 
 // ===== 页面状态 =====
 var CT = "menu";
@@ -713,9 +714,33 @@ function updateCartNote(id, note) {
   CART_NOTES[key] = String(note ?? "").slice(0, 200);
 }
 
+function formatNutritionValue(value) {
+  return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 }).format(value);
+}
+
+function renderCartNutrition(summary) {
+  const panel = document.getElementById("cart-nutrition");
+  const { items, totals } = summary;
+  panel.hidden = items.length === 0;
+  if (!items.length) {
+    panel.innerHTML = "";
+    return;
+  }
+  const metrics = CART_NUTRIENTS.map(({ key, label, unit }) => {
+    const total = totals[key];
+    const value = total.missingDishes
+      ? `${formatNutritionValue(total.value)} ${unit}（另有 ${total.missingDishes} 道菜未提供，未计入）`
+      : `${formatNutritionValue(total.value)} ${unit}`;
+    return `<div class="cart-nutrition-total"><span>${label}</span><strong>${value}</strong></div>`;
+  }).join("");
+  panel.innerHTML = `<h4>整餐营养合计</h4><div class="cart-nutrition-totals">${metrics}</div>`;
+}
+
 function renderCart() {
   var items = Object.entries(CART);
   var div = document.getElementById("cart-items");
+  const nutritionSummary = summarizeCartNutrition(DISHES, CART);
+  const nutritionByDishId = new Map(nutritionSummary.items.map(item => [String(item.dishId), item]));
   document.getElementById("cart-count").textContent = items.reduce(function (s, e) { return s + e[1]; }, 0);
   if (items.length === 0) {
     div.innerHTML = '<div style="color:var(--tl);font-size:.85em">购物车空空如也，快选几道美食吧~</div>';
@@ -727,10 +752,16 @@ function renderCart() {
       const declarations = di ? preferenceSummary(di).map(escapeHtml).join(" · ") : "菜品声明暂不可用";
       const dishId = Number(e[0]);
       const note = escapeHtml(CART_NOTES[e[0]] || "");
-      return '<div class="ci cart-review-item"><span class="cn">' + nm + " × " + e[1] + '</span><span class="cp">¥' + (pr * e[1] / 100).toFixed(2) + '</span><span class="cx" onclick="addCart(' + dishId + ',-' + e[1] + ')">×</span><small class="cart-review-declarations">' + declarations + '</small><label for="cart-note-' + dishId + '" style="flex:1 0 100%;font-size:.82em;color:var(--tl)">口味备注（选填）</label><textarea id="cart-note-' + dishId + '" class="cart-note" data-cart-note="' + dishId + '" aria-label="菜品备注：' + nm + '" maxlength="200" placeholder="例如：少辣、不加葱" oninput="updateCartNote(' + dishId + ', this.value)"' + (submitting ? ' disabled' : '') + ' style="box-sizing:border-box;flex:1 0 100%;min-height:2.5rem;resize:vertical;padding:7px 9px;border:1px solid var(--b);border-radius:6px;font:inherit;font-size:.85em">' + note + '</textarea>';
+      const nutrition = nutritionByDishId.get(String(e[0]));
+      const contribution = CART_NUTRIENTS.map(({ key, label, unit }) => {
+        const value = nutrition.nutrients[key];
+        return value == null ? `${label}未提供` : `${label} ${formatNutritionValue(value)} ${unit}`;
+      }).join(" · ");
+      return '<div class="ci cart-review-item"><span class="cn">' + nm + " × " + e[1] + '</span><span class="cp">¥' + (pr * e[1] / 100).toFixed(2) + '</span><span class="cx" onclick="addCart(' + dishId + ',-' + e[1] + ')">×</span><small class="cart-review-declarations">' + declarations + '</small><small class="cart-review-nutrition">本项营养贡献：' + contribution + '</small><label for="cart-note-' + dishId + '" style="flex:1 0 100%;font-size:.82em;color:var(--tl)">口味备注（选填）</label><textarea id="cart-note-' + dishId + '" class="cart-note" data-cart-note="' + dishId + '" aria-label="菜品备注：' + nm + '" maxlength="200" placeholder="例如：少辣、不加葱" oninput="updateCartNote(' + dishId + ', this.value)"' + (submitting ? ' disabled' : '') + ' style="box-sizing:border-box;flex:1 0 100%;min-height:2.5rem;resize:vertical;padding:7px 9px;border:1px solid var(--b);border-radius:6px;font:inherit;font-size:.85em">' + note + '</textarea>';
     }).join("");
     div.insertAdjacentHTML("beforeend", merchantLabelNotice());
   }
+  renderCartNutrition(nutritionSummary);
   const hoursMessage = windowHoursCartMessage();
   const hoursNotice = document.getElementById("window-hours-cart-notice");
   hoursNotice.textContent = hoursMessage;

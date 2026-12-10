@@ -16,7 +16,7 @@ function mysql(sql) {
   }).trim();
 }
 
-test("merchant-created dish persists and appears in customer allergen/nutrition explorer", async ({ page, request }) => {
+test("商家录入营养信息后，学生查看菜品详情并核对购物车整餐营养合计", async ({ page, request }) => {
   const phone = `139${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
   const password = `Menu-${Date.now()}`;
   const dishName = `Allergen E2E ${Date.now()}`;
@@ -50,6 +50,8 @@ test("merchant-created dish persists and appears in customer allergen/nutrition 
     await page.locator("#df-dietary-tags").fill("高蛋白");
     await page.locator("#df-calories").fill("420");
     await page.locator("#df-protein").fill("32");
+    await page.locator("#df-carbs").fill("48");
+    await page.locator("#df-fat").fill("12");
     const createResponse = page.waitForResponse(response =>
       response.url().endsWith("/api/menu/dishes") && response.request().method() === "POST"
     );
@@ -62,7 +64,8 @@ test("merchant-created dish persists and appears in customer allergen/nutrition 
     const persistedBody = await persisted.json();
     expect(persistedBody.code).toBe(0);
     expect(persistedBody.data).toMatchObject({
-      name: dishName, merchantId: 1, allergens: "花生", caloriesKcal: 420, proteinGrams: 32
+      name: dishName, merchantId: 1, allergens: "花生", caloriesKcal: 420,
+      proteinGrams: 32, carbsGrams: 48, fatGrams: 12
     });
 
     // Daily menus are published once per merchant and date; attach this test dish to the seeded local menu.
@@ -86,9 +89,32 @@ test("merchant-created dish persists and appears in customer allergen/nutrition 
 
     const details = page.locator("#dish-detail-content");
     await expect(details).toContainText("过敏原警示 · 含花生");
-    await expect(details).toContainText("420 千卡");
-    await expect(details).toContainText("32 克");
+    await expect(details.locator(".dish-fact").filter({ hasText: "热量" })).toContainText("420 千卡");
+    await expect(details.locator(".dish-fact").filter({ hasText: "蛋白质" })).toContainText("32 克");
+    await expect(details.locator(".dish-fact").filter({ hasText: "碳水化合物" })).toContainText("48 克");
+    await expect(details.locator(".dish-fact").filter({ hasText: "脂肪" })).toContainText("12 克");
     await expect(details).toContainText("鸡肉、糙米、花生");
+
+    await details.getByRole("button", { name: "关闭菜品详情" }).click();
+    const addDish = dishCard.getByRole("button", { name: `添加${dishName}` });
+    await addDish.click();
+    await addDish.click();
+
+    await expect(page.locator("#cart-count")).toHaveText("2");
+    const cartItem = page.locator("#cart-items .cart-review-item");
+    await expect(cartItem).toContainText(`${dishName} × 2`);
+    await expect(cartItem.locator(".cart-review-nutrition")).toContainText("热量 840 千卡");
+    await expect(cartItem.locator(".cart-review-nutrition")).toContainText("蛋白质 64 克");
+    await expect(cartItem.locator(".cart-review-nutrition")).toContainText("脂肪 24 克");
+    await expect(cartItem.locator(".cart-review-nutrition")).toContainText("碳水 96 克");
+
+    const mealNutrition = page.locator("#cart-nutrition");
+    await expect(mealNutrition).toBeVisible();
+    await expect(mealNutrition).toContainText("整餐营养合计");
+    await expect(mealNutrition.locator(".cart-nutrition-total").filter({ hasText: "热量" })).toContainText("840 千卡");
+    await expect(mealNutrition.locator(".cart-nutrition-total").filter({ hasText: "蛋白质" })).toContainText("64 克");
+    await expect(mealNutrition.locator(".cart-nutrition-total").filter({ hasText: "脂肪" })).toContainText("24 克");
+    await expect(mealNutrition.locator(".cart-nutrition-total").filter({ hasText: "碳水" })).toContainText("96 克");
   } finally {
     const cleanup = [
       dishId && `DELETE FROM canteen_menu.daily_menu_item WHERE dish_id=${dishId}; DELETE FROM canteen_menu.dish WHERE id=${dishId};`,
