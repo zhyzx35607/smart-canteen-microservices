@@ -69,15 +69,12 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
   let reorderOrderId;
   let merchantToken;
   let userContext;
-  let otherContext;
   let page;
   let diner;
-  let otherDiner;
   let merchant;
 
   try {
     diner = await register(request, "复购冒烟顾客");
-    otherDiner = await register(request, "复购冒烟另一顾客");
     merchant = await register(request, "复购冒烟窗口");
     mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=${merchantId} WHERE id=${merchant.userId}`);
     const merchantLogin = await request.post(`${apiBase}/api/user/auth/login`, {
@@ -110,25 +107,6 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       has: page.locator(`[data-favorite-dish="${id}"]`)
     });
     await expect(dishCard(normalDishId)).toBeVisible();
-    const favoriteButton = dishCard(normalDishId).locator(`[data-favorite-dish="${normalDishId}"]`);
-    await favoriteButton.click();
-    await expect(favoriteButton).toHaveAttribute("aria-pressed", "true");
-    const favorites = await (await request.get(`${apiBase}/api/user/favorites`, {
-      headers: auth(diner.accessToken)
-    })).json();
-    expect(favorites.code).toBe(0);
-    expect(favorites.data.map(item => Number(item.dishId))).toContain(normalDishId);
-
-    otherContext = await browser.newContext();
-    const otherPage = await otherContext.newPage();
-    await otherPage.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
-    await otherPage.goto("/user.html");
-    await login(otherPage, otherDiner);
-    const otherFavorites = await (await request.get(`${apiBase}/api/user/favorites`, {
-      headers: auth(otherDiner.accessToken)
-    })).json();
-    expect(otherFavorites.code).toBe(0);
-    expect(otherFavorites.data).toEqual([]);
 
     for (const id of dishIds) {
       await expect(dishCard(id)).toBeVisible();
@@ -260,17 +238,15 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       }
     }
     const orderIds = [sourceOrderId, reorderOrderId].filter(Boolean).join(",") || "0";
-    const userIds = [diner?.userId, otherDiner?.userId, merchant?.userId].filter(Boolean).join(",") || "0";
+    const userIds = [diner?.userId, merchant?.userId].filter(Boolean).join(",") || "0";
     mysql(`
       DELETE FROM canteen_order.order_item WHERE order_id IN (${orderIds});
       DELETE FROM canteen_menu.stock_reservation WHERE order_id IN (${orderIds});
       DELETE FROM canteen_order.orders WHERE id IN (${orderIds});
-      DELETE FROM canteen_user.user_favorite_dish WHERE user_id IN (${userIds});
       DELETE FROM canteen_menu.inventory_adjustment WHERE reason LIKE '${reasonTag}%';
       DELETE FROM canteen_user.refresh_token WHERE user_id IN (${userIds});
       DELETE FROM canteen_user.\`user\` WHERE id IN (${userIds});
     `);
     await userContext?.close().catch(() => {});
-    await otherContext?.close().catch(() => {});
   }
 });

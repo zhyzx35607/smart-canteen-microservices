@@ -247,7 +247,9 @@ function place(state, data, key, now, simulated = false) {
     pickupCode: `${counterId.slice(1)}-${String(id).padStart(3, "0")}`,
     totalCents: selection.reduce((total, [dish, quantity]) => total + dish.priceCents * quantity, 0),
     prepSeconds: Math.max(...selection.map(([dish]) => dish.prepSeconds)),
-    items: selection.map(([dish, quantity]) => ({ dishId: dish.id, dishNameSnapshot: dish.name, quantity }))
+    items: selection.map(([dish, quantity]) => ({
+      dishId: dish.id, dishNameSnapshot: dish.name, unitPrice: dish.priceCents, quantity
+    }))
   };
   state.orders.push(order);
   Object.defineProperty(state.requests, key, { value: { id: order.id, fingerprint }, enumerable: true });
@@ -356,9 +358,13 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
         items: order.items.map(item => {
           const dish = state.dishes.find(entry => entry.id === Number(item.dishId));
           const availability = currentDishAvailability(dish, now);
+          const originalPriceCents = Number(item.unitPrice);
+          const currentPriceCents = dish?.priceCents ?? null;
           return {
             dishId: Number(item.dishId), dishName: dish?.name || item.dishNameSnapshot || "已下架菜品",
-            originalQuantity: Number(item.quantity), currentPriceCents: dish?.priceCents ?? null,
+            originalQuantity: Number(item.quantity), originalPriceCents,
+            currentPriceCents,
+            priceChanged: currentPriceCents != null && originalPriceCents !== currentPriceCents,
             stockLeft: Number(dish?.stock ?? 0), available: availability.available, reason: availability.reason
           };
         })

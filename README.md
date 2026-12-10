@@ -134,6 +134,7 @@
 │   ├── package.json                  # Vite + Vitest
 │   ├── pickup-progress/              # 学生订单进度、状态标签与取餐码展示
 │   ├── pickup-board/                 # 取餐屏窗口与时段筛选、号码展示
+│   ├── order-again/                  # 历史订单复购预览与购物车确认
 │   └── common/
 │       ├── style.css                  # 共享样式
 │       └── api.js                     # 共享 JS（API客户端+Token刷新）
@@ -222,7 +223,7 @@ TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
 npx playwright show-trace "$TRACE"
 ```
 
-需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。该脚本启动隔离的本地数据库、五个 Java 服务及前端，验收后清理本次启动的 Compose 容器和卷。持续集成执行的后端与前端检查命令见 [`ci.yml`](.github/workflows/ci.yml)：`cd canteen-backend && mvn test`、`cd frontend && npm ci && npm test && npm run build`。
+需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。该脚本启动隔离的本地数据库、五个 Java 服务及前端，验收后清理本次启动的 Compose 容器和卷。持续集成执行的后端与前端检查命令见 [`ci.yml`](.github/workflows/ci.yml)：`cd canteen-backend && mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`、`cd frontend && npm ci && npm test && npm run build`。
 
 ### 预约午餐
 
@@ -264,7 +265,9 @@ bash scripts/smoke-favorite-dishes.sh
 
 预览会分别提示「当前菜单中没有该菜品」「菜品已下架或已删除」「菜品已停售」或「今日已售罄」；价格变化时同时显示原价、当前价及涨价或降价金额。请先核对当前价格和可加入数量，再确认加入购物车；检查购物车内容后，照常进入结算并主动提交新订单。
 
-历史订单复购接口为 `GET /api/order/orders/{id}/again`。复购验收示例、规格字段、接口说明和真实服务浏览器冒烟命令见 [`order-again/`](order-again/README.md)。旧订单中未记录规格的明细兼容映射到「标准份」；复购提交时会校验用户选择的当前规格、价格和库存。
+例如，历史订单里有麻婆豆腐 2 份、回锅肉 1 份和水煮鱼 1 份：当前仍可售的麻婆豆腐按 2 份预选；若回锅肉现价由 ¥22.00 调整为 ¥24.68，预览会列出新旧价格并按现价加购；若水煮鱼已售罄，则显示售罄原因且不允许加购。确认后购物车只包含已选的可售菜，用户仍需在购物车核对总价并通过原结算按钮提交新订单。
+
+历史订单复购接口为 `GET /api/order/orders/{id}/again`。复购验收示例、规格字段、接口说明和真实服务浏览器冒烟命令见 [`order-again/`](order-again/README.md)。旧订单中未记录规格的明细兼容映射到「标准份」；复购提交时会校验用户选择的当前规格、价格和库存。使用 C01 示例菜品启动真实服务并验证预览、购物车及新订单保存，可从仓库根目录运行 `bash scripts/smoke-order-again.sh`；环境要求和清理行为见下方[真实复购冒烟说明](#7-运行收藏与订单复购冒烟脚本)。
 
 ### 菜品配料、过敏原与忌口筛选
 
