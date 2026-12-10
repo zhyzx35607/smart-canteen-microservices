@@ -9,6 +9,7 @@ import com.canteen.menu.service.InventoryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -18,7 +19,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -83,9 +89,9 @@ class DishControllerTest {
         vo.setAllergens("peanuts, wheat");
         vo.setDietaryTags("vegetarian");
         vo.setAllergenInfoProvided(true);
-        vo.setCaloriesKcal(520);
-        vo.setProteinGrams(18);
-        vo.setCarbsGrams(64);
+        vo.setCaloriesKcal(new BigDecimal("520.5"));
+        vo.setProteinGrams(new BigDecimal("18.5"));
+        vo.setCarbsGrams(new BigDecimal("64.5"));
         when(dishService.createDish(any(DishCreateRequest.class))).thenReturn(vo);
 
         mockMvc.perform(post("/dishes")
@@ -94,15 +100,43 @@ class DishControllerTest {
                         .content("""
                                 {"merchantId":1,"name":"Peanut noodles","priceCents":900,
                                  "ingredients":"noodles, peanuts","allergens":"peanuts, wheat",
-                                 "dietaryTags":"vegetarian","allergenInfoProvided":true,"caloriesKcal":520,
-                                 "proteinGrams":18,"carbsGrams":64}
+                                 "dietaryTags":"vegetarian","allergenInfoProvided":true,"caloriesKcal":520.5,
+                                 "proteinGrams":18.5,"carbsGrams":64.5}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ingredients").value("noodles, peanuts"))
                 .andExpect(jsonPath("$.data.allergens").value("peanuts, wheat"))
                 .andExpect(jsonPath("$.data.allergenInfoProvided").value(true))
-                .andExpect(jsonPath("$.data.caloriesKcal").value(520))
-                .andExpect(jsonPath("$.data.carbsGrams").value(64));
+                .andExpect(jsonPath("$.data.caloriesKcal").value(520.5))
+                .andExpect(jsonPath("$.data.carbsGrams").value(64.5));
+    }
+
+    @Test
+    @DisplayName("更新菜品时保留营养字段省略与显式清空的区别")
+    void updateDishForwardsOmittedAndExplicitNullNutrition() throws Exception {
+        when(dishService.updateDish(eq(9L), any(DishCreateRequest.class))).thenReturn(new DishVO());
+
+        mockMvc.perform(put("/dishes/9")
+                        .header("X-User-Role", "admin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"merchantId":1,"name":"鸡肉糙米","priceCents":1200}
+                                """))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/dishes/9")
+                        .header("X-User-Role", "admin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"merchantId":1,"name":"鸡肉糙米","priceCents":1200,"caloriesKcal":null}
+                                """))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<DishCreateRequest> requests = ArgumentCaptor.forClass(DishCreateRequest.class);
+        verify(dishService, org.mockito.Mockito.times(2)).updateDish(eq(9L), requests.capture());
+        List<DishCreateRequest> values = requests.getAllValues();
+        assertFalse(values.get(0).wasNutritionFieldSupplied("caloriesKcal"));
+        assertTrue(values.get(1).wasNutritionFieldSupplied("caloriesKcal"));
+        assertNull(values.get(1).getCaloriesKcal());
     }
 
     @Test

@@ -186,11 +186,17 @@
 
 ### 菜品营养信息与一餐搭配对比
 
-商家登录后进入「菜品管理」，新增菜品或编辑已有菜品，在营养信息区域按**每份**录入热量（千卡）、蛋白质、碳水化合物、脂肪、膳食纤维和糖（克）以及钠（毫克），保存后即可随菜品数据提供给今日菜单。各项可单独留空；未录入的项目会显示「未提供」，不会被当作零值展示。接口字段为 `caloriesKcal`、`proteinGrams`、`carbsGrams`、`fatGrams`、`fiberGrams`、`sodiumMg` 和 `sugarGrams`。
+商家登录后进入「菜品管理」，新增菜品或编辑已有菜品，在营养信息区域按**每份**录入热量（千卡）、蛋白质、碳水化合物、脂肪、膳食纤维和糖（克）以及钠（毫克），数值最多保留一位小数，保存后即可随菜品数据提供给今日菜单。各项可单独留空；未录入的项目会显示「未提供」，不会被当作零值展示。接口字段为 `caloriesKcal`、`proteinGrams`、`carbsGrams`、`fatGrams`、`fiberGrams`、`sodiumMg` 和 `sugarGrams`。这些是商家维护的每份参考值，编辑菜品时也可更新或清空。
 
 顾客在「今日菜单」可查看卡片上的每份热量提示，点击「营养与食材详情」查看完整单品营养数据。把菜品加入购物车后，购物车按所选份数显示单项营养贡献，并实时汇总当前一餐各项已提供的营养值；增减份数或移除菜品时，单项和合计会同步更新。营养值用于点餐搭配参考，录入的是每份数据，合计会按购物车数量计算。
 
-营养信息复用现有菜品新增、编辑及今日菜单接口，无需单独发布营养菜单。完整的商家录入、真实菜单详情和购物车浏览器验收见 [`nutrition-view/`](menu-service/nutrition-view/README.md)。使用本地 Java 服务和前端的通用启动步骤见[本地快速开始](#快速开始--本地开发)；项目的 Maven、前端测试和构建命令见[测试](#测试)，持续集成执行相同的后端与前端检查。
+营养信息复用现有菜品新增、编辑及今日菜单接口，无需单独发布营养菜单。使用本地 Java 服务和前端的通用启动步骤见[本地快速开始](#快速开始--本地开发)；也可以从仓库根目录运行下面的真实服务浏览器冒烟，一次验证商家录入两道菜、顾客查看详情、加入购物车和整餐合计：
+
+```bash
+bash scripts/smoke-nutrition-view.sh
+```
+
+完整验收步骤和环境要求见 [`nutrition-view/`](menu-service/nutrition-view/README.md)。项目的 Maven、前端测试和构建命令见[测试](#测试)，持续集成执行相同的后端与前端检查。
 
 ### 窗口营业时间与临时暂停
 
@@ -496,7 +502,7 @@ cd canteen-backend
 mvn clean package -DskipTests
 ```
 
-已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表）、用户服务 V003（创建常点菜收藏表）、用户服务 V004（创建常用套餐表），以及订单服务 V006（创建菜品评价表）和 V007（为订单菜品添加口味备注列）。用户服务 V004 在 V003 之后执行。订单服务 V006 需在原有订单结构 V005 之后、V007 之前执行，并在启动订单服务前完成。V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化所需的收藏、套餐、评价表及其他字段和表，无需另外执行这些迁移。以下命令从仓库根目录执行：
+已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、V007（窗口营业时段和临时暂停表）、V008（菜品营养字段）及 V009（将营养字段调整为支持一位小数），用户服务 V003（常点菜收藏表）和 V004（常用套餐表），以及订单服务 V006（菜品评价表）和 V007（订单菜品口味备注列）。同一服务的迁移按版本顺序执行；已有 V008 的数据库只需补执行 V009。订单服务 V006 在原有订单结构 V005 之后、V007 之前执行，并在启动订单服务前完成。用户服务 V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化所需的表及字段，无需另外执行这些迁移。以下命令从仓库根目录执行：
 
 ```bash
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
@@ -504,6 +510,12 @@ docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
   < canteen-backend/canteen-menu/src/main/resources/db/V007__merchant_window_hours.sql
+
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
+  < canteen-backend/canteen-menu/src/main/resources/db/V008__dish_nutrition.sql
+
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
+  < canteen-backend/canteen-menu/src/main/resources/db/V009__dish_nutrition_decimal_precision.sql
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_user \
   < canteen-backend/canteen-user/src/main/resources/db/V003__user_favorite_dish.sql

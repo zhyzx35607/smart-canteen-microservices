@@ -2,6 +2,8 @@ package com.canteen.menu.dto;
 
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 import java.time.LocalDateTime;
 
 @Data
@@ -16,13 +18,13 @@ public class DishVO {
     private Integer threshold;
     private Integer averagePrepSeconds;
 
-    private Integer caloriesKcal;
-    private Integer proteinGrams;
-    private Integer carbsGrams;
-    private Integer fatGrams;
-    private Integer fiberGrams;
-    private Integer sodiumMg;
-    private Integer sugarGrams;
+    private BigDecimal caloriesKcal;
+    private BigDecimal proteinGrams;
+    private BigDecimal carbsGrams;
+    private BigDecimal fatGrams;
+    private BigDecimal fiberGrams;
+    private BigDecimal sodiumMg;
+    private BigDecimal sugarGrams;
     private String ingredients;
     private String allergens;
     private String dietaryTags;

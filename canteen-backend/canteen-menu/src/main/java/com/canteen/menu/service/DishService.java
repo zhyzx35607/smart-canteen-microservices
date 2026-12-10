@@ -82,17 +82,17 @@ public class DishService {
         if (req.getAveragePrepSeconds() != null) {
             dish.setAveragePrepSeconds(req.getAveragePrepSeconds());
         }
-        if (req.getCaloriesKcal() != null) {
+        if (req.wasNutritionFieldSupplied("caloriesKcal")) {
             dish.setCaloriesKcal(req.getCaloriesKcal());
         }
-        if (req.getProteinGrams() != null) {
+        if (req.wasNutritionFieldSupplied("proteinGrams")) {
             dish.setProteinGrams(req.getProteinGrams());
         }
-        if (req.getCarbsGrams() != null) dish.setCarbsGrams(req.getCarbsGrams());
-        if (req.getFatGrams() != null) dish.setFatGrams(req.getFatGrams());
-        if (req.getFiberGrams() != null) dish.setFiberGrams(req.getFiberGrams());
-        if (req.getSodiumMg() != null) dish.setSodiumMg(req.getSodiumMg());
-        if (req.getSugarGrams() != null) dish.setSugarGrams(req.getSugarGrams());
+        if (req.wasNutritionFieldSupplied("carbsGrams")) dish.setCarbsGrams(req.getCarbsGrams());
+        if (req.wasNutritionFieldSupplied("fatGrams")) dish.setFatGrams(req.getFatGrams());
+        if (req.wasNutritionFieldSupplied("fiberGrams")) dish.setFiberGrams(req.getFiberGrams());
+        if (req.wasNutritionFieldSupplied("sodiumMg")) dish.setSodiumMg(req.getSodiumMg());
+        if (req.wasNutritionFieldSupplied("sugarGrams")) dish.setSugarGrams(req.getSugarGrams());
         if (req.getIngredients() != null) dish.setIngredients(req.getIngredients());
         if (req.getAllergens() != null) dish.setAllergens(req.getAllergens());
         if (req.getDietaryTags() != null) dish.setDietaryTags(req.getDietaryTags());

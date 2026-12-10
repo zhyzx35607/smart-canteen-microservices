@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -170,11 +171,11 @@ public class StockService {
     public record StockChange(int stockBefore, int stockAfter, StockView view) {}
 
     public record MerchantStockAnalysis(long merchantId, long stockLeft, long estimatedSold,
-                                        long replenishmentSuggested, long knownCaloriesKcal,
-                                        long knownProteinGrams, long unitsWithoutFullNutrition,
+                                        long replenishmentSuggested, BigDecimal knownCaloriesKcal,
+                                        BigDecimal knownProteinGrams, long unitsWithoutFullNutrition,
                                         List<DishAnalysis> dishes) {}
     public record DishAnalysis(long dishId, int stockLeft, long estimatedSold, int threshold,
-                               long replenishUnits, Integer caloriesKcal, Integer proteinGrams) {}
+                               long replenishUnits, BigDecimal caloriesKcal, BigDecimal proteinGrams) {}
     public record DailyStockReconciliation(LocalDate businessDate, long menuItems, long databaseStock,
                                           long initialStock, long stockAdjustments,
                                           boolean balanced, Map<Long, Long> unitsUsedByDish) {}
@@ -211,8 +212,8 @@ public class StockService {
         long left = 0;
         long sold = 0;
         long restock = 0;
-        long calories = 0;
-        long protein = 0;
+        BigDecimal calories = BigDecimal.ZERO;
+        BigDecimal protein = BigDecimal.ZERO;
         long unitsWithoutFullNutrition = 0;
         List<DishAnalysis> details = new ArrayList<>();
         for (var row : menuItems.findMerchantStocks(merchantId, date)) {
@@ -224,10 +225,10 @@ public class StockService {
             long replenishUnits = row.getStockLeft() <= threshold
                     ? Math.max(0, (long) row.getStockInit() - row.getStockLeft()) : 0;
             restock += replenishUnits;
-            Integer dishCalories = dish == null ? null : dish.getCaloriesKcal();
-            Integer dishProtein = dish == null ? null : dish.getProteinGrams();
-            calories += dishCalories == null ? 0 : soldUnits * dishCalories;
-            protein += dishProtein == null ? 0 : soldUnits * dishProtein;
+            BigDecimal dishCalories = dish == null ? null : dish.getCaloriesKcal();
+            BigDecimal dishProtein = dish == null ? null : dish.getProteinGrams();
+            if (dishCalories != null) calories = calories.add(dishCalories.multiply(BigDecimal.valueOf(soldUnits)));
+            if (dishProtein != null) protein = protein.add(dishProtein.multiply(BigDecimal.valueOf(soldUnits)));
             if (dishCalories == null || dishProtein == null) {
                 unitsWithoutFullNutrition += soldUnits;
             }

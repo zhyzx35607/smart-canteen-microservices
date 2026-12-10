@@ -2,6 +2,8 @@ package com.canteen.menu.dto;
 
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -32,12 +34,12 @@ public class DailyMenuVO {
         private String allergens;
         private String dietaryTags;
         private Boolean allergenInfoProvided;
-        private Integer caloriesKcal;
-        private Integer proteinGrams;
-        private Integer carbsGrams;
-        private Integer fatGrams;
-        private Integer fiberGrams;
-        private Integer sodiumMg;
-        private Integer sugarGrams;
+        private BigDecimal caloriesKcal;
+        private BigDecimal proteinGrams;
+        private BigDecimal carbsGrams;
+        private BigDecimal fatGrams;
+        private BigDecimal fiberGrams;
+        private BigDecimal sodiumMg;
+        private BigDecimal sugarGrams;
     }
 }

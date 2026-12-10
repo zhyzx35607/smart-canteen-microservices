@@ -250,14 +250,18 @@
         <p class="od">请如实标注；未列出的过敏原不代表菜品不含，也不能保证避免厨房中的交叉接触。</p>
       </div>
       <div class="fg"><label for="df-dietary-tags">饮食标签（用逗号分隔）</label><input id="df-dietary-tags" placeholder="例如：素食、纯素、无麸质、无乳制品"></div>
-      <div class="nutrition-entry">
-        <div class="fg"><label for="df-calories">热量（千卡）</label><input id="df-calories" type="number" min="0" placeholder="每份热量"></div>
-        <div class="fg"><label for="df-protein">蛋白质（克）</label><input id="df-protein" type="number" min="0" placeholder="每份蛋白质"></div>
-        <div class="fg"><label for="df-carbs">碳水化合物（克）</label><input id="df-carbs" type="number" min="0" placeholder="每份碳水"></div>
-        <div class="fg"><label for="df-fat">脂肪（克）</label><input id="df-fat" type="number" min="0" placeholder="每份脂肪"></div>
-        <div class="fg"><label for="df-fiber">膳食纤维（克）</label><input id="df-fiber" type="number" min="0" placeholder="每份纤维"></div>
-        <div class="fg"><label for="df-sodium">钠（毫克）</label><input id="df-sodium" type="number" min="0" placeholder="每份钠含量"></div>
-        <div class="fg"><label for="df-sugar">糖（克）</label><input id="df-sugar" type="number" min="0" placeholder="每份糖"></div>
+      <div class="fg">
+        <label>每份营养信息（可选）</label>
+        <p class="od">按一份菜品填写；留空表示暂未提供，数值最多保留一位小数。</p>
+        <div class="nutrition-entry">
+          <div class="fg"><label for="df-calories">热量（千卡）</label><input id="df-calories" type="number" min="0" step="0.1" placeholder="每份热量"></div>
+          <div class="fg"><label for="df-protein">蛋白质（克）</label><input id="df-protein" type="number" min="0" step="0.1" placeholder="每份蛋白质"></div>
+          <div class="fg"><label for="df-carbs">碳水化合物（克）</label><input id="df-carbs" type="number" min="0" step="0.1" placeholder="每份碳水"></div>
+          <div class="fg"><label for="df-fat">脂肪（克）</label><input id="df-fat" type="number" min="0" step="0.1" placeholder="每份脂肪"></div>
+          <div class="fg"><label for="df-fiber">膳食纤维（克）</label><input id="df-fiber" type="number" min="0" step="0.1" placeholder="每份纤维"></div>
+          <div class="fg"><label for="df-sodium">钠（毫克）</label><input id="df-sodium" type="number" min="0" step="0.1" placeholder="每份钠含量"></div>
+          <div class="fg"><label for="df-sugar">糖（克）</label><input id="df-sugar" type="number" min="0" step="0.1" placeholder="每份糖"></div>
+        </div>
       </div>
       <div style="display:flex;gap:10px;margin-top:16px">
         <button class="bt bt-p bt-bl" onclick="saveDish()">💾 保存</button>

@@ -60,7 +60,7 @@ test("商家录入多道菜营养信息后，学生查看详情并核对购物�
       allergenInfoProvided: true,
       dietaryTags: "高蛋白",
       price: "1780",
-      nutrition: { calories: 420, protein: 32, carbs: 48, fat: 12 },
+      nutrition: { calories: 420, protein: 32.5, carbs: 48.5, fat: 12.5 },
       quantity: 2
     },
     {
@@ -70,7 +70,7 @@ test("商家录入多道菜营养信息后，学生查看详情并核对购物�
       allergenInfoProvided: true,
       dietaryTags: "",
       price: "1320",
-      nutrition: { calories: 315, protein: 21, carbs: 38, fat: 9 },
+      nutrition: { calories: 315.5, protein: 21.3, carbs: 38.2, fat: 9.4 },
       quantity: 1
     }
   ];
@@ -165,10 +165,10 @@ test("商家录入多道菜营养信息后，学生查看详情并核对购物�
     await expect(mealNutrition).toBeVisible();
     await expect(mealNutrition).toContainText("整餐营养合计");
     await expectNutrition(mealNutrition, ".cart-nutrition-total", {
-      calories: 1155,
-      protein: 85,
-      carbs: 134,
-      fat: 33
+      calories: 1155.5,
+      protein: 86.3,
+      carbs: 135.2,
+      fat: 34.4
     }, { carbs: "碳水" });
   } finally {
     const ids = dishIds.filter(Number.isInteger);

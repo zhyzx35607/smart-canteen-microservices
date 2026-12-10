@@ -633,7 +633,7 @@ function renderDishesAdmin() {
       <p class="od">食材与配料：${ingredients.length ? ingredients.map(escapeHtml).join("、") : "未填写"}</p>
       <p class="od">过敏原声明：${allergenDeclarationLabel(dish)}</p>
       <p class="od">饮食标签：${splitValues(dish.dietaryTags).map(escapeHtml).join("、") || "未填写"}</p>
-      <p class="od">营养：${nutrition.length ? nutrition.map(escapeHtml).join(" · ") : "未填写"}</p>
+      <p class="od">每份营养：${nutrition.length ? nutrition.map(escapeHtml).join(" · ") : "未填写"}</p>
       ${stock}
       <div class="ab">
         <button class="bt bt-i bt-sm" onclick="editDish(${id})">编辑</button>

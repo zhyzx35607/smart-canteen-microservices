@@ -10,12 +10,15 @@ import com.canteen.menu.mapper.DishMapper;
 import com.canteen.menu.mapper.MerchantMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -85,9 +88,9 @@ class DishServiceTest {
         req.setAllergens("peanuts, wheat");
         req.setDietaryTags("vegetarian");
         req.setAllergenInfoProvided(true);
-        req.setCaloriesKcal(520);
-        req.setProteinGrams(18);
-        req.setCarbsGrams(64);
+        req.setCaloriesKcal(new BigDecimal("520"));
+        req.setProteinGrams(new BigDecimal("18"));
+        req.setCarbsGrams(new BigDecimal("64"));
 
         DishVO vo = dishService.createDish(req);
 
@@ -97,8 +100,35 @@ class DishServiceTest {
         assertTrue(saved.getValue().getAllergenInfoProvided());
         assertTrue(vo.getAllergenInfoProvided());
         assertEquals("noodles, peanuts", vo.getIngredients());
-        assertEquals(520, vo.getCaloriesKcal());
-        assertEquals(64, vo.getCarbsGrams());
+        assertEquals(new BigDecimal("520"), vo.getCaloriesKcal());
+        assertEquals(new BigDecimal("64"), vo.getCarbsGrams());
+    }
+
+    @Test
+    void updateDishPreservesOmittedNutritionAndClearsExplicitNull() throws Exception {
+        Dish dish = new Dish();
+        dish.setId(9L);
+        dish.setName("鸡肉糙米");
+        dish.setPriceCents(1200);
+        dish.setCaloriesKcal(new BigDecimal("420.5"));
+        dish.setProteinGrams(new BigDecimal("32.5"));
+        when(dishMapper.selectById(9L)).thenReturn(dish);
+
+        ObjectMapper json = new ObjectMapper();
+        DishCreateRequest partialUpdate = json.readValue("""
+                {"merchantId":1,"name":"鸡肉糙米","priceCents":1200,"proteinGrams":31.5}
+                """, DishCreateRequest.class);
+        DishVO retained = dishService.updateDish(9L, partialUpdate);
+        assertEquals(new BigDecimal("420.5"), retained.getCaloriesKcal());
+        assertEquals(new BigDecimal("31.5"), retained.getProteinGrams());
+
+        DishCreateRequest clearCalories = json.readValue("""
+                {"merchantId":1,"name":"鸡肉糙米","priceCents":1200,"caloriesKcal":null}
+                """, DishCreateRequest.class);
+        DishVO cleared = dishService.updateDish(9L, clearCalories);
+        assertNull(cleared.getCaloriesKcal());
+        assertEquals(new BigDecimal("31.5"), cleared.getProteinGrams());
+        verify(dishMapper, times(2)).updateById(dish);
     }
 
     @Test

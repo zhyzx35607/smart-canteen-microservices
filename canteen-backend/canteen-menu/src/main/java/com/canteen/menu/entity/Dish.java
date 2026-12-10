@@ -3,6 +3,7 @@ package com.canteen.menu.entity;
 import com.baomidou.mybatisplus.annotation.*;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
@@ -26,13 +27,13 @@ public class Dish {
 
     private Integer averagePrepSeconds;
 
-    private Integer caloriesKcal;
-    private Integer proteinGrams;
-    private Integer carbsGrams;
-    private Integer fatGrams;
-    private Integer fiberGrams;
-    private Integer sodiumMg;
-    private Integer sugarGrams;
+    private BigDecimal caloriesKcal;
+    private BigDecimal proteinGrams;
+    private BigDecimal carbsGrams;
+    private BigDecimal fatGrams;
+    private BigDecimal fiberGrams;
+    private BigDecimal sodiumMg;
+    private BigDecimal sugarGrams;
 
     private String ingredients;
     private String allergens;

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -73,16 +74,16 @@ class DailyMenuServiceTest {
         dish.setPriceCents(900);
         dish.setIngredients("noodles, peanuts");
         dish.setAllergens("peanuts");
-        dish.setCaloriesKcal(520);
-        dish.setProteinGrams(18);
+        dish.setCaloriesKcal(new BigDecimal("520"));
+        dish.setProteinGrams(new BigDecimal("18"));
         when(dishMapper.selectById(2L)).thenReturn(dish);
 
         var menuItem = service.getMenuDetail(4L).getItems().get(0);
 
         assertEquals("noodles, peanuts", menuItem.getIngredients());
         assertEquals("peanuts", menuItem.getAllergens());
-        assertEquals(520, menuItem.getCaloriesKcal());
-        assertEquals(18, menuItem.getProteinGrams());
+        assertEquals(new BigDecimal("520"), menuItem.getCaloriesKcal());
+        assertEquals(new BigDecimal("18"), menuItem.getProteinGrams());
     }
 
     @Test
