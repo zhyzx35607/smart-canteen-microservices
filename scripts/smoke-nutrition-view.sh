@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SPEC="$ROOT/frontend/e2e/menu-explorer.spec.js"
 LAUNCHER="$ROOT/scripts/smoke-dietary-menu.sh"
-TEST_TITLE="商家录入营养信息后，学生查看菜品详情并核对购物车整餐营养合计"
+TEST_TITLE="商家录入多道菜营养信息后，学生查看详情并核对购物车单项与整餐营养"
 
 if [[ ! -f "$SPEC" ]]; then
   echo "缺少菜品营养信息真实服务用例：$SPEC" >&2
