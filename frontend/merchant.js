@@ -14,8 +14,11 @@ let MF = "PAID";
 let ordersVersion = 0;
 let menuVersion = 0;
 let pickupWindowsVersion = 0;
+let pickupLookupVersion = 0;
+let pickupLookupTimer;
 let inventoryVersion = 0;
 let merchantOrders = [];
+let pickupMatchOrder = null;
 let substitutionOrderId = null;
 let substitutionItems = [];
 let substitutionDishes = [];
@@ -79,6 +82,7 @@ function onCounterChange() {
   MC = document.getElementById("counter-select").value;
   localStorage.setItem("_counter", MC);
   updateCounterLabel();
+  document.getElementById("pickup-code").dispatchEvent(new Event("input"));
   if (CT === "merchant") loadMerchantOrders();
   if (CT === "inventory") loadInventory();
   if (CT === "window-hours") loadWindowHoursSettings();
@@ -509,21 +513,72 @@ async function verifyPickup(event) {
   event.preventDefault();
   if (!session.user && !demoMode()) { window.showLogin(); return; }
   const input = document.getElementById("pickup-code");
+  const match = document.getElementById("pickup-order-match");
   const button = event.submitter || event.currentTarget.querySelector("button");
   const pickupCode = input.value.trim();
   if (!pickupCode || button.disabled) return;
+  if (!pickupMatchOrder || pickupMatchOrder.pickupCode !== pickupCode) {
+    toast("请先查询有效的取餐码", "er");
+    return;
+  }
+  if (pickupMatchOrder.status !== "READY_FOR_PICKUP" && pickupMatchOrder.status !== "WAITING_PICKUP") {
+    toast("该订单当前不可领取", "er");
+    return;
+  }
   button.disabled = true;
   try {
-    const result = await api("/api/pickup/pickups/verify", {
-      method: "POST", body: JSON.stringify({ pickupCode, counterId: MC })
+    const scopeQuery = demoMode() ? `?merchantId=${currentMerchantId()}` : "";
+    const result = await api(`/api/order/orders/pickup-code/${encodeURIComponent(pickupCode)}/pickup${scopeQuery}`, {
+      method: "PUT"
     });
     if (result.code !== 0) { toast(result.message, "er"); return; }
-    input.value = "";
-    toast("取餐核销成功");
+    pickupMatchOrder = result.data;
+    match.innerHTML = renderPickupOrderMatch(result.data);
+    toast("已确认顾客取餐");
     await loadMerchantOrders();
   } finally {
     button.disabled = false;
+    updatePickupButton();
   }
+}
+
+function updatePickupButton() {
+  const button = document.querySelector("#pickup-form button[type='submit']");
+  button.disabled = !pickupMatchOrder || pickupMatchOrder.pickupCode !== document.getElementById("pickup-code").value.trim()
+    || !["READY_FOR_PICKUP", "WAITING_PICKUP"].includes(pickupMatchOrder.status);
+}
+
+function renderPickupOrderMatch(order) {
+  const items = (order.items || []).map(item => `${escapeHtml(item.dishNameSnapshot || item.dishName || "菜品")} × ${Number(item.quantity)}`).join("、");
+  const detail = [`订单 #${Number(order.id)}`, statusLabel(order.status), items].filter(Boolean).join(" · ");
+  return `<span>${detail}</span>`;
+}
+
+function lookupPickupOrder() {
+  const input = document.getElementById("pickup-code");
+  const match = document.getElementById("pickup-order-match");
+  const code = input.value.trim();
+  const request = ++pickupLookupVersion;
+  clearTimeout(pickupLookupTimer);
+  pickupMatchOrder = null;
+  updatePickupButton();
+  if (!code) {
+    match.textContent = "输入取餐码后将显示对应订单";
+    return;
+  }
+  match.textContent = "正在查找订单…";
+  pickupLookupTimer = setTimeout(async () => {
+    const scopeQuery = demoMode() ? `?merchantId=${currentMerchantId()}` : "";
+    const result = await api(`/api/order/orders/pickup-code/${encodeURIComponent(code)}${scopeQuery}`);
+    if (request !== pickupLookupVersion || input.value.trim() !== code) return;
+    if (result.code !== 0) {
+      match.textContent = result.message || "未找到对应订单";
+      return;
+    }
+    pickupMatchOrder = result.data;
+    match.innerHTML = renderPickupOrderMatch(result.data);
+    updatePickupButton();
+  }, 250);
 }
 
 // ===== 菜品管理 =====
@@ -795,6 +850,7 @@ document.querySelectorAll("[data-common-allergen]").forEach(input => input.addEv
 }));
 document.getElementById("call-next").addEventListener("click", event => callPickup(event.currentTarget));
 document.getElementById("pickup-form").addEventListener("submit", verifyPickup);
+document.getElementById("pickup-code").addEventListener("input", lookupPickupOrder);
 document.getElementById("save-substitute").addEventListener("click", saveSubstitution);
 const topics = counters.flatMap(counter => [`/topic/screen/${counter}`, `/topic/eta/${counter}`]);
 subscribeQueues(topics, topic => {

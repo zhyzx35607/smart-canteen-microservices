@@ -20,9 +20,11 @@ public class InternalOrderController {
 
     @PostMapping("/{id}/picked")
     public Result<Void> markPickedUp(@RequestHeader("X-Internal-Token") String token,
-                                     @PathVariable Long id) {
+                                     @PathVariable Long id,
+                                     @RequestParam String pickupCode,
+                                     @RequestParam(required = false) Long merchantId) {
         validateInternalToken(token);
-        orderService.markPickedUp(id);
+        orderService.markPickedUp(id, pickupCode, merchantId);
         return Result.success();
     }
 

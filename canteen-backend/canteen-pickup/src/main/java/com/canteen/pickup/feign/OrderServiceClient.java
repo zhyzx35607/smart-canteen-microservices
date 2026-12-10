@@ -9,5 +9,7 @@ import org.springframework.web.bind.annotation.*;
 public interface OrderServiceClient {
 
     @PostMapping("/{id}/picked")
-    Result<Void> markPickedUp(@PathVariable("id") Long orderId);
+    Result<Void> markPickedUp(@PathVariable("id") Long orderId,
+                              @RequestParam String pickupCode,
+                              @RequestParam(required = false) Long merchantId);
 }

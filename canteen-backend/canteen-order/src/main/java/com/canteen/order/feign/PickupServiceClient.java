@@ -18,4 +18,8 @@ public interface PickupServiceClient {
 
     @DeleteMapping("/preparation")
     Result<Void> removePreparation(@RequestParam String counterId, @RequestParam Long orderId);
+
+    @DeleteMapping("/pickup")
+    Result<Void> removePickup(@RequestParam String counterId, @RequestParam Long orderId,
+                              @RequestParam String pickupCode);
 }

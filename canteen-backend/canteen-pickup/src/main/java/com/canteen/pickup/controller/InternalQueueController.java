@@ -44,6 +44,15 @@ public class InternalQueueController {
         return Result.success();
     }
 
+    @DeleteMapping("/pickup")
+    public Result<Void> removePickup(@RequestHeader("X-Internal-Token") String token,
+                                     @RequestParam String counterId, @RequestParam Long orderId,
+                                     @RequestParam String pickupCode) {
+        validateInternalToken(token);
+        pickupQueueService.removePickup(counterId, orderId, pickupCode);
+        return Result.success();
+    }
+
     private void validateInternalToken(String token) {
         if (!internalToken.equals(token)) {
             throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED, "内部接口Token无效");

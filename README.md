@@ -112,6 +112,7 @@
 ├── order-again/                      # 历史订单复购示例与真实服务验收步骤
 ├── favorite-dishes/                  # 常点菜收藏说明与真实服务验收步骤
 ├── window-hours/                    # 窗口营业时间配置示例与联动验收说明
+├── pickup-progress/                  # 出餐进度与按取餐码领取的真实服务冒烟脚本
 ├── scripts/load_test_flash_sale.py
 ├── docs/                              # 设计文档
 │   ├── roadmap.md
@@ -130,6 +131,7 @@
 │   ├── merchant.html                  # 商家端：订单管理+菜品管理+菜单发布
 │   ├── screen.html                    # 大屏端：取餐队列实时显示
 │   ├── package.json                  # Vite + Vitest
+│   ├── pickup-progress/              # 学生订单进度、状态标签与取餐码展示
 │   ├── pickup-board/                 # 取餐屏窗口与时段筛选、号码展示
 │   └── common/
 │       ├── style.css                  # 共享样式
@@ -230,6 +232,16 @@ npx playwright show-trace "$TRACE"
 订单仍由订单服务统一管理。学生在「我的订单」查看订单状态、取餐窗口和取餐码；商家在「订单管理」按当前窗口筛选订单，依次开始制作、标记为可取、叫下一位并核销取餐码。访问首页的「食堂大屏」入口后可选 C01、C02 或 C03 窗口，屏幕自动更新当前叫号和等待中的取餐码，不展示顾客姓名、手机号或菜品详情。已取餐和已取消订单不会留在待取叫号列表中。
 
 全新本地数据库自带 C01 川味、C02 粤味和 C03 面食的虚构菜单、当天菜单、库存和取餐时段。顾客与商家账号通过注册创建，初始数据库不包含可复用账号或密码。按[本地演示步骤](docs/取餐叫号与大屏演示.md)创建顾客和本地商家账号，并用两个窗口验证筛选、叫号和取消后的屏幕状态。相关 HTTP 接口、状态字段和浏览器检查步骤也见该文档。
+
+### 出餐进度与取餐码领取
+
+学生可在用户端订单中查看自取订单的进度，点击“刷新订单”获取最新状态，现有自动刷新也会继续生效。订单显示取餐码；尚未可取餐时提示取餐码将在可取餐后显示，取消或超时订单隐藏取餐码和可领取提示。商家在订单管理中筛选待制作、制作中或待取餐订单，依次标记制作中和可取餐，再输入学生的取餐码查询并确认领取。只有订单所属商家可以按码操作，且只有可取餐订单可以确认领取。
+
+完整的真实 Java 服务与浏览器流程冒烟命令如下。脚本创建并支付自取订单，验证学生刷新进度和取餐码、商家按码领取、其他商家无法操作订单以及取消订单不能领取。运行需要 Docker Compose、JDK 17、Maven、Node.js/npm 和 Playwright Chromium；脚本使用隔离环境并在结束时清理其启动的容器和卷。
+
+```bash
+bash pickup-progress/smoke.sh
+```
 
 ### 收藏常吃的菜
 
@@ -657,6 +669,8 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | PUT | `/api/order/orders/{id}/accept` | 商家接单（PAID → PREPARING） |
 | PUT | `/api/order/orders/{id}/start` | 开始制作（PAID → PREPARING） |
 | PUT | `/api/order/orders/{id}/ready` | 标记为可取并入队（PREPARING → READY_FOR_PICKUP） |
+| GET | `/api/order/orders/pickup-code/{code}` | 商家按取餐码查询自有订单 |
+| PUT | `/api/order/orders/pickup-code/{code}/pickup` | 商家确认领取（READY_FOR_PICKUP → COMPLETED） |
 | GET | `/api/order/orders/pickup-board?counterId=C01` | 公开读取窗口可取号码（可加 `pickupWindow` 筛选） |
 | PUT | `/api/order/orders/{id}/cancel?reason=...` | 取消订单（库存回滚） |
 
@@ -670,7 +684,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | POST | `/api/pickup/pickups/verify` | 商家核销取餐码并完成原订单 |
 | WS | `ws://localhost:8080/ws/screen` | STOMP 实时推送，订阅 `/topic/screen/{counterId}` 或 `/topic/eta/{counterId}` |
 
-订单状态与商家操作接口见上方「订单服务」。取餐屏的安全列表查询只需窗口编号，不传认证令牌；叫号和核销接口需要商家或管理员令牌。接口请求示例、权限说明和浏览器流程见[取餐叫号与大屏演示](docs/取餐叫号与大屏演示.md)。
+按取餐码查询和确认领取需要商家令牌，并携带 `X-User-Role: merchant`、`X-Merchant-Id` 请求头；服务端会校验订单归属，且只允许核销可取餐订单。取餐屏的安全列表查询只需窗口编号，不传认证令牌；叫号和 `/api/pickup/pickups/verify` 接口需要商家或管理员令牌。接口请求示例、权限说明和浏览器流程见[取餐叫号与大屏演示](docs/取餐叫号与大屏演示.md)。
 
 ### 测试数据
 
@@ -701,6 +715,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证历史订单在价格变化或售罄时的预览、调整及原有购物车/下单流程 | `bash scripts/smoke-order-again.sh` |
+| 出餐进度与取餐码真实服务冒烟 | 验证创建并支付自取订单、商家更新进度、学生刷新查看取餐码、按码领取及跨商家/取消单拒绝 | `bash pickup-progress/smoke.sh` |
 
 ### 测试文件明细
 

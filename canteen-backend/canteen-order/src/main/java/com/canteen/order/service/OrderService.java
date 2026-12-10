@@ -308,12 +308,46 @@ public class OrderService {
     @Transactional
     public void markPickedUp(Long orderId) {
         Order order = lockOrder(orderId);
+        markPickedUp(order, order.getPickupCode(), null);
+    }
+
+    @Transactional
+    public void markPickedUp(Long orderId, String pickupCode, Long merchantId) {
+        Order order = lockOrder(orderId);
+        requireMerchant(order, merchantId);
+        markPickedUp(order, pickupCode, merchantId);
+    }
+
+    private void markPickedUp(Order order, String pickupCode, Long merchantId) {
+        if (!Objects.equals(order.getPickupCode(), pickupCode)) {
+            throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
+        }
         if (Order.STATUS_COMPLETED.equals(order.getStatus()) || "PICKED_UP".equals(order.getStatus())) {
             return;
         }
         order.setStatus(orderStateMachine.transition(order.getStatus(), "pickup"));
         order.setPickedAt(LocalDateTime.now(clock));
         orderMapper.updateById(order);
+    }
+
+    public OrderVO getPickupOrder(String pickupCode, Long merchantId) {
+        Order order = requireOrder(orderMapper.findByPickupCode(pickupCode));
+        requireMerchant(order, merchantId);
+        return toVO(order, orderItems(order.getId()));
+    }
+
+    @Transactional
+    public OrderVO pickupOrder(String pickupCode, Long merchantId) {
+        Order order = requireOrder(orderMapper.lockByPickupCode(pickupCode));
+        requireMerchant(order, merchantId);
+        if (!Order.STATUS_COMPLETED.equals(order.getStatus())) {
+            order.setStatus(orderStateMachine.transition(order.getStatus(), "pickup"));
+            order.setPickedAt(LocalDateTime.now(clock));
+            orderMapper.updateById(order);
+        }
+        afterCommit(() -> requireSuccess(pickupServiceClient.removePickup(
+                order.getCounterId(), order.getId(), order.getPickupCode())));
+        return toVO(order, orderItems(order.getId()));
     }
 
     @Transactional

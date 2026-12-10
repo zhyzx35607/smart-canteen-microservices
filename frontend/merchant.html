@@ -87,7 +87,7 @@
   <div id="tab-merchant">
     <div class="cd"><h2>📦 订单管理 —— <span id="current-counter-label">C01 川味窗口</span></h2>
       <div class="sf" id="msf">
-        <button class="ac" onclick="filterMerchant('PAID')">待接单</button>
+        <button class="ac" onclick="filterMerchant('PAID')">待制作</button>
         <button onclick="filterMerchant('PREPARING')">制作中</button>
         <button onclick="filterMerchant('READY_FOR_PICKUP')">待取餐</button>
         <button onclick="filterMerchant('COMPLETED')">已取餐</button>
@@ -101,9 +101,10 @@
         <a class="bt bt-o bt-sm" id="pickup-board-link" href="screen.html?counter=C01" target="_blank" rel="noopener">打开本窗口取餐大屏</a>
         <button class="bt bt-w bt-sm" id="call-next" type="button">叫下一位</button>
         <form id="pickup-form" class="pickup-form">
-          <label for="pickup-code">核销取餐码</label>
+          <label for="pickup-code">按取餐码查找订单并确认领取</label>
           <input id="pickup-code" required autocomplete="off" placeholder="输入顾客出示的取餐码">
-          <button class="bt bt-s bt-sm" type="submit">确认已取餐</button>
+          <div id="pickup-order-match" class="pickup-order-match" aria-live="polite">输入取餐码后将显示对应订单</div>
+          <button class="bt bt-s bt-sm" type="submit" disabled>确认已取餐</button>
         </form>
       </div>
       <div id="merchant-order-list"></div>

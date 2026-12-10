@@ -117,16 +117,19 @@ class PickupQueueServiceTest {
         var listOps = mock(ListOperations.class);
         when(stringRedisTemplate.opsForList()).thenReturn(listOps);
         when(listOps.range("queue:C01", 0, -1)).thenReturn(List.of());
+        when(stringRedisTemplate.execute(any(), anyList(), any(), any(), any())).thenReturn(1L);
 
         VerifyRequest req = new VerifyRequest();
         req.setCounterId("C01");
         req.setPickupCode("C01000001");
 
-        pickupQueueService.verify(req);
+        pickupQueueService.verify(req, 7L);
 
-        verify(orderServiceClient).markPickedUp(1L);
-        verify(stringRedisTemplate).delete("code:C01:C01000001");
-        verify(stringRedisTemplate).delete("queue:current:C01");
+        verify(orderServiceClient).markPickedUp(1L, "C01000001", 7L);
+        ArgumentCaptor<CallEvent> eventCaptor = ArgumentCaptor.forClass(CallEvent.class);
+        verify(messagingTemplate).convertAndSend(eq("/topic/screen/C01"), eventCaptor.capture());
+        assertEquals("VERIFY", eventCaptor.getValue().getType());
+        assertNull(eventCaptor.getValue().getCurrentCalling());
     }
 
     @Test
@@ -140,7 +143,7 @@ class PickupQueueServiceTest {
         req.setPickupCode("INVALID");
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> pickupQueueService.verify(req));
+                () -> pickupQueueService.verify(req, 7L));
         assertEquals(ResultCode.PICKUP_CODE_NOT_FOUND.getCode(), ex.getCode());
     }
 }

@@ -28,6 +28,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -85,7 +86,7 @@ class PickupQueueServiceIntegrationTest {
     @Test
     @DisplayName("集成: 入队 → 叫号 → 核销 完整流程")
     void fullQueueFlow() {
-        when(orderServiceClient.markPickedUp(anyLong())).thenReturn(Result.success());
+        when(orderServiceClient.markPickedUp(anyLong(), anyString(), anyLong())).thenReturn(Result.success());
 
         PickupEnqueueRequest enq = new PickupEnqueueRequest(100L, "C01000001", 1L, "C01");
         pickupQueueService.enqueue(enq);
@@ -106,10 +107,11 @@ class PickupQueueServiceIntegrationTest {
         VerifyRequest verify = new VerifyRequest();
         verify.setPickupCode("C01000001");
         verify.setCounterId("C01");
-        pickupQueueService.verify(verify);
+        pickupQueueService.verify(verify, 7L);
 
         screen = pickupQueueService.getScreenData("C01");
         assertThat(screen.getCurrentCalling()).isNull();
+        org.mockito.Mockito.verify(orderServiceClient).markPickedUp(100L, "C01000001", 7L);
     }
 
     @Test
@@ -125,7 +127,7 @@ class PickupQueueServiceIntegrationTest {
         req.setPickupCode("INVALID");
         req.setCounterId("C01");
 
-        assertThrows(BusinessException.class, () -> pickupQueueService.verify(req));
+        assertThrows(BusinessException.class, () -> pickupQueueService.verify(req, 7L));
     }
 
     @Test

@@ -197,6 +197,44 @@ class OrderControllerTest {
     }
 
     @Test
+    void merchantPickupCodeEndpointsRequireMerchantRoleAndForwardMerchantId() throws Exception {
+        OrderVO ready = new OrderVO();
+        ready.setId(42L);
+        ready.setMerchantId(7L);
+        ready.setStatus("READY_FOR_PICKUP");
+        ready.setPickupCode("C01000042");
+        when(orderService.getPickupOrder("C01000042", 7L)).thenReturn(ready);
+
+        mockMvc.perform(get("/orders/pickup-code/C01000042")
+                        .header("X-User-Role", "merchant")
+                        .header("X-Merchant-Id", "7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(42))
+                .andExpect(jsonPath("$.data.status").value("READY_FOR_PICKUP"))
+                .andExpect(jsonPath("$.data.pickupCode").value("C01000042"));
+
+        OrderVO completed = new OrderVO();
+        completed.setId(42L);
+        completed.setStatus("COMPLETED");
+        when(orderService.pickupOrder("C01000042", 7L)).thenReturn(completed);
+
+        mockMvc.perform(put("/orders/pickup-code/C01000042/pickup")
+                        .header("X-User-Role", "merchant")
+                        .header("X-Merchant-Id", "7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+
+        mockMvc.perform(put("/orders/pickup-code/C01000042/pickup")
+                        .header("X-User-Role", "student")
+                        .header("X-Merchant-Id", "7"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(50002));
+
+        verify(orderService).getPickupOrder("C01000042", 7L);
+        verify(orderService).pickupOrder("C01000042", 7L);
+    }
+
+    @Test
     void publicPickupBoardReturnsOnlyPickupDisplayFields() throws Exception {
         PickupBoardEntryVO entry = new PickupBoardEntryVO();
         entry.setCounterId("C01");

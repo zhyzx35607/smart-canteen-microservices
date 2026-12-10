@@ -289,7 +289,7 @@ function callNext(state, counterId, now) {
 
 export function demoRequest(state, path, { method = "GET", body, headers = {} } = {}, now = Date.now(), merchant = false) {
   const url = new URL(path, "https://demo.invalid");
-  const [service, resource, id, action] = url.pathname.slice(5).split("/");
+  const [service, resource, id, action, subaction] = url.pathname.slice(5).split("/");
   const params = url.searchParams;
   const data = typeof body === "string" ? JSON.parse(body) : body || {};
   const merchantId = Number(params.get("merchantId"));
@@ -319,6 +319,23 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
     return failure("常点菜操作不可用", 404);
   }
   if (service === "order" && resource === "orders") {
+    if (id === "pickup-code") {
+      const pickupCode = decodeURIComponent(action || "");
+      const matchedOrder = state.orders.find(entry => entry.pickupCode === pickupCode);
+      if (!matchedOrder || ["CANCELLED", "TIMEOUT_CLOSED"].includes(matchedOrder.status)) {
+        return failure("未找到可领取的订单", 404);
+      }
+      if (!merchantId || merchantId !== matchedOrder.merchantId) return failure("该取餐码不属于当前窗口", 403);
+      if (method === "GET" && !subaction) return success(matchedOrder);
+      if (method === "PUT" && subaction === "pickup") {
+        if (!merchant) return failure("请使用商家页面确认领取", 403);
+        if (matchedOrder.status !== "READY_FOR_PICKUP") return failure("订单当前不可领取", 409);
+        matchedOrder.verifiedAt = now;
+        matchedOrder.status = "COMPLETED";
+        return success(matchedOrder);
+      }
+      return failure("取餐码操作不可用", 404);
+    }
     if (method === "GET" && id === "pickup-board") {
       const counterId = params.get("counterId");
       const pickupWindow = params.get("pickupWindow");

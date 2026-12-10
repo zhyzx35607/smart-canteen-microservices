@@ -15,6 +15,12 @@ public interface OrderMapper extends BaseMapper<Order> {
     @Select("SELECT * FROM orders WHERE id = #{id} AND deleted_at IS NULL FOR UPDATE")
     Order lockById(Long id);
 
+    @Select("SELECT * FROM orders WHERE pickup_code = #{pickupCode} AND deleted_at IS NULL ORDER BY id DESC LIMIT 1")
+    Order findByPickupCode(String pickupCode);
+
+    @Select("SELECT * FROM orders WHERE pickup_code = #{pickupCode} AND deleted_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE")
+    Order lockByPickupCode(String pickupCode);
+
     @Insert("""
             INSERT INTO pickup_window_capacity (merchant_id, biz_date, pickup_window, capacity, reserved_count)
             VALUES (#{merchantId}, #{date}, #{pickupWindow}, #{capacity}, 0)

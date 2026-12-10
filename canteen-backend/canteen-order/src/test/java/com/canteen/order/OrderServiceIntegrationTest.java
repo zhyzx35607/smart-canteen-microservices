@@ -286,6 +286,48 @@ class OrderServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("集成: 按取餐码仅所属商家可核销，取消订单不能领取")
+    void pickupCodeIsScopedToMerchantAndCanceledCodeCannotBeUsed() {
+        MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
+        dish.setId(1L);
+        dish.setName("宫保鸡丁");
+        dish.setPriceCents(1200);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(1L)).thenReturn(Result.success(dish));
+        when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
+        when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
+        when(menuServiceClient.restore(any())).thenReturn(Result.success());
+        when(pickupServiceClient.enqueue(any())).thenReturn(Result.success());
+        when(pickupServiceClient.addPreparation(anyString(), anyLong(), anyInt())).thenReturn(Result.success());
+        when(pickupServiceClient.removePreparation(anyString(), anyLong())).thenReturn(Result.success());
+        when(streamBridge.send(any(), any())).thenReturn(true);
+        long firstSequence = 100_000 + Math.floorMod(System.nanoTime(), 800_000);
+        when(valueOperations.increment("pickup:code:seq:C01")).thenReturn(firstSequence, firstSequence + 1);
+
+        OrderVO placed = orderService.placeOrder(501L, buildRequest(), "pickup-code-ready-001");
+        orderService.payOrder(placed.getId(), 501L);
+        orderService.startPreparing(placed.getId(), 1L);
+        OrderVO ready = orderService.readyForPickup(placed.getId(), 1L);
+        assertThat(ready.getStatus()).isEqualTo(Order.STATUS_READY_FOR_PICKUP);
+
+        assertThrows(com.canteen.common.exception.BusinessException.class,
+                () -> orderService.pickupOrder(ready.getPickupCode(), 2L));
+        assertThat(orderService.getOrderDetail(placed.getId()).getStatus()).isEqualTo(Order.STATUS_READY_FOR_PICKUP);
+        assertThat(orderService.getPickupOrder(ready.getPickupCode(), 1L).getPickupCode())
+                .isEqualTo(ready.getPickupCode());
+
+        OrderVO pickedUp = orderService.pickupOrder(ready.getPickupCode(), 1L);
+        assertThat(pickedUp.getStatus()).isEqualTo(Order.STATUS_COMPLETED);
+        assertThat(orderService.getOrderDetail(placed.getId()).getStatus()).isEqualTo(Order.STATUS_COMPLETED);
+
+        OrderVO canceled = orderService.placeOrder(502L, buildRequest(), "pickup-code-canceled-001");
+        orderService.cancelOrder(canceled.getId(), "用户取消", 502L);
+        assertThat(orderService.getOrderDetail(canceled.getId()).getPickupCode()).isNull();
+        assertThrows(com.canteen.common.exception.BusinessException.class,
+                () -> orderService.pickupOrder(canceled.getPickupCode(), 1L));
+    }
+
+    @Test
     @DisplayName("集成: 取餐屏只返回可取订单并支持窗口筛选")
     void pickupBoardShowsReadyOrdersOnlyAndFiltersByWindow() {
         MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();

@@ -115,10 +115,9 @@ public class PickupQueueService {
     /**
      * 核销
      */
-    public void verify(VerifyRequest req) {
+    public void verify(VerifyRequest req, Long merchantId) {
         String counterId = req.getCounterId();
         if (counterId == null || counterId.isBlank()) {
-            // 遍历所有可能的 counter 查找
             counterId = findCounterByCode(req.getPickupCode());
         }
         if (counterId == null) {
@@ -132,24 +131,31 @@ public class PickupQueueService {
             throw new BusinessException(ResultCode.PICKUP_CODE_NOT_FOUND);
         }
 
-        // 检查是否已核销（current 中是否匹配）
-        String currentKey = CURRENT_PREFIX + counterId;
-
         // 调用订单服务更新状态（InternalTokenInterceptor 自动注入 token）
-        orderServiceClient.markPickedUp(Long.valueOf(orderIdStr));
+        Long orderId = Long.valueOf(orderIdStr);
+        orderServiceClient.markPickedUp(orderId, req.getPickupCode(), merchantId);
 
-        // 清理
-        stringRedisTemplate.delete(codeKey);
-        stringRedisTemplate.delete(CODE_COUNTER_PREFIX + req.getPickupCode());
-        stringRedisTemplate.delete(currentKey);
-        stringRedisTemplate.delete(PREP_PREFIX + counterId + ":" + orderIdStr);
-        publishEta(counterId);
-
-        // 广播核销事件
-        CallEvent event = new CallEvent(counterId, null, "VERIFY");
-        broadcastEvent(counterId, event);
+        removePickup(counterId, orderId, req.getPickupCode());
 
         log.info("Verified: counterId={}, orderId={}", counterId, orderIdStr);
+    }
+
+    /**
+     * 从待取队列或当前叫号中移除指定订单。其他订单的叫号状态保持不变。
+     */
+    public void removePickup(String counterId, long orderId, String pickupCode) {
+        Long removed = stringRedisTemplate.execute(REMOVE_PICKUP_SCRIPT, List.of(
+                        QUEUE_PREFIX + counterId,
+                        CURRENT_PREFIX + counterId,
+                        CODE_PREFIX + counterId + ":" + pickupCode,
+                        CODE_COUNTER_PREFIX + pickupCode,
+                        "queue:orders:" + counterId,
+                        PREP_PREFIX + counterId + ":" + orderId),
+                String.valueOf(orderId), pickupCode, counterId);
+        publishEta(counterId);
+        if (removed != null && removed == 1L) {
+            broadcastEvent(counterId, new CallEvent(counterId, null, "VERIFY"));
+        }
     }
 
     public record EtaEntry(long orderId, int position, long etaSeconds, Instant estimatedReadyAt) {}
@@ -213,6 +219,52 @@ public class PickupQueueService {
                 return 1
                 """);
         ENQUEUE_SCRIPT.setResultType(Long.class);
+    }
+
+    private static final org.springframework.data.redis.core.script.DefaultRedisScript<Long> REMOVE_PICKUP_SCRIPT;
+    static {
+        REMOVE_PICKUP_SCRIPT = new org.springframework.data.redis.core.script.DefaultRedisScript<>();
+        REMOVE_PICKUP_SCRIPT.setScriptText("""
+                local expectedOrderId = ARGV[1]
+                local expectedCode = ARGV[2]
+                local counterId = ARGV[3]
+                if redis.call('GET', KEYS[3]) ~= expectedOrderId then return 0 end
+
+                local entries = redis.call('LRANGE', KEYS[1], 0, -1)
+                local writeIndex = 0
+                for readIndex, entry in ipairs(entries) do
+                    local ok, decoded = pcall(cjson.decode, entry)
+                    local matches = ok and tostring(decoded.orderId) == expectedOrderId
+                            and decoded.pickupCode == expectedCode
+                    if not matches then
+                        if writeIndex ~= readIndex - 1 then
+                            redis.call('LSET', KEYS[1], writeIndex, entry)
+                        end
+                        writeIndex = writeIndex + 1
+                    end
+                end
+                if writeIndex == 0 then
+                    redis.call('DEL', KEYS[1])
+                else
+                    redis.call('LTRIM', KEYS[1], 0, writeIndex - 1)
+                end
+
+                local current = redis.call('GET', KEYS[2])
+                if current then
+                    local ok, decoded = pcall(cjson.decode, current)
+                    if ok and tostring(decoded.orderId) == expectedOrderId
+                            and decoded.pickupCode == expectedCode then
+                        redis.call('DEL', KEYS[2])
+                    end
+                end
+
+                redis.call('DEL', KEYS[3])
+                if redis.call('GET', KEYS[4]) == counterId then redis.call('DEL', KEYS[4]) end
+                redis.call('SREM', KEYS[5], expectedOrderId)
+                redis.call('DEL', KEYS[6])
+                return 1
+                """);
+        REMOVE_PICKUP_SCRIPT.setResultType(Long.class);
     }
 
     /**

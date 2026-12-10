@@ -80,6 +80,22 @@ public class OrderController {
         return Result.success(order);
     }
 
+    @GetMapping("/pickup-code/{code}")
+    public Result<OrderVO> getPickupOrder(@RequestHeader("X-User-Role") String role,
+                                         @RequestHeader(value = "X-Merchant-Id", required = false) Long merchantId,
+                                         @PathVariable String code) {
+        requireMerchantRole(role, merchantId);
+        return Result.success(orderService.getPickupOrder(code, merchantId));
+    }
+
+    @PutMapping("/pickup-code/{code}/pickup")
+    public Result<OrderVO> pickupOrder(@RequestHeader("X-User-Role") String role,
+                                       @RequestHeader(value = "X-Merchant-Id", required = false) Long merchantId,
+                                       @PathVariable String code) {
+        requireMerchantRole(role, merchantId);
+        return Result.success(orderService.pickupOrder(code, merchantId));
+    }
+
     @GetMapping
     public Result<Page<OrderVO>> listOrders(@RequestHeader(value = "X-User-Id", required = false) Long userId,
                                             @RequestHeader(value = "X-User-Role", required = false) String role,

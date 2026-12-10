@@ -6,6 +6,7 @@ import { etaDeadline, formatEta } from "./common/queue.js";
 import { createOrderAgain } from "./order-again/index.js";
 import { createFavoriteDishes } from "./favorite-dishes/index.js";
 import { formatWindowTime, renderWindowHours, windowCanAcceptOrders } from "./window-hours/student.js";
+import { renderStudentOrderProgress, renderStudentPickupCode, studentStatusLabel } from "./pickup-progress/student.js";
 
 // ===== 页面状态 =====
 var CT = "menu";
@@ -627,8 +628,10 @@ async function loadOrders() {
   const confirmedOrder = result.data.records.find(order => Number(order.id) === lastConfirmedOrderId);
   if (confirmedOrder) showOrderConfirmation(confirmedOrder);
   const matchesFilter = order => {
-    if (OF === "ACTIVE") return ["CREATED", "PAID", "PREPARING", "READY_FOR_PICKUP"].includes(order.status);
-    if (OF === "CLOSED") return ["CANCELLED", "TIMEOUT_CLOSED"].includes(order.status);
+    if (OF === "ACTIVE") return ["CREATED", "PAID", "PREPARING", "READY_FOR_PICKUP", "WAITING_PICKUP"].includes(order.status);
+    if (OF === "CLOSED") return ["CANCELLED", "CANCELED", "TIMEOUT_CLOSED"].includes(order.status);
+    if (OF === "READY_FOR_PICKUP") return ["READY_FOR_PICKUP", "WAITING_PICKUP"].includes(order.status);
+    if (OF === "COMPLETED") return ["COMPLETED", "PICKED_UP"].includes(order.status);
     return order.status === OF;
   };
   activeOrders = result.data.records.filter(matchesFilter);
@@ -692,17 +695,12 @@ function showOrderConfirmation(order) {
   const panel = document.getElementById("order-confirmation");
   if (!panel || !order) return;
   const pickupWindow = order.pickupWindow ? order.pickupWindow.replace("-", "–") : "待确认";
-  const pickupCode = order.pickupCode
-    ? '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(order.pickupCode)
-      + '</span><button class="pickup-copy" type="button" data-pickup-code="' + escapeHtml(order.pickupCode)
-      + '" onclick="copyPickupCode(this)">复制</button></p>'
-    : '<p class="pickup-code-card">取餐码将在订单确认后显示</p>';
   const paymentAction = order.status === "CREATED"
     ? '<button class="bt bt-p bt-sm" onclick="orderOperation(this,' + Number(order.id) + ',\'pay\')">确认支付并开始备餐</button>'
     : "";
   panel.innerHTML = '<h3>预约已确认 · 订单 #' + Number(order.id) + '</h3>'
     + '<p>取餐时段 ' + escapeHtml(pickupWindow) + ' · ' + escapeHtml(order.counterId || "窗口待确认") + '</p>'
-    + renderOrderProgress(order.status) + pickupCode + '<div class="confirmation-actions">' + paymentAction
+    + renderStudentOrderProgress(order.status) + renderStudentPickupCode(order, escapeHtml) + '<div class="confirmation-actions">' + paymentAction
     + '<button class="bt bt-o bt-sm" type="button" onclick="hideOrderConfirmation()">收起</button></div>';
   panel.classList.remove("hidden");
 }
@@ -720,29 +718,16 @@ function hideOrderConfirmation() {
   document.getElementById("order-confirmation").classList.add("hidden");
 }
 
-function renderOrderProgress(status) {
-  const steps = [
-    ["CREATED", "已下单"], ["PAID", "已支付"], ["PREPARING", "制作中"],
-    ["READY_FOR_PICKUP", "待取餐"], ["COMPLETED", "已取餐"]
-  ];
-  const current = steps.findIndex(([value]) => value === status);
-  if (current < 0) return `<p class="order-closed">${status === "CANCELLED" ? "订单已取消" : "订单已关闭"}</p>`;
-  return '<div class="order-progress" aria-label="订单进度">' + steps.map(([value, label], index) =>
-    `<span class="step ${index <= current ? "done" : ""}"><span class="dot">${index <= current ? "✓" : index + 1}</span><span>${label}</span></span>`
-  ).join("") + '</div>';
-}
-
 function renderOrders(os) {
   var div = document.getElementById("order-list");
   if (os.length === 0) { div.innerHTML = '<div class="em"><div class="ic">📭</div><p>暂无此类订单</p></div>'; return; }
   div.innerHTML = os.map(function (o) {
-    var html = '<div class="oc"><div class="oh"><span><span class="oi">#' + Number(o.id) + '</span> <span class="os s-' + escapeHtml(o.status) + '">' + escapeHtml(statusLabel(o.status)) + '</span></span><span style="font-weight:700;color:var(--p)">¥' + (o.totalCents / 100).toFixed(2) + '</span></div>';
-    html += renderOrderProgress(o.status);
+    var html = '<div class="oc"><div class="oh"><span><span class="oi">#' + Number(o.id) + '</span> <span class="os s-' + escapeHtml(o.status) + '">' + escapeHtml(studentStatusLabel(o.status, statusLabel)) + '</span></span><span style="font-weight:700;color:var(--p)">¥' + (o.totalCents / 100).toFixed(2) + '</span></div>';
+    html += renderStudentOrderProgress(o.status);
     html += '<div class="od">';
     if (o.pickupWindow) html += '预约时段：<strong>' + escapeHtml(o.pickupWindow.replace("-", "–")) + '</strong> · ';
     html += '窗口：' + escapeHtml(o.counterId || "—") + '</div>';
-    if (o.pickupCode && !["CANCELLED", "TIMEOUT_CLOSED"].includes(o.status)) html += '<p class="pickup-code-card">取餐码 <span class="pc">' + escapeHtml(o.pickupCode) + '</span><button class="pickup-copy" type="button" data-pickup-code="' + escapeHtml(o.pickupCode) + '" onclick="copyPickupCode(this)">复制</button>' + (o.status === "READY_FOR_PICKUP" ? ' · 请前往窗口取餐' : "") + '</p>';
-    else if (!["CANCELLED", "TIMEOUT_CLOSED", "COMPLETED"].includes(o.status)) html += '<p class="pickup-code-card">取餐码生成中，请留意订单更新</p>';
+    html += renderStudentPickupCode(o, escapeHtml);
     if (["PAID", "PREPARING"].includes(o.status)) {
       html += `<p data-eta-order="${Number(o.id)}" data-counter="${escapeHtml(o.counterId)}"></p>`;
     }
@@ -750,6 +735,21 @@ function renderOrders(os) {
     html += `<div class="ab">${orderActions(o)}<button class="bt bt-o bt-sm" type="button" data-order-again="${Number(o.id)}" aria-label="订单 ${Number(o.id)} 再来一单">🔁 再来一单</button></div></div>`;
     return html;
   }).join("");
+}
+
+async function refreshOrders(button) {
+  if (button) {
+    button.disabled = true;
+    button.textContent = "正在刷新";
+  }
+  try {
+    await loadOrders();
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "刷新订单";
+    }
+  }
 }
 
 function orderActions(order) {
@@ -808,7 +808,7 @@ async function saveProfile() {
 }
 
 Object.assign(window, {
-  switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, placeOrder, filterOrders,
+  switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, placeOrder, filterOrders, refreshOrders,
   orderOperation, openDishDetails, closeDishDetails, showProfileEdit, hideProfileEdit, saveProfile,
   saveProfilePreferences,
   copyPickupCode, hideOrderConfirmation,

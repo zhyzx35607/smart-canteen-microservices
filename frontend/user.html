@@ -14,6 +14,12 @@
 .preorder-confirmation h3{margin:0 0 6px;color:#168447;font-size:1em}
 .preorder-confirmation p{margin:4px 0;font-size:.9em}
 .preorder-confirmation .confirmation-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.orders-title{justify-content:space-between}
+.s-CREATED{background:#eaf2f8;color:#2980b9}
+.s-PAID{background:#fef9e7;color:#f39c12}
+.s-READY_FOR_PICKUP{background:#e8f8f5;color:#1abc9c}
+.s-COMPLETED{background:#d5f5e3;color:#27ae60}
+.s-CANCELLED,.s-CANCELED,.s-TIMEOUT_CLOSED{background:#f5f5f5;color:#7f8c8d}
 .pickup-code-card{flex-wrap:wrap}
 .pickup-code-card .pickup-copy{border:1px solid var(--b);border-radius:14px;background:#fff;color:var(--t);padding:3px 10px;cursor:pointer;font:inherit}
 .pickup-code-card .pickup-copy:hover{border-color:var(--p);color:var(--p)}
@@ -136,11 +142,11 @@
 
   <!-- Tab 2: 我的订单 -->
   <div id="tab-orders" class="hidden">
-    <div class="cd"><h2>📋 我的订单</h2>
+    <div class="cd"><h2 class="orders-title">📋 我的订单<button class="bt bt-o bt-sm" type="button" onclick="refreshOrders(this)">刷新订单</button></h2>
       <div class="sf" id="osf">
         <button class="ac" onclick="filterOrders('ACTIVE')">进行中</button>
-        <button onclick="filterOrders('READY_FOR_PICKUP')">待取餐</button>
-        <button onclick="filterOrders('COMPLETED')">已取餐</button>
+        <button onclick="filterOrders('READY_FOR_PICKUP')">可取餐</button>
+        <button onclick="filterOrders('COMPLETED')">已领取</button>
         <button onclick="filterOrders('CLOSED')">已关闭</button>
       </div>
       <div id="order-confirmation" class="preorder-confirmation hidden" role="status" aria-live="polite"></div>
