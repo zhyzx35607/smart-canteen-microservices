@@ -20,6 +20,7 @@ public enum ResultCode {
     USER_PHONE_EXISTS(10006, "手机号已注册"),
     USER_VERIFY_CODE_ERROR(10007, "验证码错误"),
     USER_DISABLED(10008, "账号已被禁用"),
+    USER_SAVED_MEAL_NOT_FOUND(10009, "常用套餐不存在"),
 
     // ========== 菜品域 20xxx ==========
     MENU_STOCK_INSUFFICIENT(20001, "库存不足"),

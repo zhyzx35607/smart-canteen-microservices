@@ -5,6 +5,7 @@ import { subscribeQueues } from "./common/realtime.js";
 import { etaDeadline, formatEta } from "./common/queue.js";
 import { createOrderAgain } from "./order-again/index.js";
 import { createFavoriteDishes } from "./favorite-dishes/index.js";
+import { createSavedMeals } from "./saved-meals/index.js";
 import { createDishReviews, reviewDate, reviewSummaryText } from "./dish-reviews/index.js";
 import { formatWindowTime, renderWindowHours, windowCanAcceptOrders } from "./window-hours/student.js";
 import { renderStudentOrderProgress, renderStudentPickupCode, studentStatusLabel } from "./pickup-progress/student.js";
@@ -57,6 +58,20 @@ const favoriteDishes = createFavoriteDishes({
   getMerchant: () => SM,
   prepareMerchant: prepareOrderAgainMerchant,
   canAcceptOrders: async () => windowCanAcceptOrders(await loadStudentWindowHours()),
+  addCart,
+  onCartAdded: () => {
+    switchTab("menu");
+    document.getElementById("cart-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});
+const savedMeals = createSavedMeals({
+  api, toast,
+  hasUser: () => Boolean(session.user),
+  getCart: () => CART,
+  getMerchant: () => SM,
+  prepareMerchant: prepareOrderAgainMerchant,
+  canAcceptOrders: async () => windowCanAcceptOrders(await loadStudentWindowHours()),
+  isDishAvailable,
   addCart,
   onCartAdded: () => {
     switchTab("menu");
@@ -467,10 +482,11 @@ function switchTab(t) {
   if (t === "favorites") t = "profile";
   CT = t;
   document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
-  ["menu", "orders", "profile"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
+  ["menu", "orders", "profile", "saved-meals"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
   if (t === "menu") { loadDishes(); loadPickupWindows(); loadStudentWindowHours(); }
   if (t === "orders") loadOrders();
   if (t === "profile") { renderProfile(); favoriteDishes.loadFavorites(); }
+  if (t === "saved-meals") savedMeals.load();
 }
 
 // ===== 登录成功回调 =====
@@ -481,6 +497,7 @@ function onLoginSuccess() {
   if (CT === "orders") loadOrders();
   if (openDetailDishId !== null) openDishDetails(openDetailDishId);
   favoriteDishes.loadFavorites();
+  savedMeals.load();
   if (CT === "profile") renderProfile();
 }
 
@@ -1023,6 +1040,7 @@ Object.assign(window, {
     activeOrders = [];
     orderAgain.clear();
     favoriteDishes.clear();
+    savedMeals.load();
     dishReviews.clear();
     eta.clear();
     renderCart();

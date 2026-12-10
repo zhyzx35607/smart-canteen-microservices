@@ -19,6 +19,7 @@
 - [菜品配料、过敏原与忌口筛选](#菜品配料过敏原与忌口筛选)
 - [窗口营业时间与临时暂停](#窗口营业时间与临时暂停)
 - [收藏常吃的菜](#收藏常吃的菜)
+- [保存和复用常用套餐](#保存和复用常用套餐)
 - [历史订单复购](#历史订单复购)
 - [菜品口味备注](#菜品口味备注)
 - [菜品评价](#菜品评价)
@@ -45,6 +46,7 @@
   - 商家维护菜品配料与过敏原声明，顾客保存忌口并筛选菜单；未提供声明的菜品会明确标识
   - 商家按星期维护多个当日营业时段，也可临时暂停接单；学生菜单与窗口详情展示今日状态和下一次营业时间，暂停期间保留购物车并拦截新订单，已成立订单照常处理
   - 顾客可从菜单卡片或菜品详情按账号收藏常吃的菜，在个人收藏页查看当前价格、窗口和供应状态，并将正在供应的菜加入现有购物车
+  - 顾客可将购物车中的多道菜保存为具名套餐，在「我的套餐」查看组合；复用时核对停售状态和最新价格，再将可售菜品加入现有购物车
   - 顾客可从个人订单列表或订单详情发起「再来一单」，核对历史菜品的当前菜单、价格和库存后，将可售菜品及选定数量加入现有购物车
   - 顾客可在购物车中为每道菜填写或编辑口味备注（如少辣、不加葱）；备注随对应订单菜品保存，并在顾客订单详情和商家订单处理页显示
   - 顾客可从已完成订单评价实际购买的菜品，每个订单菜品保留一条本人可编辑、可删除的评分和短评；菜单与详情展示实时评分汇总和近期反馈
@@ -264,6 +266,36 @@ bash scripts/smoke-favorite-dishes.sh
 
 需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。脚本结束时会清理本次启动的 Compose 容器和卷。
 
+### 保存和复用常用套餐
+
+登录后，在购物车选择「保存为我的套餐」，输入套餐名称（例如「工作日午餐」或「健身餐」），即可保存当前购物车中的菜品组合。套餐按当前账号保存，可在个人中心的「我的套餐」查看名称和菜品。
+
+复用套餐时，页面会按当前菜单检查套餐中的菜品，并展示不可售状态或已变化的当前价格。核对后，仍可售的菜品可一键加入现有购物车，再按原有流程核对并结算。读取或复用套餐不会自动改写已保存的菜品组合。
+
+套餐接口由用户服务提供，均需登录。`POST /api/user/saved-meals` 保存套餐，`GET /api/user/saved-meals` 查询当前账号的套餐列表，`GET /api/user/saved-meals/{id}` 返回套餐菜品及实时菜单状态。保存请求包含套餐名称、窗口和菜品数量：
+
+```json
+{
+  "name": "工作日午餐",
+  "merchantId": 1,
+  "items": [
+    { "dishId": 1, "quantity": 1 },
+    { "dishId": 2, "quantity": 2 }
+  ]
+}
+```
+
+读取套餐时，`savedPriceCents` 表示保存时的单价，`currentPriceCents` 为当前菜单单价；`priceChanged` 标记价格是否变化，`available`、`status`、`reason` 和 `stockLeft` 描述当前可售状态与余量。
+
+从仓库根目录运行以下命令，可启动隔离的真实 Java 服务和点餐前端，并用浏览器验证从购物车保存套餐、改变当前价格与售卖状态、清空购物车后重新加入可售菜品的流程：
+
+```bash
+SMOKE_E2E_GREP='真实服务从购物车保存套餐、查看价格与售卖状态并重新加入当前购物车' \
+SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh
+```
+
+该冒烟需要 Docker Compose、JDK 17、Maven、Node.js 22 和 Playwright Chromium。脚本默认创建临时 MySQL、Redis、Nacos 与 RocketMQ 环境，结束时移除本次启动的容器和卷。
+
 ### 历史订单复购
 
 在「我的订单」列表或任一订单详情中点击「再来一单」，即可预览该历史订单中的菜品。复购与常点菜收藏相互独立：系统会重新读取当前菜单、价格和库存，逐项标出当前菜单中不存在、停售、售罄或价格变化的菜品。顾客可以保留原数量、调整数量或移除不可售菜品，再将可售内容加入现有购物车。预览和确认加入购物车都不会创建订单或发起支付；顾客核对购物车和当前结算金额后，仍通过原有结算流程主动提交新订单。
@@ -454,7 +486,7 @@ cd canteen-backend
 mvn clean package -DskipTests
 ```
 
-已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表）、用户服务 V003，以及订单服务 V006（创建菜品评价表）和 V007（为订单菜品添加口味备注列）。订单服务 V006 需在原有订单结构 V005 之后、V007 之前执行，并在启动订单服务前完成。V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化收藏表、评价表及其他字段和表，无需另外执行这些迁移。以下命令从仓库根目录执行：
+已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表）、用户服务 V003（创建常点菜收藏表）、用户服务 V004（创建常用套餐表），以及订单服务 V006（创建菜品评价表）和 V007（为订单菜品添加口味备注列）。用户服务 V004 在 V003 之后执行。订单服务 V006 需在原有订单结构 V005 之后、V007 之前执行，并在启动订单服务前完成。V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化所需的收藏、套餐、评价表及其他字段和表，无需另外执行这些迁移。以下命令从仓库根目录执行：
 
 ```bash
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
@@ -465,6 +497,9 @@ docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_user \
   < canteen-backend/canteen-user/src/main/resources/db/V003__user_favorite_dish.sql
+
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_user \
+  < canteen-backend/canteen-user/src/main/resources/db/V004__user_saved_meals.sql
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
   < canteen-backend/canteen-order/src/main/resources/db/V006__dish_review.sql
@@ -676,6 +711,9 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | POST | `/api/user/auth/logout` | 登出（Token 加入黑名单） |
 | GET | `/api/user/users/me` | 查询个人信息 |
 | PUT | `/api/user/users/me` | 修改个人信息 |
+| POST | `/api/user/saved-meals` | 保存套餐（名称、窗口及菜品组合） |
+| GET | `/api/user/saved-meals` | 查询当前账号的套餐列表 |
+| GET | `/api/user/saved-meals/{id}` | 查询套餐和当前菜单状态、价格 |
 
 ### 菜品菜单服务
 

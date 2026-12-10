@@ -4,6 +4,8 @@ import com.canteen.common.result.Result;
 import com.canteen.user.dto.*;
 import com.canteen.user.mapper.FavoriteDishMapper;
 import com.canteen.user.mapper.RefreshTokenMapper;
+import com.canteen.user.mapper.SavedMealItemMapper;
+import com.canteen.user.mapper.SavedMealMapper;
 import com.canteen.user.mapper.UserMapper;
 import com.canteen.user.service.AuthService;
 import com.canteen.user.service.UserProfileService;
@@ -47,6 +49,12 @@ class UserControllersTest {
 
     @MockBean
     private FavoriteDishMapper favoriteDishMapper;
+
+    @MockBean
+    private SavedMealMapper savedMealMapper;
+
+    @MockBean
+    private SavedMealItemMapper savedMealItemMapper;
 
     @MockBean
     private RedissonClient redissonClient;

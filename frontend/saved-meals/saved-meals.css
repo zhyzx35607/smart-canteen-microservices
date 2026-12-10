@@ -1,0 +1,13 @@
+.saved-meals-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1rem}
+.saved-meals-heading h2{margin:0}
+.saved-meal-card{padding:1rem 0;border-top:1px solid var(--b)}
+.saved-meal-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem}
+.saved-meal-heading h4{margin:0;font-size:1rem}
+.saved-meal-heading p{margin:.2rem 0 0;color:var(--tl);font-size:.85rem}
+.saved-meal-items{display:grid;gap:.65rem;list-style:none;padding:0;margin:.8rem 0}
+.saved-meal-item{padding:.65rem .75rem;background:#faf8f5;border-radius:8px;font-size:.86rem}
+.saved-meal-prices{margin-top:.2rem;color:var(--tl)}
+.saved-meal-price-changed{color:#a24a00}
+.saved-meal-status{margin-top:.2rem;color:#9b3c30}
+.saved-meal-status.is-available{color:#247346}
+.saved-meal-card>button{width:100%}

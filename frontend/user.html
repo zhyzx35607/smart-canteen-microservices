@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="common/style.css">
 <link rel="stylesheet" href="order-again/order-again.css">
 <link rel="stylesheet" href="favorite-dishes/favorite-dishes.css">
+<link rel="stylesheet" href="saved-meals/saved-meals.css">
 <style>
 /* 用户端专属的预约确认和取餐码样式 */
 .quantity-limit-note{margin-top:12px;color:var(--tl);font-size:.8em}
@@ -69,6 +70,7 @@
   <div class="tbi ac" data-tab="menu" onclick="switchTab('menu')">🍜 今日菜单</div>
   <div class="tbi" data-tab="orders" onclick="switchTab('orders')">📋 我的订单</div>
   <div class="tbi" data-tab="profile" onclick="switchTab('profile')">👤 个人中心</div>
+  <div class="tbi" data-tab="saved-meals" onclick="switchTab('saved-meals')">🍱 我的套餐</div>
 </div>
 
 <!-- ===== 内容区 ===== -->
@@ -137,6 +139,7 @@
       <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
         <button id="checkout" class="bt bt-p bt-bl" onclick="placeOrder()" style="flex:1">📦 立即下单</button>
       </div>
+      <button class="bt bt-o bt-bl" type="button" data-saved-meal-save style="margin-top:8px;width:100%">保存为我的套餐</button>
     </div>
   </div>
 
@@ -208,6 +211,16 @@
         </div>
         <div id="favorite-list" data-favorite-list aria-live="polite"></div>
       </section>
+    </div>
+  </div>
+
+  <div id="tab-saved-meals" class="hidden">
+    <div class="cd">
+      <div class="saved-meals-heading">
+        <h2>🍱 我的套餐</h2>
+        <button class="bt bt-o bt-sm" type="button" data-saved-meal-refresh>刷新</button>
+      </div>
+      <div id="saved-meals-list" aria-live="polite"></div>
     </div>
   </div>
 
