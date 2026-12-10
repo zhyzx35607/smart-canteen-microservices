@@ -1,6 +1,7 @@
 package com.canteen.pickup.service;
 
 import com.canteen.common.exception.BusinessException;
+import com.canteen.common.result.Result;
 import com.canteen.common.result.ResultCode;
 import com.canteen.pickup.dto.*;
 import com.canteen.pickup.feign.OrderServiceClient;
@@ -114,6 +115,7 @@ class PickupQueueServiceTest {
         var valueOps = mock(ValueOperations.class);
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
         when(valueOps.get("code:C01:C01000001")).thenReturn("1");
+        when(orderServiceClient.markPickedUp(1L, "C01000001", 7L)).thenReturn(Result.success());
         var listOps = mock(ListOperations.class);
         when(stringRedisTemplate.opsForList()).thenReturn(listOps);
         when(listOps.range("queue:C01", 0, -1)).thenReturn(List.of());
@@ -130,6 +132,46 @@ class PickupQueueServiceTest {
         verify(messagingTemplate).convertAndSend(eq("/topic/screen/C01"), eventCaptor.capture());
         assertEquals("VERIFY", eventCaptor.getValue().getType());
         assertNull(eventCaptor.getValue().getCurrentCalling());
+    }
+
+    @Test
+    @DisplayName("订单服务拒绝核销时保留取餐队列和取餐码")
+    void testVerifyDoesNotRemovePickupAfterOrderServiceFailure() {
+        var valueOps = mock(ValueOperations.class);
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("code:C01:C01000001")).thenReturn("1");
+        when(orderServiceClient.markPickedUp(1L, "C01000001", 7L))
+                .thenReturn(Result.fail(ResultCode.ORDER_STATUS_ILLEGAL));
+
+        VerifyRequest req = new VerifyRequest();
+        req.setCounterId("C01");
+        req.setPickupCode("C01000001");
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pickupQueueService.verify(req, 7L));
+
+        assertEquals(ResultCode.ORDER_STATUS_ILLEGAL.getCode(), ex.getCode());
+        assertEquals(ResultCode.ORDER_STATUS_ILLEGAL.getMessage(), ex.getMessage());
+        verify(stringRedisTemplate, never()).execute(any(), anyList(), any(), any(), any());
+        verify(valueOps, never()).set(anyString(), anyString(), anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("订单服务无响应时返回服务暂不可用并保留队列")
+    void testVerifyDoesNotRemovePickupAfterNullOrderServiceResponse() {
+        var valueOps = mock(ValueOperations.class);
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("code:C01:C01000001")).thenReturn("1");
+
+        VerifyRequest req = new VerifyRequest();
+        req.setCounterId("C01");
+        req.setPickupCode("C01000001");
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pickupQueueService.verify(req, 7L));
+
+        assertEquals(ResultCode.GATEWAY_SERVICE_UNAVAILABLE.getCode(), ex.getCode());
+        verify(stringRedisTemplate, never()).execute(any(), anyList(), any(), any(), any());
     }
 
     @Test

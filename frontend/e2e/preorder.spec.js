@@ -16,12 +16,13 @@ function mysql(sql) {
   }).trim();
 }
 
-test("diner selects a meal within stock and reserves an available pickup window", async ({ page, request }) => {
+test("学生查看取餐码和出餐进度，商家确认订单领取", async ({ page, request, browser }) => {
   const phone = `139${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
   const password = `Pre-${String(Date.now()).slice(-12)}`;
   let userId;
   let accessToken;
   let orderId;
+  let merchantContext;
 
   try {
     const registered = await request.post(`${apiBase}/api/user/auth/register`, {
@@ -91,50 +92,69 @@ test("diner selects a meal within stock and reserves an available pickup window"
     await expect.poll(async () => (await (await request.get(`${apiBase}/api/order/orders/${orderId}`, {
       headers: { Authorization: `Bearer ${accessToken}` }
     })).json()).data.status).toBe("PAID");
+    const studentOrder = page.locator("#order-list .oc").filter({ hasText: `#${orderId}` });
+    await expect(studentOrder).toContainText("已支付");
+    await expect(studentOrder.locator(".order-progress")).toContainText("已支付");
 
     mysql("UPDATE canteen_user.`user` SET role='merchant', merchant_id=1 WHERE id=" + userId + ";");
-    await page.evaluate(() => { localStorage.removeItem("_tk"); localStorage.removeItem("_rtk"); });
-    await page.goto("/merchant.html");
-    await page.locator("#btn-login-out").click();
-    await page.locator("#l-phone").fill(phone);
-    await page.locator("#l-pass").fill(password);
-    await page.locator("#login-form button").click();
+    merchantContext = await browser.newContext({ baseURL: "http://127.0.0.1:5174" });
+    const merchantPage = await merchantContext.newPage();
+    await merchantPage.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
+    await merchantPage.goto("/merchant.html");
+    await merchantPage.locator("#btn-login-out").click();
+    await merchantPage.locator("#l-phone").fill(phone);
+    await merchantPage.locator("#l-pass").fill(password);
+    await merchantPage.locator("#login-form button").click();
 
-    const queueOrder = page.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
+    const queueOrder = merchantPage.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(queueOrder).toContainText("已支付");
     await queueOrder.getByRole("button", { name: "开始制作" }).click();
-    await page.locator("#msf button").filter({ hasText: "制作中" }).click();
-    const preparingOrder = page.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
+    await merchantPage.locator("#msf button").filter({ hasText: "制作中" }).click();
+    await page.locator("#tab-orders").getByRole("button", { name: "刷新订单" }).click();
+    await expect(studentOrder).toContainText("制作中");
+    await expect(studentOrder.locator(".order-progress")).toContainText("制作中");
+    const preparingOrder = merchantPage.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(preparingOrder).toContainText("制作中");
     await preparingOrder.getByRole("button", { name: "做好了，通知取餐" }).click();
-    await page.locator("#msf button").filter({ hasText: "待取餐" }).click();
-    const readyOrder = page.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
+    await merchantPage.locator("#msf button").filter({ hasText: "待取餐" }).click();
+    const readyOrder = merchantPage.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(readyOrder).toContainText("待取餐");
     const pickupCode = (await readyOrder.locator(".pc").textContent()).trim();
     expect(pickupCode).toBeTruthy();
+    await page.locator("#tab-orders").getByRole("button", { name: "刷新订单" }).click();
+    await expect(studentOrder).toContainText("可取餐");
+    await expect(studentOrder.locator(".order-progress")).toContainText("可取餐");
+    await expect(studentOrder.locator(".pickup-code-card .pc")).toHaveText(pickupCode);
+    await expect(studentOrder.locator(".pickup-code-card")).toContainText("请前往窗口取餐");
 
-    const screen = await page.context().newPage();
+    const screen = await merchantContext.newPage();
     await screen.goto("/screen.html?counter=C01");
     await expect(screen.locator("#pickup-code-list")).toContainText(pickupCode);
     await expect(screen.locator("body")).not.toContainText(`订单 #${orderId}`);
     await expect(screen.locator("body")).not.toContainText(phone);
     await expect(screen.locator("body")).not.toContainText(dish.dishName);
 
-    await page.locator("#call-next").click();
+    await merchantPage.locator("#call-next").click();
     await expect(screen.locator("#current-pickup-code")).toHaveText(pickupCode);
 
-    await page.locator("#pickup-code").fill(pickupCode);
-    await page.locator("#pickup-form button").click();
+    await merchantPage.locator("#pickup-code").fill(pickupCode);
+    await merchantPage.locator("#pickup-form button").click();
     await expect(screen.locator("#current-pickup-code")).toHaveText("暂无叫号");
     await expect(screen.locator("#pickup-code-list")).not.toContainText(pickupCode);
-    await page.locator("#msf button").filter({ hasText: "已取餐" }).click();
-    await page.locator("#msf button").filter({ hasText: "已取餐" }).click();
-    await expect(page.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` })).toContainText("已取餐");
+    await merchantPage.locator("#msf button").filter({ hasText: "已取餐" }).click();
+    await expect(merchantPage.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` })).toContainText("已取餐");
     const completed = await (await request.get(`${apiBase}/api/order/orders/${orderId}`, {
       headers: { Authorization: `Bearer ${accessToken}` }
     })).json();
     expect(completed.data.status).toBe("COMPLETED");
+    await page.locator("#osf button").filter({ hasText: "已领取" }).click();
+    await page.locator("#tab-orders").getByRole("button", { name: "刷新订单" }).click();
+    const completedStudentOrder = page.locator("#order-list .oc").filter({ hasText: `#${orderId}` });
+    await expect(completedStudentOrder).toContainText("已领取");
+    await expect(completedStudentOrder.locator(".order-progress")).toContainText("已领取");
+    await expect(completedStudentOrder.locator(".pickup-code-card .pc")).toHaveText(pickupCode);
   } finally {
+    if (merchantContext) await merchantContext.close();
     if (orderId && accessToken) {
       await request.put(`${apiBase}/api/order/orders/${orderId}/cancel`, {
         headers: { Authorization: `Bearer ${accessToken}` }

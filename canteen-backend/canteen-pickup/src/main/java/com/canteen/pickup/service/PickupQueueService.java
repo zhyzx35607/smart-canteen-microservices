@@ -1,6 +1,7 @@
 package com.canteen.pickup.service;
 
 import com.canteen.common.exception.BusinessException;
+import com.canteen.common.result.Result;
 import com.canteen.common.result.ResultCode;
 import com.canteen.pickup.dto.*;
 import com.canteen.pickup.feign.OrderServiceClient;
@@ -133,7 +134,13 @@ public class PickupQueueService {
 
         // 调用订单服务更新状态（InternalTokenInterceptor 自动注入 token）
         Long orderId = Long.valueOf(orderIdStr);
-        orderServiceClient.markPickedUp(orderId, req.getPickupCode(), merchantId);
+        Result<Void> result = orderServiceClient.markPickedUp(orderId, req.getPickupCode(), merchantId);
+        if (result == null) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+        }
+        if (result.getCode() != ResultCode.SUCCESS.getCode()) {
+            throw new BusinessException(result.getCode(), result.getMessage());
+        }
 
         removePickup(counterId, orderId, req.getPickupCode());
 
