@@ -157,6 +157,7 @@ class OrderServiceIntegrationTest {
         PlaceOrderRequest.OrderItemDTO item = new PlaceOrderRequest.OrderItemDTO();
         item.setDishId(1L);
         item.setQuantity(2);
+        item.setNote("少辣、不加葱");
         req.setItems(List.of(item));
         return req;
     }
@@ -196,11 +197,13 @@ class OrderServiceIntegrationTest {
             assertThat(item.getAllergensSnapshot()).isEqualTo("花生");
             assertThat(item.getDietaryTagsSnapshot()).isEqualTo("高蛋白");
             assertThat(item.getAllergenInfoProvidedSnapshot()).isTrue();
+            assertThat(item.getNote()).isEqualTo("少辣、不加葱");
         });
         assertThat(orderService.getOrderDetail(result.getId()).getItems()).singleElement().satisfies(item -> {
             assertThat(item.getAllergensSnapshot()).isEqualTo("花生");
             assertThat(item.getDietaryTagsSnapshot()).isEqualTo("高蛋白");
             assertThat(item.getAllergenInfoProvidedSnapshot()).isTrue();
+            assertThat(item.getNote()).isEqualTo("少辣、不加葱");
         });
 
         Order dbOrder = orderMapper.selectById(result.getId());

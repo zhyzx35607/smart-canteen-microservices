@@ -73,6 +73,14 @@ test("学生查看取餐码和出餐进度，商家确认订单领取", async ({
     await expect(add).toBeDisabled();
     await expect(page.locator("#cart-count")).toHaveText(String(allowedQuantity));
 
+    const dishNote = "少辣，不加葱";
+    const cartItem = page.locator("#cart-items .ci").filter({ hasText: dish.dishName });
+    const noteField = cartItem.locator(".cart-note");
+    await expect(noteField).toBeVisible();
+    await noteField.fill("少辣");
+    await noteField.fill(dishNote);
+    await expect(noteField).toHaveValue(dishNote);
+
     await expect(page.locator("#pickup-window")).toBeEnabled();
     await page.locator("#pickup-window").selectOption(slot.value);
     const orderResponse = page.waitForResponse(response =>
@@ -84,7 +92,7 @@ test("学生查看取餐码和出餐进度，商家确认订单领取", async ({
     orderId = Number(placed.data.id);
     expect(placed.data).toMatchObject({
       pickupWindow: slot.value,
-      items: [expect.objectContaining({ dishId: Number(dish.dishId), quantity: allowedQuantity })]
+      items: [expect.objectContaining({ dishId: Number(dish.dishId), quantity: allowedQuantity, note: dishNote })]
     });
 
     const confirmation = page.locator("#order-confirmation");
@@ -105,6 +113,8 @@ test("学生查看取餐码和出餐进度，商家确认订单领取", async ({
     const studentOrder = page.locator("#order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(studentOrder).toContainText("已支付");
     await expect(studentOrder.locator(".order-progress")).toContainText("已支付");
+    const customerOrderItem = studentOrder.locator(".order-item-detail").filter({ hasText: dish.dishName });
+    await expect(customerOrderItem.locator(".order-item-note")).toHaveText(`口味备注：${dishNote}`);
 
     mysql("UPDATE canteen_user.`user` SET role='merchant', merchant_id=1 WHERE id=" + userId + ";");
     merchantContext = await browser.newContext({ baseURL: "http://127.0.0.1:5174" });
@@ -118,6 +128,7 @@ test("学生查看取餐码和出餐进度，商家确认订单领取", async ({
 
     const queueOrder = merchantPage.locator("#merchant-order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(queueOrder).toContainText("已支付");
+    await expect(queueOrder.locator(".order-item-note")).toHaveText(`口味备注：${dishNote}`);
     await queueOrder.getByRole("button", { name: "开始制作" }).click();
     await merchantPage.locator("#msf button").filter({ hasText: "制作中" }).click();
     await page.locator("#tab-orders").getByRole("button", { name: "刷新订单" }).click();

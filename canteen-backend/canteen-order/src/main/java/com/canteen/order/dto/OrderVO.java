@@ -38,5 +38,6 @@ public class OrderVO {
         private Boolean allergenInfoProvidedSnapshot;
         private Integer unitPrice;
         private Integer quantity;
+        private String note;
     }
 }

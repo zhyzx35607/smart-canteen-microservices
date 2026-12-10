@@ -318,8 +318,11 @@ function filterMerchant(status) {
 function renderOrderItems(o) {
   if (!o.items || o.items.length === 0) return "";
   return '<div class="oitems">' + o.items.map(function (it) {
-    return `<span>${escapeHtml(it.dishNameSnapshot)} × ${Number(it.quantity)}</span>`;
-  }).join("、") + '</div>';
+    const name = escapeHtml(it.dishNameSnapshot || "菜品");
+    const note = String(it.note || "").trim();
+    const noteDetail = note ? `<small class="order-item-note">口味备注：${escapeHtml(note)}</small>` : "";
+    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity)}</span>${noteDetail}</div>`;
+  }).join("") + '</div>';
 }
 
 function renderQueueSummary(orders) {

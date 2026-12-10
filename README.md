@@ -20,6 +20,7 @@
 - [窗口营业时间与临时暂停](#窗口营业时间与临时暂停)
 - [收藏常吃的菜](#收藏常吃的菜)
 - [历史订单复购](#历史订单复购)
+- [菜品口味备注](#菜品口味备注)
 - [菜品评价](#菜品评价)
 - [快速开始 — 本地开发](#快速开始--本地开发)
 - [使用 IntelliJ IDEA 运行和测试](#使用-intellij-idea-运行和测试)
@@ -45,6 +46,7 @@
   - 商家按星期维护多个当日营业时段，也可临时暂停接单；学生菜单与窗口详情展示今日状态和下一次营业时间，暂停期间保留购物车并拦截新订单，已成立订单照常处理
   - 顾客可从菜单卡片或菜品详情按账号收藏常吃的菜，在个人收藏页查看当前价格、窗口和供应状态，并将正在供应的菜加入现有购物车
   - 顾客可从个人订单列表或订单详情发起「再来一单」，核对历史菜品的当前菜单、价格和库存后，将可售菜品及选定数量加入现有购物车
+  - 顾客可在购物车中为每道菜填写或编辑口味备注（如少辣、不加葱）；备注随对应订单菜品保存，并在顾客订单详情和商家订单处理页显示
   - 顾客可从已完成订单评价实际购买的菜品，每个订单菜品保留一条本人可编辑、可删除的评分和短评；菜单与详情展示实时评分汇总和近期反馈
   - 网关层：JWT 校验与黑名单、IP/用户级 Redis 计数限流、Sentinel 路由级限流、WebSocket 代理
 - **工程实践**：幂等键、TraceId 全链路追踪、统一响应体与异常处理、服务间内部 Token 认证、MyBatis-Plus 软删除
@@ -272,6 +274,10 @@ bash scripts/smoke-favorite-dishes.sh
 
 历史订单复购接口为 `GET /api/order/orders/{id}/again`。复购验收示例、规格字段、接口说明和真实服务浏览器冒烟命令见 [`order-again/`](order-again/README.md)。旧订单中未记录规格的明细兼容映射到「标准份」；复购提交时会校验用户选择的当前规格、价格和库存。使用 C01 示例菜品启动真实服务并验证预览、购物车及新订单保存，可从仓库根目录运行 `bash scripts/smoke-order-again.sh`；环境要求和清理行为见下方[真实复购冒烟说明](#7-运行收藏与订单复购冒烟脚本)。
 
+### 菜品口味备注
+
+顾客在今日菜单选好菜品后，可在购物车对应菜品下填写或修改「口味备注」，例如「少辣」或「不加葱」。备注为选填，最多 200 字；提交订单后会保存到对应的菜品明细中。顾客可在「我的订单」详情查看备注，商家也可在订单处理页对照每道菜的备注备餐。
+
 ### 菜品评价
 
 顾客在「我的订单」打开状态为「已完成」的订单，可对其中实际购买的菜品提交 1–5 星评分和不超过 200 字的短评。同一订单中的同一道菜只能有一条本人评价，提交后可修改或删除。未完成、非本人订单或不属于该订单的菜品不能评价。
@@ -448,7 +454,7 @@ cd canteen-backend
 mvn clean package -DskipTests
 ```
 
-已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表）、用户服务 V003，以及订单服务 V006（创建菜品评价表）。订单服务 V006 需在原有订单结构 V005 之后、启动订单服务之前执行。V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化收藏表、评价表及其他字段和表，无需另外执行这些迁移。以下命令从仓库根目录执行：
+已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表）、用户服务 V003，以及订单服务 V006（创建菜品评价表）和 V007（为订单菜品添加口味备注列）。订单服务 V006 需在原有订单结构 V005 之后、V007 之前执行，并在启动订单服务前完成。V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化收藏表、评价表及其他字段和表，无需另外执行这些迁移。以下命令从仓库根目录执行：
 
 ```bash
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
@@ -462,6 +468,9 @@ docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
   < canteen-backend/canteen-order/src/main/resources/db/V006__dish_review.sql
+
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
+  < canteen-backend/canteen-order/src/main/resources/db/V007__order_item_note.sql
 ```
 
 ### 4. 启动服务

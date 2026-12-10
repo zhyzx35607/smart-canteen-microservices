@@ -65,11 +65,18 @@ public class OrderService {
         }
 
         var quantities = new TreeMap<Long, Integer>();
+        var requestedLines = new TreeMap<OrderLine, Integer>();
         for (var item : req.getItems()) {
             quantities.merge(item.getDishId(), item.getQuantity(), Math::addExact);
+            requestedLines.merge(new OrderLine(item.getDishId(), normalizeNote(item.getNote())),
+                    item.getQuantity(), Math::addExact);
         }
         String keyHash = DigestUtil.sha256Hex(userId + ":" + idempotencyKey);
-        String fingerprint = DigestUtil.sha256Hex(req.getMerchantId() + ":" + req.getPickupWindow() + ":" + quantities);
+        String fingerprintInput = req.getMerchantId() + ":" + req.getPickupWindow() + ":" + quantities;
+        if (requestedLines.keySet().stream().anyMatch(line -> line.note() != null)) {
+            fingerprintInput += ":notes=" + canonicalRequestedLines(requestedLines);
+        }
+        String fingerprint = DigestUtil.sha256Hex(fingerprintInput);
         var requestQuery = new LambdaQueryWrapper<Order>()
                 .eq(Order::getUserId, userId).eq(Order::getIdempotencyKey, keyHash);
         Order existing = orderMapper.selectOne(requestQuery);
@@ -91,6 +98,7 @@ public class OrderService {
         int total = 0;
         var items = new ArrayList<OrderItem>();
         var stockItems = new ArrayList<StockDeductRequest.StockItem>();
+        var dishes = new TreeMap<Long, MenuDishClient.DishInfo>();
         for (var requested : quantities.entrySet()) {
             var dish = requireData(menuDishClient.getDish(requested.getKey()), ResultCode.MENU_DISH_NOT_FOUND);
             if (dish.getMerchantId() != null && !Objects.equals(dish.getMerchantId(), req.getMerchantId())) {
@@ -108,6 +116,12 @@ public class OrderService {
                     || outsideWindow) {
                 throw new BusinessException(ResultCode.MENU_STOCK_INSUFFICIENT, "菜品已售罄或当前不在供应时段");
             }
+            dishes.put(dish.getId(), dish);
+            stockItems.add(new StockDeductRequest.StockItem(dish.getId(), requested.getValue()));
+        }
+        for (var requested : requestedLines.entrySet()) {
+            var line = requested.getKey();
+            var dish = dishes.get(line.dishId());
             var item = new OrderItem();
             item.setDishId(dish.getId());
             item.setDishNameSnapshot(dish.getName());
@@ -117,8 +131,8 @@ public class OrderService {
             item.setAllergenInfoProvidedSnapshot(Boolean.TRUE.equals(dish.getAllergenInfoProvided()));
             item.setUnitPrice(dish.getPriceCents());
             item.setQuantity(requested.getValue());
+            item.setNote(line.note());
             items.add(item);
-            stockItems.add(new StockDeductRequest.StockItem(dish.getId(), item.getQuantity()));
             total = Math.addExact(total, Math.multiplyExact(item.getUnitPrice(), item.getQuantity()));
         }
 
@@ -180,6 +194,41 @@ public class OrderService {
             throw new BusinessException(ResultCode.MENU_STOCK_INSUFFICIENT);
         }
         return toVO(order, items);
+    }
+
+    private String normalizeNote(String note) {
+        if (note == null || note.isBlank()) {
+            return null;
+        }
+        return note.trim();
+    }
+
+    private String canonicalRequestedLines(TreeMap<OrderLine, Integer> requestedLines) {
+        var canonical = new StringBuilder();
+        requestedLines.forEach((line, quantity) -> {
+            canonical.append(line.dishId()).append(':').append(quantity).append(':');
+            if (line.note() == null) {
+                canonical.append('-');
+            } else {
+                canonical.append(line.note().length()).append(':').append(line.note());
+            }
+            canonical.append(';');
+        });
+        return canonical.toString();
+    }
+
+    private record OrderLine(Long dishId, String note) implements Comparable<OrderLine> {
+        @Override
+        public int compareTo(OrderLine other) {
+            int dishOrder = dishId.compareTo(other.dishId);
+            if (dishOrder != 0) {
+                return dishOrder;
+            }
+            if (note == null) {
+                return other.note == null ? 0 : -1;
+            }
+            return other.note == null ? 1 : note.compareTo(other.note);
+        }
     }
 
     private void requireWindowAcceptingOrders(Long merchantId) {

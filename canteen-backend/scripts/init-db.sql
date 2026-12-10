@@ -195,6 +195,7 @@ CREATE TABLE IF NOT EXISTS `order_item` (
     `allergens_snapshot` VARCHAR(500) DEFAULT NULL,
     `dietary_tags_snapshot` VARCHAR(300) DEFAULT NULL,
     `allergen_info_provided_snapshot` TINYINT(1) NOT NULL DEFAULT 0,
+    `note` VARCHAR(200) DEFAULT NULL,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     KEY `idx_order_id` (`order_id`)

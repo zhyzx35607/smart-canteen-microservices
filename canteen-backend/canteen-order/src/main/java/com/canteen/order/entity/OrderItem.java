@@ -30,6 +30,8 @@ public class OrderItem {
 
     private Integer quantity;
 
+    private String note;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 }

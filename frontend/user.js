@@ -13,6 +13,7 @@ import { renderStudentOrderProgress, renderStudentPickupCode, studentStatusLabel
 var CT = "menu";
 var DISHES = [];
 var CART = {};
+var CART_NOTES = {};
 var PICKUP_SLOTS = [];
 var SELECTED_PICKUP_WINDOW = "";
 const MAX_ITEM_QUANTITY = 100;
@@ -489,6 +490,7 @@ function onMenuMerchantChange() {
   windowHoursStatus = null;
   renderWindowHours(null);
   CART = {};
+  CART_NOTES = {};
   SELECTED_PICKUP_WINDOW = "";
   PICKUP_SLOTS = [];
   DISHES = [];
@@ -597,6 +599,7 @@ function reconcileCartToStock() {
       ? Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0))) : 0;
     if (!dish || available === 0) {
       delete CART[dishId];
+      delete CART_NOTES[dishId];
       adjusted = true;
     } else if (quantity > available) {
       CART[dishId] = available;
@@ -678,10 +681,19 @@ function addCart(id, delta) {
     ? Math.min(MAX_ITEM_QUANTITY, Math.max(0, Number(dish.stockLeft ?? 0))) : 0;
   const quantity = Math.max(0, Math.min(available, (CART[id] ?? 0) + delta));
   if (quantity) CART[id] = quantity;
-  else delete CART[id];
+  else {
+    delete CART[id];
+    delete CART_NOTES[id];
+  }
   renderDishes();
   renderCart();
   return Math.max(0, quantity - before);
+}
+
+function updateCartNote(id, note) {
+  const key = String(id);
+  if (!Object.hasOwn(CART, key) || submitting) return;
+  CART_NOTES[key] = String(note ?? "").slice(0, 200);
 }
 
 function renderCart() {
@@ -696,7 +708,9 @@ function renderCart() {
       var nm = escapeHtml(di?.dishName || "未知菜品");
       var pr = di ? di.priceCents : 0;
       const declarations = di ? preferenceSummary(di).map(escapeHtml).join(" · ") : "菜品声明暂不可用";
-      return '<div class="ci cart-review-item"><span class="cn">' + nm + " × " + e[1] + '</span><span class="cp">¥' + (pr * e[1] / 100).toFixed(2) + '</span><span class="cx" onclick="addCart(' + e[0] + ',-' + e[1] + ')">×</span><small class="cart-review-declarations">' + declarations + '</small></div>';
+      const dishId = Number(e[0]);
+      const note = escapeHtml(CART_NOTES[e[0]] || "");
+      return '<div class="ci cart-review-item"><span class="cn">' + nm + " × " + e[1] + '</span><span class="cp">¥' + (pr * e[1] / 100).toFixed(2) + '</span><span class="cx" onclick="addCart(' + dishId + ',-' + e[1] + ')">×</span><small class="cart-review-declarations">' + declarations + '</small><label for="cart-note-' + dishId + '" style="flex:1 0 100%;font-size:.82em;color:var(--tl)">口味备注（选填）</label><textarea id="cart-note-' + dishId + '" class="cart-note" data-cart-note="' + dishId + '" aria-label="菜品备注：' + nm + '" maxlength="200" placeholder="例如：少辣、不加葱" oninput="updateCartNote(' + dishId + ', this.value)"' + (submitting ? ' disabled' : '') + ' style="box-sizing:border-box;flex:1 0 100%;min-height:2.5rem;resize:vertical;padding:7px 9px;border:1px solid var(--b);border-radius:6px;font:inherit;font-size:.85em">' + note + '</textarea>';
     }).join("");
     div.insertAdjacentHTML("beforeend", merchantLabelNotice());
   }
@@ -730,7 +744,9 @@ async function placeOrder() {
     toast("窗口当前暂不能接单，购物车内容已保留", "er");
     return;
   }
-  const items = Object.entries(CART).map(([dishId, quantity]) => ({ dishId: Number(dishId), quantity }));
+  const items = Object.entries(CART).map(([dishId, quantity]) => ({
+    dishId: Number(dishId), quantity, note: String(CART_NOTES[dishId] || "").trim()
+  }));
   if (!items.length) { toast("请先选择菜品", "er"); return; }
   const unavailable = items.some(item => {
     const dish = DISHES.find(entry => Number(entry.dishId) === item.dishId);
@@ -752,6 +768,7 @@ async function placeOrder() {
   sessionStorage.setItem(storageKey, JSON.stringify({ body, key }));
   const checkout = document.getElementById("checkout");
   submitting = checkout.disabled = true;
+  renderCart();
   try {
     const result = await api("/api/order/orders", {
       method: "POST", headers: { "Idempotency-Key": key }, body
@@ -766,6 +783,7 @@ async function placeOrder() {
     lastConfirmedOrderId = Number(result.data.id);
     showOrderConfirmation(result.data);
     CART = {};
+    CART_NOTES = {};
     renderCart();
     renderDishes();
     toast(`订单已创建，预约 ${result.data.pickupWindow || SELECTED_PICKUP_WINDOW}，请确认支付`);
@@ -866,7 +884,9 @@ function renderOrderItems(o) {
         : `<button class="bt bt-o bt-sm" type="button" onclick="showDishReviewEditor(${orderId},${orderItemId})">评价菜品</button>`}
         <div class="dish-review-editor" data-review-editor data-order-id="${orderId}" data-order-item-id="${orderItemId}" data-dish-id="${dishId}" hidden></div></div>`
       : "";
-    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${favoriteDishes.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small>${reviewAction}</div>`;
+    const note = String(it.note || "").trim();
+    const noteDetail = note ? `<small class="order-item-note">口味备注：${escapeHtml(note)}</small>` : "";
+    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${favoriteDishes.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small>${noteDetail}${reviewAction}</div>`;
   }).join("") + `<div class="ab"><button class="bt bt-o bt-sm" type="button" data-order-again="${Number(o.id)}" aria-label="订单 ${Number(o.id)} 明细再次购买">🔁 从订单明细再次购买</button></div></div>` + merchantLabelNotice();
 }
 
@@ -987,7 +1007,7 @@ async function saveProfile() {
 }
 
 Object.assign(window, {
-  switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, placeOrder, filterOrders, refreshOrders,
+  switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, updateCartNote, placeOrder, filterOrders, refreshOrders,
   orderOperation, openDishDetails, closeDishDetails, showProfileEdit, hideProfileEdit, saveProfile,
   saveProfilePreferences,
   copyPickupCode, hideOrderConfirmation,
@@ -996,6 +1016,7 @@ Object.assign(window, {
     ++menuVersion;
     ++ordersVersion;
     CART = {};
+    CART_NOTES = {};
     lastConfirmedOrderId = null;
     hideOrderConfirmation();
     DISHES = [];

@@ -151,4 +151,12 @@ class OrderIdempotencyTest {
                 cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:12:00-12:30:{2=1}")));
         assertThrows(BusinessException.class, () -> service.placeOrder(1L, request(1), "same-key"));
     }
+
+    @Test void requestFingerprintContainsItemNote() {
+        when(orderMapper.selectOne(any())).thenReturn(existing(
+                cn.hutool.crypto.digest.DigestUtil.sha256Hex("1:11:00-11:30:{2=1}")));
+        var req = request(1);
+        req.getItems().get(0).setNote("少辣");
+        assertThrows(BusinessException.class, () -> service.placeOrder(1L, req, "same-key"));
+    }
 }

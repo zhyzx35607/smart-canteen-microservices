@@ -32,5 +32,8 @@ public class PlaceOrderRequest {
         @Positive
         @Max(100)
         private Integer quantity;
+
+        @Size(max = 200, message = "口味备注不能超过200字")
+        private String note;
     }
 }
