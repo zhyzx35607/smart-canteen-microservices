@@ -22,7 +22,10 @@ test("学生查看取餐码和出餐进度，商家确认订单领取", async ({
   let userId;
   let accessToken;
   let orderId;
+  let reviewItemId;
   let merchantContext;
+  let reviewerContext;
+  let reviewerId;
 
   try {
     const registered = await request.post(`${apiBase}/api/user/auth/register`, {
@@ -44,8 +47,15 @@ test("学生查看取餐码和出餐进度，商家确认订单领取", async ({
     const menuResponse = await request.get(`${apiBase}/api/menu/daily?merchantId=1`);
     const menu = await menuResponse.json();
     expect(menu.code).toBe(0);
-    const dish = menu.data.items.find(item => Number(item.stockLeft) > 0);
-    expect(dish, "seeded C01 menu should contain an in-stock meal").toBeTruthy();
+    let dish;
+    for (const candidate of menu.data.items.filter(item => Number(item.stockLeft) > 0)) {
+      const summary = await (await request.get(`${apiBase}/api/order/reviews/dishes/${candidate.dishId}`)).json();
+      if (summary.code === 0 && Number(summary.data.reviewCount) === 0) {
+        dish = candidate;
+        break;
+      }
+    }
+    expect(dish, "seeded C01 menu should contain an in-stock meal without reviews").toBeTruthy();
     const allowedQuantity = Math.min(100, Number(dish.stockLeft));
 
     const windowsResponse = await request.get(`${apiBase}/api/order/orders/pickup-windows?merchantId=1`);
@@ -147,22 +157,122 @@ test("学生查看取餐码和出餐进度，商家确认订单领取", async ({
       headers: { Authorization: `Bearer ${accessToken}` }
     })).json();
     expect(completed.data.status).toBe("COMPLETED");
+    reviewItemId = Number(completed.data.items.find(item => Number(item.dishId) === Number(dish.dishId))?.id);
+    expect(reviewItemId).toBeGreaterThan(0);
     await page.locator("#osf button").filter({ hasText: "已领取" }).click();
     await page.locator("#tab-orders").getByRole("button", { name: "刷新订单" }).click();
     const completedStudentOrder = page.locator("#order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(completedStudentOrder).toContainText("已领取");
     await expect(completedStudentOrder.locator(".order-progress")).toContainText("已领取");
     await expect(completedStudentOrder.locator(".pickup-code-card .pc")).toHaveText(pickupCode);
+
+    await expect(completedStudentOrder).toContainText("评价菜品");
+    const orderItem = completedStudentOrder.locator(".order-item-detail").filter({ hasText: dish.dishName });
+    await orderItem.getByRole("button", { name: "评价菜品" }).click();
+    const orderEditor = orderItem.locator("[data-review-editor]");
+    await expect(orderEditor).toBeVisible();
+    await orderEditor.locator("[data-review-rating]").selectOption("4");
+    await orderEditor.locator("[data-review-content]").fill("口味清爽，分量合适");
+    await orderEditor.getByRole("button", { name: "保存评价" }).click();
+    await expect(orderItem).toContainText("我的评价 · 4 分");
+    await expect(orderItem).toContainText("修改评价");
+    await expect(orderItem).toContainText("删除评价");
+
+    const reviewUrl = `${apiBase}/api/order/reviews/dishes/${dish.dishId}`;
+    const firstSummary = await (await request.get(reviewUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    })).json();
+    expect(firstSummary.code).toBe(0);
+    expect(firstSummary.data.reviewCount).toBe(1);
+    expect(Number(firstSummary.data.averageRating)).toBe(4);
+
+    const reviewerPhone = `136${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
+    const reviewerPassword = `Review-${String(Date.now()).slice(-12)}`;
+    const reviewerResponse = await request.post(`${apiBase}/api/user/auth/register`, {
+      data: { phone: reviewerPhone, password: reviewerPassword, nickname: "评价查看顾客" }
+    });
+    const reviewer = await reviewerResponse.json();
+    expect(reviewer.code).toBe(0);
+    reviewerId = Number(reviewer.data.userId);
+
+    reviewerContext = await browser.newContext({ baseURL: "http://127.0.0.1:5174" });
+    const reviewerPage = await reviewerContext.newPage();
+    await reviewerPage.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
+    await reviewerPage.goto("/user.html");
+    await reviewerPage.locator("#btn-login-out").click();
+    await reviewerPage.locator("#l-phone").fill(reviewerPhone);
+    await reviewerPage.locator("#l-pass").fill(reviewerPassword);
+    await reviewerPage.locator("#login-form button").click();
+    await expect(reviewerPage.locator("#login-modal")).toHaveClass(/hidden/);
+
+    await reviewerPage.locator("#dish-search").fill(dish.dishName);
+    const reviewerDishCard = reviewerPage.locator("#dish-grid .dc").filter({ hasText: dish.dishName });
+    await expect(reviewerDishCard.locator(".dish-review-menu-summary")).toHaveText("★ 4.0 · 1 条评价");
+    await reviewerDishCard.getByRole("button", { name: "营养与食材详情" }).click();
+    const reviewDetail = reviewerPage.locator("#dish-review-content");
+    await expect(reviewDetail.locator(".dish-review-summary")).toContainText("★ 4.0");
+    await expect(reviewDetail.locator(".dish-review-summary")).toContainText("1 条评价");
+    await expect(reviewDetail.locator(".dish-review-card p")).toContainText("口味清爽，分量合适");
+    await expect(reviewDetail.locator(".dish-review-own-list")).toHaveCount(0);
+    await expect(reviewDetail.getByRole("button", { name: "编辑" })).toHaveCount(0);
+    await expect(reviewDetail.getByRole("button", { name: "删除" })).toHaveCount(0);
+
+    await orderItem.getByRole("button", { name: "修改评价" }).click();
+    await expect(orderEditor).toBeVisible();
+    await expect(orderEditor.locator("[data-review-rating]")).toHaveValue("4");
+    await orderEditor.locator("[data-review-rating]").selectOption("2");
+    await orderEditor.locator("[data-review-content]").fill("修改后口感偏咸");
+    await orderEditor.getByRole("button", { name: "保存评价" }).click();
+    await expect(orderItem).toContainText("我的评价 · 2 分");
+    await expect(orderItem).toContainText("修改后口感偏咸");
+
+    await reviewerPage.reload();
+    await expect(reviewerPage.locator("#login-modal")).toHaveClass(/hidden/);
+    await reviewerPage.locator("#dish-search").fill(dish.dishName);
+    const updatedDishCard = reviewerPage.locator("#dish-grid .dc").filter({ hasText: dish.dishName });
+    await expect(updatedDishCard.locator(".dish-review-menu-summary")).toHaveText("★ 2.0 · 1 条评价");
+    await updatedDishCard.getByRole("button", { name: "营养与食材详情" }).click();
+    const updatedReviewDetail = reviewerPage.locator("#dish-review-content");
+    await expect(updatedReviewDetail.locator(".dish-review-summary")).toContainText("★ 2.0");
+    await expect(updatedReviewDetail.locator(".dish-review-card p")).toContainText("修改后口感偏咸");
+    await expect(updatedReviewDetail.locator(".dish-review-own-list")).toHaveCount(0);
+
+    await orderItem.getByRole("button", { name: "删除评价" }).click();
+    await expect(orderItem.getByRole("button", { name: "评价菜品" })).toBeVisible();
+    const deletedSummary = await (await request.get(reviewUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    })).json();
+    expect(deletedSummary.code).toBe(0);
+    expect(deletedSummary.data.reviewCount).toBe(0);
+    expect(Number(deletedSummary.data.averageRating)).toBe(0);
+
+    await reviewerPage.reload();
+    await expect(reviewerPage.locator("#login-modal")).toHaveClass(/hidden/);
+    await reviewerPage.locator("#dish-search").fill(dish.dishName);
+    const unratedDishCard = reviewerPage.locator("#dish-grid .dc").filter({ hasText: dish.dishName });
+    await expect(unratedDishCard.locator(".dish-review-menu-summary")).toHaveText("暂无评价");
+    await unratedDishCard.getByRole("button", { name: "营养与食材详情" }).click();
+    const emptyReviewDetail = reviewerPage.locator("#dish-review-content");
+    await expect(emptyReviewDetail.locator(".dish-review-empty")).toContainText("暂无评价");
+    await expect(emptyReviewDetail.locator(".dish-review-summary")).toContainText("0 条评价");
+    await expect(emptyReviewDetail.locator(".dish-review-own-list")).toHaveCount(0);
   } finally {
     if (merchantContext) await merchantContext.close();
+    if (reviewerContext) await reviewerContext.close();
+    if (reviewItemId && accessToken) {
+      await request.delete(`${apiBase}/api/order/reviews/orders/${orderId}/items/${reviewItemId}`, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+    }
     if (orderId && accessToken) {
       await request.put(`${apiBase}/api/order/orders/${orderId}/cancel`, {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
     }
-    if (userId) {
-      mysql("DELETE FROM canteen_user.refresh_token WHERE user_id=" + userId
-        + "; DELETE FROM canteen_user.`user` WHERE id=" + userId + ";");
+    if (userId || reviewerId) {
+      const userIds = [userId, reviewerId].filter(Boolean).join(",");
+      mysql("DELETE FROM canteen_user.refresh_token WHERE user_id IN (" + userIds + ");"
+        + " DELETE FROM canteen_user.`user` WHERE id IN (" + userIds + ");");
     }
   }
 });
