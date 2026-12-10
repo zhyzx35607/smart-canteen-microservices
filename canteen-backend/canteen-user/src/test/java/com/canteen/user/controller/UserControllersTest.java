@@ -1,66 +1,40 @@
 package com.canteen.user.controller;
 
-import com.canteen.common.result.Result;
 import com.canteen.user.dto.*;
-import com.canteen.user.mapper.FavoriteDishMapper;
-import com.canteen.user.mapper.RefreshTokenMapper;
-import com.canteen.user.mapper.SavedMealItemMapper;
-import com.canteen.user.mapper.SavedMealMapper;
-import com.canteen.user.mapper.UserMapper;
 import com.canteen.user.service.AuthService;
 import com.canteen.user.service.UserProfileService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.redisson.api.RedissonClient;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest({AuthController.class, UserController.class})
 class UserControllersTest {
 
-    @Autowired
     private MockMvc mockMvc;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
-    @MockBean
     private AuthService authService;
 
-    @MockBean
     private UserProfileService userProfileService;
 
-    // Prevent MyBatis @MapperScan, RedissonConfig, RedisConfig from failing context load
-    @MockBean
-    private RefreshTokenMapper refreshTokenMapper;
-
-    @MockBean
-    private UserMapper userMapper;
-
-    @MockBean
-    private FavoriteDishMapper favoriteDishMapper;
-
-    @MockBean
-    private SavedMealMapper savedMealMapper;
-
-    @MockBean
-    private SavedMealItemMapper savedMealItemMapper;
-
-    @MockBean
-    private RedissonClient redissonClient;
-
-    @MockBean
-    private RedisConnectionFactory redisConnectionFactory;
+    @BeforeEach
+    void setUp() {
+        authService = mock(AuthService.class);
+        userProfileService = mock(UserProfileService.class);
+        mockMvc = MockMvcBuilders.standaloneSetup(
+                new AuthController(authService), new UserController(userProfileService)
+        ).build();
+    }
 
     @Test
     @DisplayName("POST /auth/register - 注册")

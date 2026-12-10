@@ -1,7 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 const apiBase = process.env.E2E_API_BASE_URL || "http://localhost:8080";
-const webBase = "http://127.0.0.1:5174";
+const webPort = process.env.E2E_WEB_PORT || "5174";
+const webBase = `http://127.0.0.1:${webPort}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -11,10 +12,10 @@ export default defineConfig({
   reporter: "list",
   use: { baseURL: webBase, browserName: "chromium", headless: true },
   webServer: {
-    command: "npm run dev -- --host 127.0.0.1 --port 5174 --strictPort",
+    command: `npm run dev -- --host 127.0.0.1 --port ${webPort} --strictPort`,
     url: webBase,
     timeout: 30_000,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && !process.env.E2E_WEB_PORT,
     env: { VITE_API_BASE: apiBase }
   }
 });
