@@ -111,6 +111,10 @@ public class OrderAgainService {
         int stockLeft = inventory.getStockLeft() == null ? 0 : Math.max(0, inventory.getStockLeft());
         var availabilityFrom = inventory.getAvailabilityFrom();
         var availabilityUntil = inventory.getAvailabilityUntil();
+        if (Boolean.FALSE.equals(inventory.getOnTodayMenu())) {
+            return new CurrentAvailability(0, false, availabilityFrom, availabilityUntil,
+                    "NOT_IN_TODAY_MENU", "当前菜单中没有该菜品");
+        }
         if (expectedMerchantId != null && dish.getMerchantId() != null
                 && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,

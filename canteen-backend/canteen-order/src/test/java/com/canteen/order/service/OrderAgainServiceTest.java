@@ -59,6 +59,7 @@ class OrderAgainServiceTest {
         currentInventory.setStockLeft(1);
         currentInventory.setAvailable(true);
         currentInventory.setSoldOut(false);
+        currentInventory.setOnTodayMenu(true);
         when(menuInventoryClient.getInventory(7L)).thenReturn(Result.success(currentInventory));
 
         var result = service().previewOrderAgain(42L, 91L);
@@ -102,6 +103,7 @@ class OrderAgainServiceTest {
         currentInventory.setStockLeft(0);
         currentInventory.setAvailable(true);
         currentInventory.setSoldOut(true);
+        currentInventory.setOnTodayMenu(true);
         when(menuInventoryClient.getInventory(8L)).thenReturn(Result.success(currentInventory));
 
         var result = service().previewOrderAgain(42L, 91L);
@@ -115,6 +117,45 @@ class OrderAgainServiceTest {
         assertFalse(item.getPriceChanged());
         verify(orderMapper, never()).insert(any());
         verify(orderItemMapper, never()).insert(any());
+    }
+
+    @Test
+    @DisplayName("复购预览区分未列入今日菜单与售罄")
+    void previewMarksDishMissingFromTodayMenu() {
+        Order order = new Order();
+        order.setId(91L);
+        order.setUserId(42L);
+        order.setMerchantId(2L);
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        OrderItem ordered = new OrderItem();
+        ordered.setId(7L);
+        ordered.setDishId(9L);
+        ordered.setDishNameSnapshot("酸辣土豆丝");
+        ordered.setUnitPrice(1200);
+        ordered.setQuantity(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(ordered));
+
+        MenuDishClient.DishInfo currentDish = new MenuDishClient.DishInfo();
+        currentDish.setId(9L);
+        currentDish.setMerchantId(2L);
+        currentDish.setName("酸辣土豆丝");
+        currentDish.setPriceCents(1200);
+        currentDish.setOnShelf(1);
+        when(menuDishClient.getDish(9L)).thenReturn(Result.success(currentDish));
+        MenuInventoryClient.InventoryInfo currentInventory = new MenuInventoryClient.InventoryInfo();
+        currentInventory.setStockLeft(0);
+        currentInventory.setAvailable(false);
+        currentInventory.setSoldOut(false);
+        currentInventory.setOnTodayMenu(false);
+        when(menuInventoryClient.getInventory(9L)).thenReturn(Result.success(currentInventory));
+
+        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
+
+        assertFalse(item.getAvailable());
+        assertEquals("NOT_IN_TODAY_MENU", item.getAvailabilityStatus());
+        assertEquals("当前菜单中没有该菜品", item.getReason());
+        assertEquals(0, item.getSelectedQuantity());
+        verify(orderMapper, never()).insert(any());
     }
 
     @Test

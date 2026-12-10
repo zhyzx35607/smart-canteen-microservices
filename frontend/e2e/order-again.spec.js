@@ -170,10 +170,14 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     });
     expect((await changedStock.json()).code).toBe(0);
 
-    await page.locator(`[data-order-again="${sourceOrderId}"]`).click();
     const normalLine = page.locator(`[data-again-dish="${normalDishId}"]`);
     const repricedLine = page.locator(`[data-again-dish="${changedPriceDishId}"]`);
     const soldOutLine = page.locator(`[data-again-dish="${soldOutDishId}"]`);
+    await page.locator(`[aria-label="订单 ${sourceOrderId} 明细再次购买"]`).click();
+    await expect(normalLine).toBeVisible();
+    await page.locator("[data-again-close]").click();
+    await expect(normalLine).toBeHidden();
+    await page.locator(`[aria-label="订单 ${sourceOrderId} 再来一单"]`).click();
     await expect(normalLine).toContainText(`当前价 ¥${(originalDishes[normalDishId].priceCents / 100).toFixed(2)} / 份`);
     await expect(normalLine).toContainText("规格：标准份");
     await expect(normalLine.locator("[data-again-qty]")).toHaveValue("2");

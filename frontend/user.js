@@ -688,7 +688,7 @@ function renderOrderItems(o) {
       ? preferenceSummary(declarationSnapshot).map(escapeHtml).join(" · ")
       : "下单时菜品声明信息未提供";
     return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${favoriteDishes.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small></div>`;
-  }).join("") + '</div>' + merchantLabelNotice();
+  }).join("") + `<div class="ab"><button class="bt bt-o bt-sm" type="button" data-order-again="${Number(o.id)}" aria-label="订单 ${Number(o.id)} 明细再次购买">🔁 从订单明细再次购买</button></div></div>` + merchantLabelNotice();
 }
 
 function showOrderConfirmation(order) {

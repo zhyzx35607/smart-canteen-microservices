@@ -31,7 +31,7 @@ public class InventoryService {
 
     public record InventoryView(long dishId, long merchantId, String dishName, int priceCents,
                                 int stockLeft, int currentStock, int threshold,
-                                boolean replenishmentSuggested, boolean soldOut, boolean available,
+                                boolean replenishmentSuggested, boolean soldOut, boolean available, boolean onTodayMenu,
                                 LocalTime availabilityFrom, LocalTime availabilityUntil) {}
 
     public record AdjustmentView(long id, Long operatorId, String operator, String action, String reason,
@@ -169,7 +169,7 @@ public class InventoryService {
     private InventoryView view(DailyMenuItem row, Dish dish) {
         if (dish == null) {
             return new InventoryView(row.getDishId(), 0, "", 0, value(row.getStockLeft()), value(row.getStockLeft()),
-                    0, false, Boolean.TRUE.equals(row.getSoldOut()), false,
+                    0, false, Boolean.TRUE.equals(row.getSoldOut()), false, true,
                     row.getAvailabilityFrom(), row.getAvailabilityUntil());
         }
         int stockLeft = value(row.getStockLeft());
@@ -181,7 +181,7 @@ public class InventoryService {
         boolean available = Integer.valueOf(1).equals(dish.getOnShelf()) && stockLeft > 0 && !soldOut && inWindow;
         return new InventoryView(row.getDishId(), dish.getMerchantId(), dish.getName(),
                 dish.getPriceCents() == null ? 0 : dish.getPriceCents(), stockLeft, stockLeft,
-                threshold, stockLeft <= threshold, soldOut, available,
+                threshold, stockLeft <= threshold, soldOut, available, true,
                 row.getAvailabilityFrom(), row.getAvailabilityUntil());
     }
 
@@ -189,7 +189,7 @@ public class InventoryService {
         int threshold = dish.getThreshold() == null ? 5 : dish.getThreshold();
         return new InventoryView(dish.getId(), dish.getMerchantId(), dish.getName(),
                 dish.getPriceCents() == null ? 0 : dish.getPriceCents(), 0, 0, threshold,
-                true, false, false, null, null);
+                true, false, false, false, null, null);
     }
 
     private static int value(Integer value) {
