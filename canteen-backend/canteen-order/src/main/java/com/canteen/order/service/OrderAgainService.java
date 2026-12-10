@@ -111,6 +111,10 @@ public class OrderAgainService {
         int stockLeft = inventory.getStockLeft() == null ? 0 : Math.max(0, inventory.getStockLeft());
         var availabilityFrom = inventory.getAvailabilityFrom();
         var availabilityUntil = inventory.getAvailabilityUntil();
+        if (!Integer.valueOf(1).equals(dish.getOnShelf())) {
+            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
+                    "NOT_ON_SALE", "菜品已停售");
+        }
         if (Boolean.FALSE.equals(inventory.getOnTodayMenu())) {
             return new CurrentAvailability(0, false, availabilityFrom, availabilityUntil,
                     "NOT_IN_TODAY_MENU", "当前菜单中没有该菜品");
@@ -119,10 +123,6 @@ public class OrderAgainService {
                 && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
                     "NOT_ON_SALE", "菜品已不属于原窗口");
-        }
-        if (!Integer.valueOf(1).equals(dish.getOnShelf())) {
-            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
-                    "NOT_ON_SALE", "菜品已停售");
         }
         if (Boolean.TRUE.equals(inventory.getSoldOut()) || stockLeft == 0) {
             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil, "SOLD_OUT", "今日已售罄");

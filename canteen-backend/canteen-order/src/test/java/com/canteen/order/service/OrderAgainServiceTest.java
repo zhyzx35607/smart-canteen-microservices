@@ -159,6 +159,45 @@ class OrderAgainServiceTest {
     }
 
     @Test
+    @DisplayName("已停售菜品优先提示下架，即使今日菜单也未收录")
+    void previewPrioritizesDiscontinuedStatusOverMissingTodayMenu() {
+        Order order = new Order();
+        order.setId(91L);
+        order.setUserId(42L);
+        order.setMerchantId(2L);
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        OrderItem ordered = new OrderItem();
+        ordered.setId(8L);
+        ordered.setDishId(10L);
+        ordered.setDishNameSnapshot("停售信息测试菜");
+        ordered.setUnitPrice(1200);
+        ordered.setQuantity(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(ordered));
+
+        MenuDishClient.DishInfo currentDish = new MenuDishClient.DishInfo();
+        currentDish.setId(10L);
+        currentDish.setMerchantId(2L);
+        currentDish.setName("停售信息测试菜");
+        currentDish.setPriceCents(1200);
+        currentDish.setOnShelf(0);
+        when(menuDishClient.getDish(10L)).thenReturn(Result.success(currentDish));
+        MenuInventoryClient.InventoryInfo currentInventory = new MenuInventoryClient.InventoryInfo();
+        currentInventory.setStockLeft(0);
+        currentInventory.setAvailable(false);
+        currentInventory.setSoldOut(false);
+        currentInventory.setOnTodayMenu(false);
+        when(menuInventoryClient.getInventory(10L)).thenReturn(Result.success(currentInventory));
+
+        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
+
+        assertFalse(item.getAvailable());
+        assertEquals("NOT_ON_SALE", item.getAvailabilityStatus());
+        assertEquals("菜品已停售", item.getReason());
+        assertEquals(0, item.getSelectedQuantity());
+        verify(orderMapper, never()).insert(any());
+    }
+
+    @Test
     @DisplayName("复购预览不能读取其他账号的历史订单")
     void previewHidesAnOrderOwnedByAnotherAccount() {
         when(orderMapper.selectOne(any())).thenReturn(null);

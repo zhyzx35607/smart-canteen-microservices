@@ -15,6 +15,7 @@ DIST_WAS_PRESENT=0
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
+SMOKE_SUBNET="${DIETARY_SMOKE_SUBNET:-10.254.0.0/24}"
 SERVICE_PIDS=()
 MENU_PID=""
 
@@ -151,6 +152,11 @@ services:
 volumes:
   nacos-data:
   mysql-data:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${SMOKE_SUBNET}
 EOF
 
 wait_for_url() {
@@ -273,7 +279,7 @@ wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "网�
 
 export E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT"
 export MYSQL_CONTAINER="${PROJECT}-mysql"
-export npm_config_cache="$RUN_DIR/npm-cache"
+export npm_config_cache="${NPM_CONFIG_CACHE:-$RUN_DIR/npm-cache}"
 export VITE_API_BASE="$E2E_API_BASE_URL"
 
 echo "正在安装前端依赖。"

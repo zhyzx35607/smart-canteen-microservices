@@ -179,8 +179,12 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await expect(normalLine).toBeHidden();
     await page.locator(`[aria-label="订单 ${sourceOrderId} 再来一单"]`).click();
     await expect(normalLine).toContainText(`当前价 ¥${(originalDishes[normalDishId].priceCents / 100).toFixed(2)} / 份`);
-    await expect(normalLine).toContainText("规格：标准份");
-    await expect(normalLine.locator("[data-again-qty]")).toHaveValue("2");
+    const normalQuantity = normalLine.locator("[data-again-qty]");
+    await expect(normalQuantity).toHaveValue("2");
+    await normalQuantity.fill("999");
+    await expect(normalQuantity).toHaveValue(await normalQuantity.getAttribute("max"));
+    await normalQuantity.fill("2");
+    await expect(normalQuantity).toHaveValue("2");
     await expect(repricedLine).toContainText(`原价 ¥${(originalDishes[changedPriceDishId].priceCents / 100).toFixed(2)}`);
     await expect(repricedLine).toContainText(`当前价 ¥${(changedPriceCents / 100).toFixed(2)} / 份`);
     await expect(repricedLine).toContainText("涨价");

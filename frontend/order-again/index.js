@@ -89,6 +89,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       const confirm = root.querySelector("[data-again-confirm]");
       confirm.disabled = state.added.length > 0 || !state.review.items.some(entry => !entry.removed && entry.selectedQuantity > 0);
       const line = root.querySelector(`[data-again-item="${Number(lineId)}"]`);
+      line.querySelector("[data-again-qty]").value = String(item.selectedQuantity);
       line.querySelector('[data-again-step="-1"]').disabled = item.selectedQuantity <= 0;
       line.querySelector('[data-again-step="1"]').disabled = item.selectedQuantity >= item.stockLeft;
       const remove = line.querySelector('[data-again-remove]');
