@@ -29,6 +29,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SavedMealService {
 
+    private static final int MAX_ITEM_QUANTITY = 100;
+
     private final SavedMealMapper savedMealMapper;
     private final SavedMealItemMapper savedMealItemMapper;
     private final MenuDailyMenuClient menuDailyMenuClient;
@@ -51,7 +53,11 @@ public class SavedMealService {
         requireUser(userId);
         Map<Long, Integer> quantities = new LinkedHashMap<>();
         for (SavedMealRequest.Item item : request.getItems()) {
-            quantities.merge(item.getDishId(), item.getQuantity(), Integer::sum);
+            int quantity = quantities.merge(item.getDishId(), item.getQuantity(), Integer::sum);
+            if (quantity > MAX_ITEM_QUANTITY) {
+                throw new BusinessException(ResultCode.USER_SAVED_MEAL_INVALID,
+                        "套餐中同一菜品的总数量不能超过 " + MAX_ITEM_QUANTITY + " 份");
+            }
         }
 
         SavedMeal savedMeal = new SavedMeal();

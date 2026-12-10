@@ -15,6 +15,7 @@ export function createSavedMeals({
       AVAILABLE: `可售 · 库存 ${Math.max(0, Number(item.stockLeft) || 0)}`,
       SOLD_OUT: "已售罄",
       NOT_ON_SALE: "今日未售卖",
+      NOT_ON_MENU: "今日菜单未提供",
       NOT_IN_TODAY_MENU: "今日菜单未提供",
       OUT_OF_SUPPLY_WINDOW: "当前不在售卖时段",
       WINDOW_CLOSED: "窗口当前未营业",
