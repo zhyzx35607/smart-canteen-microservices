@@ -89,6 +89,9 @@ class OrderServiceIntegrationTest {
     private OrderService orderService;
 
     @Autowired
+    private Clock clock;
+
+    @Autowired
     private OrderMapper orderMapper;
 
     @MockBean
@@ -133,7 +136,7 @@ class OrderServiceIntegrationTest {
         // Default: pickup code generation returns 1
         lenient().when(valueOperations.increment(anyString())).thenReturn(1L);
         MenuDailyClient.DailyMenuInfo menu = new MenuDailyClient.DailyMenuInfo();
-        menu.setBizDate(LocalDate.now());
+        menu.setBizDate(LocalDate.now(clock));
         menu.setSellStart(PICKUP_START);
         menu.setSellEnd(PICKUP_START.plusHours(1));
         lenient().when(menuDailyClient.getTodayMenu(anyLong())).thenReturn(Result.success(menu));

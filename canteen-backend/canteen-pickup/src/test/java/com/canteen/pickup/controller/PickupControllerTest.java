@@ -62,6 +62,7 @@ class PickupControllerTest {
     void testVerifyRequiresMerchantRole() throws Exception {
         mockMvc.perform(post("/pickups/verify")
                         .header("X-User-Role", "merchant")
+                .header("X-Merchant-Id", "100")
                         .contentType("application/json")
                         .content("{\"pickupCode\":\"C01000001\",\"counterId\":\"C01\"}"))
                 .andExpect(status().isOk())
