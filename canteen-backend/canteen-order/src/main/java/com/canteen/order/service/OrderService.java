@@ -428,6 +428,7 @@ public class OrderService {
                 .toList();
         requireSuccess(menuServiceClient.restore(stockRequest(order, stockItems)));
         orderMapper.updateById(order);
+        orderMapper.clearPickupCode(order.getId());
         afterCommit(() -> requireSuccess(pickupServiceClient.removePreparation(order.getCounterId(), order.getId())));
     }
 
