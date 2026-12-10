@@ -5,6 +5,7 @@ import { subscribeQueues } from "./common/realtime.js";
 import { etaDeadline, formatEta } from "./common/queue.js";
 import { createOrderAgain } from "./order-again/index.js";
 import { createFavoriteDishes } from "./favorite-dishes/index.js";
+import { createDishReviews, reviewDate, reviewSummaryText } from "./dish-reviews/index.js";
 import { formatWindowTime, renderWindowHours, windowCanAcceptOrders } from "./window-hours/student.js";
 import { renderStudentOrderProgress, renderStudentPickupCode, studentStatusLabel } from "./pickup-progress/student.js";
 
@@ -29,6 +30,9 @@ let pickupWindowVersion = 0;
 let ordersVersion = 0;
 let activeOrders = [];
 let lastConfirmedOrderId = null;
+let detailReviewDishId = null;
+let detailReviewPage = 1;
+let detailReviewLoadVersion = 0;
 const eta = new Map();
 const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var SM = 1; // 当前选中的商户
@@ -58,6 +62,7 @@ const favoriteDishes = createFavoriteDishes({
     document.getElementById("cart-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 });
+const dishReviews = createDishReviews(api);
 
 async function prepareOrderAgainMerchant(merchantId) {
   const id = Number(merchantId);
@@ -281,9 +286,149 @@ function nutritionFacts(dish) {
   return facts.map(([label, value, unit]) => `<div class="dish-fact"><strong>${label}</strong>${value == null ? "未提供" : `${escapeHtml(value)} ${unit}`}</div>`).join("");
 }
 
+function currentUserReviewEntries(data) {
+  const entries = Array.isArray(data?.currentUserReviews) ? [...data.currentUserReviews] : [];
+  const currentUserReview = data?.currentUserReview;
+  if (currentUserReview?.orderId && currentUserReview?.orderItemId
+      && !entries.some(review => Number(review.orderItemId) === Number(currentUserReview.orderItemId))) {
+    entries.push(currentUserReview);
+  }
+  return entries;
+}
+
+function renderReviewSection(dishId, data, page) {
+  const count = Number(data?.reviewCount) || 0;
+  const average = Number(data?.averageRating);
+  const rating = count ? (Number.isFinite(average) ? average.toFixed(1) : "0.0") : "—";
+  const reviews = Array.isArray(data?.reviews) ? data.reviews : [];
+  const ownReviews = currentUserReviewEntries(data);
+  const totalPages = Math.max(1, Math.ceil(count / 5));
+  const reviewCards = reviews.map(review => `<article class="dish-review-card">
+    <div class="dish-review-heading"><strong>${escapeHtml(review.nickname || review.userNickname || "食堂用户")}</strong><span>${Number(review.rating) || 0} 分</span></div>
+    <p>${escapeHtml(review.content || "")}</p>
+    <small>${escapeHtml(reviewDate(review.createdAt || review.updatedAt))}</small>
+  </article>`).join("");
+  const ownCards = ownReviews.map(review => `<article class="dish-review-own">
+    <div><strong>我的评价 · ${Number(review.rating) || 0} 分</strong><small>订单 #${Number(review.orderId)}</small></div>
+    <p>${escapeHtml(review.content || "")}</p>
+    <div class="dish-review-actions"><button class="bt bt-o bt-sm" type="button" onclick="showDishReviewEditor(${Number(review.orderId)},${Number(review.orderItemId)},'detail')">编辑</button>
+      <button class="bt bt-g bt-sm" type="button" onclick="deleteDishReview(${Number(review.orderId)},${Number(review.orderItemId)},${Number(dishId)})">删除</button></div>
+    <div class="dish-review-editor" data-review-editor data-order-id="${Number(review.orderId)}" data-order-item-id="${Number(review.orderItemId)}" data-dish-id="${Number(dishId)}" hidden></div>
+  </article>`).join("");
+  const pagination = totalPages > 1 ? `<div class="dish-review-pagination">
+    <button class="bt bt-o bt-sm" type="button" onclick="changeDishReviewPage(${Number(dishId)},${page - 1})" ${page <= 1 ? "disabled" : ""}>上一页</button>
+    <span>第 ${page} / ${totalPages} 页</span>
+    <button class="bt bt-o bt-sm" type="button" onclick="changeDishReviewPage(${Number(dishId)},${page + 1})" ${page >= totalPages ? "disabled" : ""}>下一页</button>
+  </div>` : "";
+  return `<section class="dish-review-section" aria-label="菜品评价">
+    <div class="dish-review-summary"><h3>菜品评价</h3><strong>★ ${rating}</strong><span>${count} 条评价</span></div>
+    ${count ? reviewCards : '<p class="dish-review-empty">暂无评价，欢迎分享你的用餐体验。</p>'}
+    ${pagination}
+    ${ownReviews.length ? `<div class="dish-review-own-list"><h4>我的评价</h4>${ownCards}</div>` : ""}
+  </section>`;
+}
+
+function reviewEditorHtml(review = null) {
+  const selectedRating = Number(review?.rating) || 5;
+  const options = [5, 4, 3, 2, 1].map(rating => `<option value="${rating}" ${rating === selectedRating ? "selected" : ""}>${rating} 分</option>`).join("");
+  return `<label>评分 <select data-review-rating>${options}</select></label>
+    <label>短评 <textarea data-review-content maxlength="200" placeholder="说说这道菜的口味和体验" required>${escapeHtml(review?.content || "")}</textarea></label>
+    <small>最多 200 字</small>
+    <div class="dish-review-actions"><button class="bt bt-p bt-sm" type="button" onclick="saveDishReview(${Number(review?.orderId || 0)},${Number(review?.orderItemId || 0)})">保存评价</button>
+      <button class="bt bt-o bt-sm" type="button" onclick="hideDishReviewEditor(this)">取消</button></div>`;
+}
+
+function ownReviewFor(orderId, orderItemId, dishId) {
+  return currentUserReviewEntries(dishReviews.peek(dishId))
+    .find(review => Number(review.orderId) === Number(orderId) && Number(review.orderItemId) === Number(orderItemId))
+    || null;
+}
+
+function showDishReviewEditor(orderId, orderItemId, source = "order") {
+  const editorSelector = `[data-review-editor][data-order-id="${Number(orderId)}"][data-order-item-id="${Number(orderItemId)}"]`;
+  const editor = source === "detail"
+    ? document.querySelector(`#dish-review-content ${editorSelector}`)
+    : [...document.querySelectorAll(`#order-list ${editorSelector}`)].find(element =>
+      element.closest(".oc")?.querySelector(".oi")?.textContent.trim() === `#${Number(orderId)}`);
+  const dishId = source === "detail"
+    ? Number(editor?.dataset.dishId)
+    : Number(activeOrders.find(order => Number(order.id) === Number(orderId))?.items?.find(item => Number(item.id) === Number(orderItemId))?.dishId);
+  if (!editor || !dishId) return;
+  const existing = ownReviewFor(orderId, orderItemId, dishId);
+  editor.innerHTML = reviewEditorHtml(existing ? { ...existing, orderId, orderItemId } : { orderId, orderItemId });
+  editor.hidden = false;
+  editor.querySelector("[data-review-rating]").focus();
+}
+
+function hideDishReviewEditor(button) {
+  const editor = button.closest("[data-review-editor]");
+  if (editor) editor.hidden = true;
+}
+
+async function changeDishReviewPage(dishId, page) {
+  const requestVersion = detailReviewLoadVersion;
+  const data = await dishReviews.load(dishId, page);
+  if (!data || detailReviewDishId !== Number(dishId) || requestVersion !== detailReviewLoadVersion) return;
+  detailReviewPage = page;
+  document.getElementById("dish-review-content").innerHTML = renderReviewSection(dishId, data, page);
+  updateMenuReviewSummary(dishId, data);
+}
+
+function updateMenuReviewSummary(dishId, data = dishReviews.peek(dishId)) {
+  const summary = document.querySelector(`[data-dish-review-summary="${Number(dishId)}"]`);
+  if (summary) summary.textContent = data ? reviewSummaryText(data) : "评价暂不可用";
+}
+
+function preloadDishReviewSummaries(dishes) {
+  const dishIds = [...new Set(dishes.map(dish => Number(dish.dishId)).filter(id => id > 0))];
+  Promise.all(dishIds.map(async dishId => {
+    const data = await dishReviews.load(dishId).catch(() => null);
+    updateMenuReviewSummary(dishId, data);
+  }));
+}
+
+async function refreshDishReviews(dishId) {
+  dishReviews.invalidate(dishId);
+  const data = await dishReviews.load(dishId, 1, { refresh: true });
+  if (!data) { toast("评价暂时无法刷新", "er"); return; }
+  updateMenuReviewSummary(dishId, data);
+  renderDishes();
+  if (activeOrders.length && CT === "orders") renderOrders(activeOrders);
+  if (detailReviewDishId === Number(dishId)) {
+    const page = Math.min(detailReviewPage, Math.max(1, Math.ceil((Number(data.reviewCount) || 0) / 5)));
+    await changeDishReviewPage(dishId, page);
+  }
+}
+
+async function saveDishReview(orderId, orderItemId) {
+  const editor = [...document.querySelectorAll("[data-review-editor]")].find(element =>
+    Number(element.dataset.orderId) === Number(orderId) && Number(element.dataset.orderItemId) === Number(orderItemId));
+  if (!editor) return;
+  const rating = Number(editor.querySelector("[data-review-rating]").value);
+  const content = editor.querySelector("[data-review-content]").value.trim();
+  if (rating < 1 || rating > 5 || !Number.isInteger(rating)) { toast("请选择 1 至 5 分", "er"); return; }
+  if (!content || content.length > 200) { toast("短评需填写 1 至 200 字", "er"); return; }
+  const dishId = Number(editor.dataset.dishId);
+  const existing = ownReviewFor(orderId, orderItemId, dishId);
+  const result = await dishReviews.save(orderId, orderItemId, { rating, content }, !!existing);
+  if (result.code !== 0) { toast(result.message || "评价保存失败", "er"); return; }
+  toast(existing ? "评价已修改" : "评价已发布");
+  await refreshDishReviews(dishId);
+}
+
+async function deleteDishReview(orderId, orderItemId, dishId) {
+  const result = await dishReviews.remove(orderId, orderItemId);
+  if (result.code !== 0) { toast(result.message || "评价删除失败", "er"); return; }
+  toast("评价已删除");
+  await refreshDishReviews(dishId);
+}
+
 function openDishDetails(id) {
   const dish = DISHES.find(entry => Number(entry.dishId) === Number(id));
   if (!dish) return;
+  detailReviewDishId = Number(id);
+  detailReviewPage = 1;
+  const loadVersion = ++detailReviewLoadVersion;
   const allergens = splitAllergens(dish.allergens);
   const ingredients = dishIngredients(dish);
   document.getElementById("dish-detail-content").innerHTML = `
@@ -299,12 +444,20 @@ function openDishDetails(id) {
     <div class="dish-facts">${nutritionFacts(dish)}</div>
     <h3>食材说明</h3>
     <p>${ingredients.length ? ingredients.map(escapeHtml).join("、") : "暂未提供"}</p>
+    <div id="dish-review-content" aria-live="polite"><p>正在加载评价…</p></div>
     ${favoriteDishes.favoriteButtonHtml(dish.dishId, SM, dish.dishName)}
     <button class="bt bt-p detail-action" type="button" onclick="closeDishDetails()">完成</button>`;
   document.getElementById("dish-detail-modal").classList.remove("hidden");
+  dishReviews.load(id, 1).then(data => {
+    if (!data || detailReviewDishId !== Number(id) || loadVersion !== detailReviewLoadVersion) return;
+    document.getElementById("dish-review-content").innerHTML = renderReviewSection(id, data, 1);
+    updateMenuReviewSummary(id, data);
+  });
 }
 
 function closeDishDetails() {
+  detailReviewLoadVersion++;
+  detailReviewDishId = null;
   document.getElementById("dish-detail-modal").classList.add("hidden");
 }
 
@@ -321,8 +474,11 @@ function switchTab(t) {
 
 // ===== 登录成功回调 =====
 function onLoginSuccess() {
+  const openDetailDishId = detailReviewDishId;
+  dishReviews.clear();
   if (CT === "menu") loadDishes();
   if (CT === "orders") loadOrders();
+  if (openDetailDishId !== null) openDishDetails(openDetailDishId);
   favoriteDishes.loadFavorites();
   if (CT === "profile") renderProfile();
 }
@@ -501,6 +657,7 @@ function renderDishes() {
       <div class="diet-badges">${allergenBadges(dish)}${dietaryBadges(dish)}</div>
       <p class="dish-declaration-notes">食材说明：${dishIngredients(dish).length ? dishIngredients(dish).map(escapeHtml).join("、") : "未提供"}</p>
       <div class="un">${dish.caloriesKcal == null ? "热量未提供" : `每份 ${escapeHtml(dish.caloriesKcal)} 千卡`}</div>
+      <p class="dish-review-menu-summary" data-dish-review-summary="${id}">${reviewSummaryText(dishReviews.peek(id))}</p>
       <button class="bt bt-o bt-sm detail-action" type="button" onclick="openDishDetails(${id})">营养与食材详情</button>
       ${favoriteDishes.favoriteButtonHtml(id, SM, dish.dishName)}
       <div class="qa">
@@ -510,6 +667,7 @@ function renderDishes() {
       </div>
     </article>`;
   }).join("") || '<p class="em">暂无符合条件的菜品</p>';
+  preloadDishReviewSummaries(dishes);
 }
 
 function addCart(id, delta) {
@@ -636,6 +794,14 @@ async function loadOrders() {
   };
   activeOrders = result.data.records.filter(matchesFilter);
   renderOrders(activeOrders);
+  const completedDishIds = [...new Set(activeOrders
+    .filter(order => ["COMPLETED", "PICKED_UP"].includes(order.status))
+    .flatMap(order => order.items || [])
+    .map(item => Number(item.dishId))
+    .filter(dishId => dishId > 0))];
+  await Promise.all(completedDishIds.map(dishId => dishReviews.load(dishId).catch(() => null)));
+  if (request !== ordersVersion || CT !== "orders") return;
+  renderOrders(activeOrders);
   renderCountdowns();
   await loadEstimates();
 }
@@ -687,7 +853,20 @@ function renderOrderItems(o) {
     const declaration = hasDeclarationSnapshot
       ? preferenceSummary(declarationSnapshot).map(escapeHtml).join(" · ")
       : "下单时菜品声明信息未提供";
-    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${favoriteDishes.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small></div>`;
+    const dishId = Number(it.dishId);
+    const orderId = Number(o.id);
+    const orderItemId = Number(it.id);
+    const isCompleted = ["COMPLETED", "PICKED_UP"].includes(o.status);
+    const review = isCompleted ? ownReviewFor(orderId, orderItemId, dishId) : null;
+    const reviewAction = isCompleted && dishId > 0 && orderItemId > 0
+      ? `<div class="order-dish-review">${review
+        ? `<small>我的评价 · ${Number(review.rating) || 0} 分：${escapeHtml(review.content || "")}</small>
+          <button class="bt bt-o bt-sm" type="button" onclick="showDishReviewEditor(${orderId},${orderItemId})">修改评价</button>
+          <button class="bt bt-g bt-sm" type="button" onclick="deleteDishReview(${orderId},${orderItemId},${dishId})">删除评价</button>`
+        : `<button class="bt bt-o bt-sm" type="button" onclick="showDishReviewEditor(${orderId},${orderItemId})">评价菜品</button>`}
+        <div class="dish-review-editor" data-review-editor data-order-id="${orderId}" data-order-item-id="${orderItemId}" data-dish-id="${dishId}" hidden></div></div>`
+      : "";
+    return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${favoriteDishes.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small>${reviewAction}</div>`;
   }).join("") + `<div class="ab"><button class="bt bt-o bt-sm" type="button" data-order-again="${Number(o.id)}" aria-label="订单 ${Number(o.id)} 明细再次购买">🔁 从订单明细再次购买</button></div></div>` + merchantLabelNotice();
 }
 
@@ -812,6 +991,7 @@ Object.assign(window, {
   orderOperation, openDishDetails, closeDishDetails, showProfileEdit, hideProfileEdit, saveProfile,
   saveProfilePreferences,
   copyPickupCode, hideOrderConfirmation,
+  showDishReviewEditor, hideDishReviewEditor, saveDishReview, deleteDishReview, changeDishReviewPage,
   onLogout() {
     ++menuVersion;
     ++ordersVersion;
@@ -822,6 +1002,7 @@ Object.assign(window, {
     activeOrders = [];
     orderAgain.clear();
     favoriteDishes.clear();
+    dishReviews.clear();
     eta.clear();
     renderCart();
     renderOrders([]);

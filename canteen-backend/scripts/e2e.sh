@@ -8,14 +8,19 @@ MYSQL_CONTAINER="${MYSQL_CONTAINER:-canteen-mysql}"
 RUN_ID="$(date +%s%N)"
 PASSWORD="Pre-${RUN_ID: -12}"
 PHONE="139$(printf '%08d' "$((RUN_ID % 100000000))")"
+OTHER_PHONE="138$(printf '%08d' "$((RUN_ID % 100000000))")"
 USER_ID=""
 USER_TOKEN=""
+OTHER_TOKEN=""
 MERCHANT_TOKEN=""
 READY_ORDER_ID=""
 CANCEL_ORDER_ID=""
 COMPLETED_ORDER_ID=""
 INVENTORY_SMOKE_ORDER_ID=""
 INVENTORY_SMOKE_STOCK=""
+REVIEW_ORDER_ID=""
+REVIEW_ITEM_ID=""
+REVIEW_CREATED=0
 
 if [[ -z "${MYSQL_PASSWORD:-}" ]]; then
   echo "MYSQL_PASSWORD must match the local Compose database password" >&2
@@ -60,6 +65,9 @@ cleanup() {
       api PUT "/api/order/orders/$order_id/cancel?reason=E2E%20cleanup" "$USER_TOKEN" >/dev/null 2>&1
     fi
   done
+  if [[ "$REVIEW_CREATED" == "1" && -n "$REVIEW_ORDER_ID" && -n "$REVIEW_ITEM_ID" && -n "$USER_TOKEN" ]]; then
+    api DELETE "/api/order/reviews/orders/$REVIEW_ORDER_ID/items/$REVIEW_ITEM_ID" "$USER_TOKEN" >/dev/null 2>&1
+  fi
   if [[ -n "$INVENTORY_SMOKE_STOCK" && -n "$MERCHANT_TOKEN" ]]; then
     api PUT /api/menu/inventory/3/quantity "$MERCHANT_TOKEN" \
       "{\"stockLeft\":$INVENTORY_SMOKE_STOCK,\"reason\":\"E2E cleanup\"}" >/dev/null 2>&1
@@ -168,6 +176,60 @@ if [[ "$(json_field "$LAST_RESPONSE" data.status)" != "COMPLETED" ]]; then
   exit 1
 fi
 
+COMPLETED_ITEM="$(python3 -c 'import json,sys; item=json.load(sys.stdin)["data"]["items"][0]; print(str(item["id"])+" "+str(item["dishId"]))' <<<"$LAST_RESPONSE")"
+read -r REVIEW_ITEM_ID REVIEW_DISH_ID <<<"$COMPLETED_ITEM"
+REVIEW_ORDER_ID="$READY_ORDER_ID"
+
+OTHER_PASSWORD="$PASSWORD"
+OTHER_REGISTER="$(curl -fsS -X POST "$BASE_URL/api/user/auth/register" \
+  -H 'Content-Type: application/json' \
+  -d "{\"phone\":\"$OTHER_PHONE\",\"password\":\"$OTHER_PASSWORD\",\"nickname\":\"评价查看用户\"}")"
+OTHER_TOKEN="$(json_field "$OTHER_REGISTER" data.accessToken)"
+
+api GET "/api/order/reviews/dishes/$REVIEW_DISH_ID?page=1&pageSize=5" "$OTHER_TOKEN"
+assert_code 0
+REVIEW_BASELINE="$(python3 -c 'import json,sys; data=json.load(sys.stdin)["data"]; print(data["reviewCount"], data["averageRating"])' <<<"$LAST_RESPONSE")"
+read -r REVIEW_BASELINE_COUNT REVIEW_BASELINE_AVERAGE <<<"$REVIEW_BASELINE"
+
+REVIEW_CREATED=1
+api POST "/api/order/reviews/orders/$REVIEW_ORDER_ID/items/$REVIEW_ITEM_ID" "$USER_TOKEN" \
+  '{"rating":5,"content":"份量适中，味道不错。"}'
+assert_code 0
+
+api GET "/api/order/reviews/dishes/$REVIEW_DISH_ID?page=1&pageSize=5" "$USER_TOKEN"
+assert_code 0
+if ! python3 -c 'import json,sys; data=json.load(sys.stdin)["data"]; review=data["currentUserReview"]; assert review is not None and review["rating"] == 5 and review["content"] == "份量适中，味道不错。"' <<<"$LAST_RESPONSE"; then
+  echo "评价人无法查看本人可编辑的评价。" >&2
+  exit 1
+fi
+
+api GET "/api/order/reviews/dishes/$REVIEW_DISH_ID?page=1&pageSize=5" "$OTHER_TOKEN"
+assert_code 0
+if ! python3 -c 'import json,math,sys; data=json.load(sys.stdin)["data"]; count=int(sys.argv[1]); average=float(sys.argv[2]); expected=(average*count+5)/(count+1); assert data["reviewCount"] == count+1 and abs(float(data["averageRating"])-expected) <= 0.06 and data["currentUserReview"] is None' "$REVIEW_BASELINE_COUNT" "$REVIEW_BASELINE_AVERAGE" <<<"$LAST_RESPONSE"; then
+  echo "另一用户未看到新评分汇总，或错误显示了本人编辑入口。" >&2
+  exit 1
+fi
+
+api PUT "/api/order/reviews/orders/$REVIEW_ORDER_ID/items/$REVIEW_ITEM_ID" "$USER_TOKEN" \
+  '{"rating":4,"content":"口感不错，味道清淡。"}'
+assert_code 0
+api GET "/api/order/reviews/dishes/$REVIEW_DISH_ID?page=1&pageSize=5" "$OTHER_TOKEN"
+assert_code 0
+if ! python3 -c 'import json,sys; data=json.load(sys.stdin)["data"]; count=int(sys.argv[1]); average=float(sys.argv[2]); expected=(average*count+4)/(count+1); assert data["reviewCount"] == count+1 and abs(float(data["averageRating"])-expected) <= 0.06 and data["currentUserReview"] is None' "$REVIEW_BASELINE_COUNT" "$REVIEW_BASELINE_AVERAGE" <<<"$LAST_RESPONSE"; then
+  echo "修改评价后，公开评分汇总未同步更新。" >&2
+  exit 1
+fi
+
+api DELETE "/api/order/reviews/orders/$REVIEW_ORDER_ID/items/$REVIEW_ITEM_ID" "$USER_TOKEN"
+assert_code 0
+api GET "/api/order/reviews/dishes/$REVIEW_DISH_ID?page=1&pageSize=5" "$OTHER_TOKEN"
+assert_code 0
+if ! python3 -c 'import json,math,sys; data=json.load(sys.stdin)["data"]; assert data["reviewCount"] == int(sys.argv[1]) and math.isclose(float(data["averageRating"]), float(sys.argv[2]), abs_tol=0.06) and data["currentUserReview"] is None' "$REVIEW_BASELINE_COUNT" "$REVIEW_BASELINE_AVERAGE" <<<"$LAST_RESPONSE"; then
+  echo "删除评价后，菜品评分汇总未恢复。" >&2
+  exit 1
+fi
+REVIEW_CREATED=0
+
 api POST /api/order/orders "$USER_TOKEN" "$(order_body "$PICKUP_WINDOW" 1 1)" "e2e-cancel-$RUN_ID"
 assert_code 0
 CANCEL_ORDER_ID="$(json_field "$LAST_RESPONSE" data.id)"
@@ -235,4 +297,5 @@ assert_code 0
 INVENTORY_SMOKE_STOCK=""
 
 echo "Placed, limited, substituted, queued, readied, and collected order #$READY_ORDER_ID ($PICKUP_CODE)."
+echo "已创建、修改并删除菜品 $REVIEW_DISH_ID 的评价，另一用户的评分汇总校验通过。"
 echo "A merchant sold-out adjustment refreshed the customer menu, rejected a new order, and preserved earlier orders."

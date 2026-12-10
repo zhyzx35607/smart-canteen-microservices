@@ -29,6 +29,7 @@ public class OrderVO {
 
     @Data
     public static class OrderItemVO {
+        private Long id;
         private Long dishId;
         private String dishNameSnapshot;
         private String ingredientsSnapshot;

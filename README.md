@@ -20,6 +20,7 @@
 - [窗口营业时间与临时暂停](#窗口营业时间与临时暂停)
 - [收藏常吃的菜](#收藏常吃的菜)
 - [历史订单复购](#历史订单复购)
+- [菜品评价](#菜品评价)
 - [快速开始 — 本地开发](#快速开始--本地开发)
 - [使用 IntelliJ IDEA 运行和测试](#使用-intellij-idea-运行和测试)
 - [K3S 集群部署](#k3s-集群部署)
@@ -44,6 +45,7 @@
   - 商家按星期维护多个当日营业时段，也可临时暂停接单；学生菜单与窗口详情展示今日状态和下一次营业时间，暂停期间保留购物车并拦截新订单，已成立订单照常处理
   - 顾客可从菜单卡片或菜品详情按账号收藏常吃的菜，在个人收藏页查看当前价格、窗口和供应状态，并将正在供应的菜加入现有购物车
   - 顾客可从个人订单列表或订单详情发起「再来一单」，核对历史菜品的当前菜单、价格和库存后，将可售菜品及选定数量加入现有购物车
+  - 顾客可从已完成订单评价实际购买的菜品，每个订单菜品保留一条本人可编辑、可删除的评分和短评；菜单与详情展示实时评分汇总和近期反馈
   - 网关层：JWT 校验与黑名单、IP/用户级 Redis 计数限流、Sentinel 路由级限流、WebSocket 代理
 - **工程实践**：幂等键、TraceId 全链路追踪、统一响应体与异常处理、服务间内部 Token 认证、MyBatis-Plus 软删除
 - **K3S 生产部署**：Kustomize 资源清单，Secret/ConfigMap 分离敏感配置，健康检查与 WebSocket 会话亲和性
@@ -112,6 +114,7 @@
 ├── dietary-menu/                    # 忌口菜单示例与真实服务验收步骤
 ├── order-again/                      # 历史订单复购示例与真实服务验收步骤
 ├── favorite-dishes/                  # 常点菜收藏说明与真实服务验收步骤
+├── dish-reviews/                     # 已完成订单菜品评价流程与接口说明
 ├── window-hours/                    # 窗口营业时间配置示例与联动验收说明
 ├── pickup-progress/                  # 出餐进度与按取餐码领取的真实服务冒烟脚本
 ├── scripts/load_test_flash_sale.py
@@ -268,6 +271,20 @@ bash scripts/smoke-favorite-dishes.sh
 例如，历史订单里有麻婆豆腐 2 份、回锅肉 1 份和水煮鱼 1 份：当前仍可售的麻婆豆腐按 2 份预选；若回锅肉现价由 ¥22.00 调整为 ¥24.68，预览会列出新旧价格并按现价加购；若水煮鱼已售罄，则显示售罄原因且不允许加购。确认后购物车只包含已选的可售菜，用户仍需在购物车核对总价并通过原结算按钮提交新订单。
 
 历史订单复购接口为 `GET /api/order/orders/{id}/again`。复购验收示例、规格字段、接口说明和真实服务浏览器冒烟命令见 [`order-again/`](order-again/README.md)。旧订单中未记录规格的明细兼容映射到「标准份」；复购提交时会校验用户选择的当前规格、价格和库存。使用 C01 示例菜品启动真实服务并验证预览、购物车及新订单保存，可从仓库根目录运行 `bash scripts/smoke-order-again.sh`；环境要求和清理行为见下方[真实复购冒烟说明](#7-运行收藏与订单复购冒烟脚本)。
+
+### 菜品评价
+
+顾客在「我的订单」打开状态为「已完成」的订单，可对其中实际购买的菜品提交 1–5 星评分和不超过 200 字的短评。同一订单中的同一道菜只能有一条本人评价，提交后可修改或删除。未完成、非本人订单或不属于该订单的菜品不能评价。
+
+菜单卡片显示菜品平均分和评价数。菜品详情展示平均分、有效评价数、分页短评及当前登录用户对该菜的评价；没有评价时会明确显示暂无评价。公开详情允许未登录浏览，登录后可看到本人编辑入口。查询结果中的 `currentUserReviews` 是当前用户对该菜的评价列表，每项包含 `orderId`、`orderItemId`、评分和短评；未登录或尚无本人评价时为空数组。修改和删除后，汇总直接按当前有效评价重新计算。
+
+接口由订单服务提供。`GET /api/order/reviews/dishes/{dishId}?page=1&pageSize=5` 返回汇总、短评页和本人评价；已完成订单的评价通过 `POST`、`PUT` 或 `DELETE /api/order/reviews/orders/{orderId}/items/{orderItemId}` 新建、修改或删除。写入请求体为 `{"rating":5,"content":"味道不错"}`，写入需要登录。完整交互和真实订单验收见 [`dish-reviews/README.md`](dish-reviews/README.md)。
+
+本地 Java 服务和用户端的启动步骤见[本地快速开始](#快速开始--本地开发)。在已有本地演示环境中运行真实 API 冒烟，它会创建、支付并核销订单，然后验证评价新增、修改、另一用户查看汇总和删除：
+
+```bash
+MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://localhost:8080
+```
 
 ### 菜品配料、过敏原与忌口筛选
 
@@ -431,7 +448,7 @@ cd canteen-backend
 mvn clean package -DskipTests
 ```
 
-已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表），以及用户服务 V003 迁移。V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 在 `canteen_user` 创建收藏表，并初始化其他字段和表。以下命令从仓库根目录执行：
+已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、菜单服务 V007（增加窗口营业时段和临时暂停表）、用户服务 V003，以及订单服务 V006（创建菜品评价表）。订单服务 V006 需在原有订单结构 V005 之后、启动订单服务之前执行。V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化收藏表、评价表及其他字段和表，无需另外执行这些迁移。以下命令从仓库根目录执行：
 
 ```bash
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
@@ -442,6 +459,9 @@ docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_user \
   < canteen-backend/canteen-user/src/main/resources/db/V003__user_favorite_dish.sql
+
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
+  < canteen-backend/canteen-order/src/main/resources/db/V006__dish_review.sql
 ```
 
 ### 4. 启动服务
@@ -669,6 +689,10 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | GET | `/api/order/orders` | 我的订单列表（分页） |
 | GET | `/api/order/orders/{id}` | 订单详情 |
 | GET | `/api/order/orders/{id}/again` | 按当前售价和库存预览历史订单复购 |
+| GET | `/api/order/reviews/dishes/{dishId}` | 查询菜品评分汇总、分页短评和当前用户评价 |
+| POST | `/api/order/reviews/orders/{orderId}/items/{orderItemId}` | 对本人已完成订单中的菜品新增评价 |
+| PUT | `/api/order/reviews/orders/{orderId}/items/{orderItemId}` | 修改本人对该订单菜品的评价 |
+| DELETE | `/api/order/reviews/orders/{orderId}/items/{orderItemId}` | 删除本人对该订单菜品的评价 |
 | GET | `/api/user/favorites` | 查询当前账号的常点菜 |
 | PUT | `/api/user/favorites/{dishId}` | 收藏菜品（JSON 提供 `merchantId`） |
 | DELETE | `/api/user/favorites/{dishId}` | 取消收藏 |

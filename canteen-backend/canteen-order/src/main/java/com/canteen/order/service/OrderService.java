@@ -606,6 +606,7 @@ public class OrderService {
             result.setItems(items.stream().map(item -> {
                 var itemVO = new OrderVO.OrderItemVO();
                 BeanUtil.copyProperties(item, itemVO);
+                itemVO.setId(item.getId());
                 return itemVO;
             }).toList());
         }

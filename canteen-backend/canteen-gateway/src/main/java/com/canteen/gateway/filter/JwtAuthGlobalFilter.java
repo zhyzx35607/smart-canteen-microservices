@@ -54,6 +54,8 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
         String path = request.getURI().getPath();
         HttpMethod method = request.getMethod();
         boolean merchantAction = requiresMerchant(path, method);
+        boolean publicReviewRead = HttpMethod.GET.equals(method)
+                && path.matches("/api/order/reviews/dishes/\\d+/?");
 
         if (!merchantAction && isWhitelisted(path)) {
             return java.util.Optional.of(request);
@@ -62,6 +64,7 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
         // 提取 Token
         String authHeader = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            if (publicReviewRead) return java.util.Optional.of(request);
             log.warn("Missing or invalid Authorization header, path={}", path);
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
             return java.util.Optional.empty();
