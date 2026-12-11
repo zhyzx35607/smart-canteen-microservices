@@ -3,10 +3,11 @@ import { expect, test } from "@playwright/test";
 
 const apiBase = process.env.E2E_API_BASE_URL || "http://localhost:8080";
 const mysqlContainer = process.env.MYSQL_CONTAINER || "canteen-mysql";
-const dishIds = [1, 2, 3];
+const dishIds = [1, 2, 3, 8];
 const normalDishId = 1;
 const changedPriceDishId = 2;
 const soldOutDishId = 3;
+const unlistedDishId = 8;
 const merchantId = 1;
 const changedPriceCents = 2468;
 
@@ -57,6 +58,18 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     expect(inventory?.code).toBe(0);
     originalInventory[id] = inventory.data;
   }
+  const originalMenuItem = mysql(`
+    SELECT i.id, i.daily_menu_id, i.dish_id, i.stock_init, i.stock_left,
+           DATE_FORMAT(i.created_at, '%Y-%m-%d %H:%i:%s'), i.stock_adjustment, i.sold_out,
+           COALESCE(DATE_FORMAT(i.availability_from, '%H:%i:%s'), 'NULL'),
+           COALESCE(DATE_FORMAT(i.availability_until, '%H:%i:%s'), 'NULL'),
+           DATE_FORMAT(i.updated_at, '%Y-%m-%d %H:%i:%s')
+    FROM canteen_menu.daily_menu_item i
+    JOIN canteen_menu.daily_menu m ON m.id = i.daily_menu_id
+    WHERE i.dish_id = ${unlistedDishId} AND m.merchant_id = ${merchantId}
+      AND m.biz_date = CURDATE() AND m.deleted_at IS NULL
+  `).split("\t");
+  expect(originalMenuItem, "缺席菜单场景需要先有菜品 8 的今日菜单行").toHaveLength(11);
   const pickupResult = await (await request.get(
     `${apiBase}/api/order/orders/pickup-windows?merchantId=${merchantId}`
   )).json();
@@ -115,7 +128,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
         await dishCard(id).locator(".qa button").last().click();
       }
     }
-    await expect(page.locator("#cart-count")).toHaveText("4");
+    await expect(page.locator("#cart-count")).toHaveText("5");
     await page.locator("#pickup-window").selectOption(pickupSlot.value);
     const sourceResponse = page.waitForResponse(response =>
       response.url().endsWith("/api/order/orders") && response.request().method() === "POST"
@@ -136,6 +149,8 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     });
     expect(paidSourceResult.data.paidAt).toBeTruthy();
 
+    mysql(`DELETE FROM canteen_menu.daily_menu_item WHERE id=${Number(originalMenuItem[0])}`);
+
     const updatedDish = { ...originalDishes[changedPriceDishId], priceCents: changedPriceCents };
     const changedPrice = await request.put(`${apiBase}/api/menu/dishes/${changedPriceDishId}`, {
       headers: auth(merchantToken),
@@ -151,6 +166,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     const normalLine = page.locator(`[data-again-dish="${normalDishId}"]`);
     const repricedLine = page.locator(`[data-again-dish="${changedPriceDishId}"]`);
     const soldOutLine = page.locator(`[data-again-dish="${soldOutDishId}"]`);
+    const unlistedLine = page.locator(`[data-again-dish="${unlistedDishId}"]`);
     await page.locator(`[aria-label="订单 ${sourceOrderId} 明细再次购买"]`).click();
     await expect(normalLine).toBeVisible();
     await page.locator("[data-again-close]").click();
@@ -169,6 +185,9 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await expect(repricedLine.locator("[data-again-qty]")).toHaveValue("1");
     await expect(soldOutLine).toContainText("今日已售罄");
     await expect(soldOutLine.locator("[data-again-qty]")).toHaveValue("0");
+    await expect(unlistedLine).toContainText("当前菜单中没有该菜品");
+    await expect(unlistedLine.locator("[data-again-qty]")).toHaveValue("0");
+    await expect(unlistedLine.locator("[data-again-qty]")).toBeDisabled();
     await soldOutLine.locator("[data-again-remove]").click();
     await expect(soldOutLine).toContainText("已从本次复购移除");
     const expectedTotal = Number(originalDishes[normalDishId].priceCents) * 2 + changedPriceCents;
@@ -184,6 +203,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await expect(page.locator("#cart-items")).toContainText("麻婆豆腐 × 2");
     await expect(page.locator("#cart-items")).toContainText("回锅肉 × 1");
     await expect(page.locator("#cart-items")).not.toContainText("水煮鱼 × 1");
+    await expect(page.locator("#cart-items")).not.toContainText("花生香辣鸡 × 1");
     await expect(page.locator("#cart-total")).toHaveText((expectedTotal / 100).toFixed(2));
     const ordersAfterAddingToCart = await (await request.get(`${apiBase}/api/order/orders?page=1&size=20`, {
       headers: auth(diner.accessToken)
@@ -210,6 +230,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       ])
     });
     expect(checkoutResult.data.items.map(item => Number(item.dishId))).not.toContain(soldOutDishId);
+    expect(checkoutResult.data.items.map(item => Number(item.dishId))).not.toContain(unlistedDishId);
     const ordersAfterCheckout = await (await request.get(`${apiBase}/api/order/orders?page=1&size=20`, {
       headers: auth(diner.accessToken)
     })).json();
@@ -222,11 +243,26 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
         }).catch(() => {});
       }
     }
+    mysql(`
+      INSERT INTO canteen_menu.daily_menu_item
+        (id, daily_menu_id, dish_id, stock_init, stock_left, created_at, stock_adjustment,
+         sold_out, availability_from, availability_until, updated_at)
+      VALUES (${Number(originalMenuItem[0])}, ${Number(originalMenuItem[1])}, ${Number(originalMenuItem[2])},
+        ${Number(originalMenuItem[3])}, ${Number(originalMenuItem[4])}, '${originalMenuItem[5]}',
+        ${Number(originalMenuItem[6])}, ${Number(originalMenuItem[7])},
+        ${originalMenuItem[8] === "NULL" ? "NULL" : `'${originalMenuItem[8]}'`},
+        ${originalMenuItem[9] === "NULL" ? "NULL" : `'${originalMenuItem[9]}'`}, '${originalMenuItem[10]}')
+      ON DUPLICATE KEY UPDATE stock_init=VALUES(stock_init), stock_left=VALUES(stock_left),
+        created_at=VALUES(created_at), stock_adjustment=VALUES(stock_adjustment),
+        sold_out=VALUES(sold_out), availability_from=VALUES(availability_from),
+        availability_until=VALUES(availability_until), updated_at=VALUES(updated_at)
+    `);
     if (merchantToken) {
       for (const id of dishIds) {
         await request.put(`${apiBase}/api/menu/dishes/${id}`, {
           headers: auth(merchantToken), data: originalDishes[id]
         }).catch(() => {});
+        if (id === unlistedDishId) continue;
         await request.put(`${apiBase}/api/menu/inventory/${id}/quantity`, {
           headers: auth(merchantToken),
           data: { stockLeft: Number(originalInventory[id].stockLeft), reason: `${reasonTag}-恢复库存` }
