@@ -315,6 +315,13 @@ export function createSavedMeals({
     });
   }
 
+  function snapshotReview(review) {
+    return new Map(planReview(review).map(plan => [Number(plan.item.dishId), {
+      quantity: plan.quantity,
+      priceCents: plan.dish?.priceCents ?? null
+    }]));
+  }
+
   function reviewTotal(review) {
     return planReview(review).reduce((sum, plan) => sum + Number(plan.dish?.priceCents || 0) * plan.quantity, 0);
   }
@@ -388,7 +395,7 @@ export function createSavedMeals({
       });
       state.edit = null;
       state.review = { meal, dishes, items, windowOpen, adding: false, planned: new Map() };
-      state.review.planned = new Map(planReview(state.review).map(plan => [Number(plan.item.dishId), plan.quantity]));
+      state.review.planned = snapshotReview(state.review);
       render();
     } finally {
       state.pending.delete(mealId);
@@ -399,7 +406,7 @@ export function createSavedMeals({
     const item = state.review?.items.find(entry => Number(entry.dishId) === Number(dishId));
     if (!item) return;
     item.selectedDishId = selectedDishId ? Number(selectedDishId) : "";
-    state.review.planned = new Map(planReview(state.review).map(plan => [Number(plan.item.dishId), plan.quantity]));
+    state.review.planned = snapshotReview(state.review);
     render();
   }
 
@@ -424,15 +431,23 @@ export function createSavedMeals({
     review.windowOpen = windowOpen;
     const plans = planReview(review);
     const changedItems = plans.filter(plan => {
-      const before = Number(review.planned.get(Number(plan.item.dishId)) || 0);
-      return before > 0 && plan.quantity < before;
+      const before = review.planned.get(Number(plan.item.dishId)) || { quantity: 0, priceCents: null };
+      const currentPrice = plan.dish?.priceCents ?? null;
+      const quantityChanged = plan.quantity !== before.quantity;
+      const priceChanged = plan.quantity > 0 && (currentPrice == null || before.priceCents == null
+        ? currentPrice !== before.priceCents
+        : Number(currentPrice) !== Number(before.priceCents));
+      return quantityChanged || priceChanged;
     });
     if (!windowOpen || changedItems.length) {
-      changedItems.forEach(plan => { plan.item.selectedDishId = ""; });
+      changedItems.forEach(plan => {
+        const before = review.planned.get(Number(plan.item.dishId));
+        if (plan.quantity < Number(before?.quantity || 0)) plan.item.selectedDishId = "";
+      });
       review.adding = false;
-      review.planned = new Map(planReview(review).map(plan => [Number(plan.item.dishId), plan.quantity]));
+      review.planned = snapshotReview(review);
       render();
-      toast(windowOpen ? "菜品库存已变化，已刷新状态，请重新确认" : "窗口当前未营业，无法加入购物车", "er");
+      toast(windowOpen ? "菜品库存或价格已变化，已刷新状态，请重新确认" : "窗口当前未营业，无法加入购物车", "er");
       return;
     }
     const selected = planReview(review).filter(plan => plan.quantity > 0);
@@ -443,7 +458,7 @@ export function createSavedMeals({
       if (!dish || !isDishAvailable(dish) || quantityLeft < plan.quantity) {
         plan.item.selectedDishId = "";
         review.adding = false;
-        review.planned = new Map(planReview(review).map(entry => [Number(entry.item.dishId), entry.quantity]));
+        review.planned = snapshotReview(review);
         render();
         toast("菜品库存已变化，已刷新状态，请重新确认", "er");
         return;
