@@ -9,6 +9,7 @@ const changedDishId = 2;
 const otherUserDishId = 3;
 const merchantId = 1;
 const changedPriceCents = 2468;
+const cartPriceCents = 1579;
 const alwaysOpenPeriods = Array.from({ length: 7 }, (_, index) => ({
   dayOfWeek: index + 1,
   openTime: "00:00",
@@ -99,6 +100,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
   const reasonTag = `favorite-smoke-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   let merchantToken;
   let originalWindowConfig;
+  let restoreMenuItem;
   let diner;
   let otherDiner;
   let merchant;
@@ -181,8 +183,8 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await otherPage.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
     await otherPage.goto("/user.html");
     await login(otherPage, otherDiner);
-    await otherPage.locator('[data-tab="profile"]').click();
-    await expect(otherPage.locator("#favorite-list")).toContainText("还没有收藏菜品");
+    await otherPage.locator('[data-tab="favorites"]').click();
+    await expect(otherPage.locator("#favorite-page-list")).toContainText("还没有收藏菜品");
     await otherPage.locator('[data-tab="menu"]').click();
     await favoriteFromMenuCard(otherPage, otherUserDishId);
     const otherFavorites = await (await request.get(`${apiBase}/api/user/favorites`, {
@@ -190,23 +192,23 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     })).json();
     expect(otherFavorites.code).toBe(0);
     expect(otherFavorites.data.map(item => Number(item.dishId))).toEqual([otherUserDishId]);
-    await otherPage.locator('[data-tab="profile"]').click();
-    await expect(otherPage.locator("#favorite-list [data-favorite-card]")).toHaveCount(1);
-    await expect(otherPage.locator(`#favorite-list [data-favorite-card="${otherUserDishId}"]`)).toBeVisible();
+    await otherPage.locator('[data-tab="favorites"]').click();
+    await expect(otherPage.locator("#favorite-page-list [data-favorite-card]")).toHaveCount(1);
+    await expect(otherPage.locator(`#favorite-page-list [data-favorite-card="${otherUserDishId}"]`)).toBeVisible();
     await otherPage.reload();
-    await otherPage.locator('[data-tab="profile"]').click();
-    await expect(otherPage.locator(`#favorite-list [data-favorite-card="${otherUserDishId}"]`)).toBeVisible();
+    await otherPage.locator('[data-tab="favorites"]').click();
+    await expect(otherPage.locator(`#favorite-page-list [data-favorite-card="${otherUserDishId}"]`)).toBeVisible();
 
     await page.locator("#btn-login-out").click();
     await expect(page.locator("#btn-login-out")).toHaveText("登录");
     await page.reload();
     await login(page, diner);
-    await page.locator('[data-tab="profile"]').click();
-    const changedCard = page.locator(`#favorite-list [data-favorite-card="${changedDishId}"]`);
+    await page.locator('[data-tab="favorites"]').click();
+    const changedCard = page.locator(`#favorite-page-list [data-favorite-card="${changedDishId}"]`);
     await expect(changedCard).toBeVisible();
     await expect(changedCard.locator(".favorite-dish-meta").first()).toContainText(/\([^)]+\)/);
     await expect(changedCard).toContainText(`当前价格 ¥${(originalDishes[changedDishId].priceCents / 100).toFixed(2)}`);
-    await expect(page.locator(`#favorite-list [data-favorite-card="${otherUserDishId}"]`)).toHaveCount(0);
+    await expect(page.locator(`#favorite-page-list [data-favorite-card="${otherUserDishId}"]`)).toHaveCount(0);
 
     const changedDish = { ...originalDishes[changedDishId], priceCents: changedPriceCents };
     const priceUpdate = await request.put(`${apiBase}/api/menu/dishes/${changedDishId}`, {
@@ -220,7 +222,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     expect((await soldOut.json()).code).toBe(0);
 
     await page.locator('[data-tab="menu"]').click();
-    await page.locator('[data-tab="profile"]').click();
+    await page.locator('[data-tab="favorites"]').click();
     await expect(changedCard).toContainText(`当前价格 ¥${(changedPriceCents / 100).toFixed(2)}`);
     await expect(changedCard).toContainText("已售罄");
     await expect(changedCard.locator(`[data-favorite-add="${changedDishId}"]`)).toBeDisabled();
@@ -230,12 +232,12 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     });
     expect((await unlisted.json()).code).toBe(0);
     await page.locator('[data-tab="menu"]').click();
-    await page.locator('[data-tab="profile"]').click();
+    await page.locator('[data-tab="favorites"]').click();
     await expect(changedCard).toContainText("当前未售卖");
     await expect(changedCard.locator(`[data-favorite-add="${changedDishId}"]`)).toBeDisabled();
 
-    const availableCard = page.locator(`#favorite-list [data-favorite-card="${availableDishId}"]`);
-    const availableOnly = page.locator("#favorite-list [data-favorite-available-only]");
+    const availableCard = page.locator(`#favorite-page-list [data-favorite-card="${availableDishId}"]`);
+    const availableOnly = page.locator("#favorite-page-list [data-favorite-available-only]");
     await availableOnly.check();
     await expect(changedCard).toHaveCount(0);
     await expect(availableCard).toBeVisible();
@@ -261,7 +263,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
       availabilityStatus: "WINDOW_CLOSED"
     });
     await page.locator('[data-tab="menu"]').click();
-    await page.locator('[data-tab="profile"]').click();
+    await page.locator('[data-tab="favorites"]').click();
     await expect(availableCard).toContainText("窗口当前未营业");
     await expect(availableCard.locator(`[data-favorite-add="${availableDishId}"]`)).toBeDisabled();
 
@@ -271,16 +273,54 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     });
     expect((await resumedWindow.json()).code).toBe(0);
     await page.locator('[data-tab="menu"]').click();
-    await page.locator('[data-tab="profile"]').click();
+    await page.locator('[data-tab="favorites"]').click();
     await expect(availableCard).toContainText("可售");
+    const cartPriceUpdate = await request.put(`${apiBase}/api/menu/dishes/${availableDishId}`, {
+      headers: auth(merchantToken),
+      data: { ...originalDishes[availableDishId], priceCents: cartPriceCents }
+    });
+    expect((await cartPriceUpdate.json()).code).toBe(0);
+    await page.locator("#tab-favorites [data-favorite-refresh]").click();
+    await expect(availableCard).toContainText(`当前价格 ¥${(cartPriceCents / 100).toFixed(2)}`);
     await availableCard.locator(`[data-favorite-add="${availableDishId}"]`).click();
     await expect(page.locator("#cart-count")).toHaveText("1");
     const cartItem = page.locator("#cart-items .cart-review-item");
     await expect(cartItem).toHaveCount(1);
     await expect(cartItem.locator(".cn")).toHaveText(`${originalDishes[availableDishId].dishName} × 1`);
-    await expect(cartItem.locator(".cp")).toHaveText(`¥${(originalDishes[availableDishId].priceCents / 100).toFixed(2)}`);
-    await expect(page.locator("#cart-total")).toHaveText((originalDishes[availableDishId].priceCents / 100).toFixed(2));
+    await expect(cartItem.locator(".cp")).toHaveText(`¥${(cartPriceCents / 100).toFixed(2)}`);
+    await expect(page.locator("#cart-total")).toHaveText((cartPriceCents / 100).toFixed(2));
+
+    const menuItemValues = mysql(`
+      SELECT CONCAT_WS(',', i.id, i.daily_menu_id, i.dish_id, i.stock_init, i.stock_left,
+        QUOTE(i.created_at), i.stock_adjustment, i.sold_out,
+        IFNULL(QUOTE(i.availability_from), 'NULL'), IFNULL(QUOTE(i.availability_until), 'NULL'), QUOTE(i.updated_at))
+      FROM canteen_menu.daily_menu_item i JOIN canteen_menu.daily_menu m ON m.id=i.daily_menu_id
+      WHERE m.biz_date=CURDATE() AND m.merchant_id=${merchantId} AND i.dish_id=${availableDishId}
+    `);
+    expect(menuItemValues).not.toBe("");
+    restoreMenuItem = `INSERT INTO canteen_menu.daily_menu_item
+      (id, daily_menu_id, dish_id, stock_init, stock_left, created_at, stock_adjustment,
+       sold_out, availability_from, availability_until, updated_at) VALUES (${menuItemValues})`;
+    mysql(`DELETE i FROM canteen_menu.daily_menu_item i
+      JOIN canteen_menu.daily_menu m ON m.id=i.daily_menu_id
+      WHERE m.biz_date=CURDATE() AND m.merchant_id=${merchantId} AND i.dish_id=${availableDishId}`);
+
+    // 收藏页仍显示旧供应快照，加购时必须重新查询今日菜单。
+    await expect(availableCard.locator(`[data-favorite-add="${availableDishId}"]`)).toBeEnabled();
+    await availableCard.locator(`[data-favorite-add="${availableDishId}"]`).click();
+    await expect(availableCard).toContainText("今日未供应");
+    await expect(availableCard.locator(`[data-favorite-add="${availableDishId}"]`)).toBeDisabled();
+    await expect(page.locator("#cart-count")).toHaveText("1");
+    await expect(cartItem.locator(".cn")).toHaveText(`${originalDishes[availableDishId].dishName} × 1`);
+    const withdrawnFavorites = await (await request.get(`${apiBase}/api/user/favorites`, {
+      headers: auth(diner.accessToken)
+    })).json();
+    expect(withdrawnFavorites.code).toBe(0);
+    expect(withdrawnFavorites.data.find(item => Number(item.dishId) === availableDishId)).toMatchObject({
+      available: false, availabilityStatus: "NOT_ON_MENU", currentPriceCents: cartPriceCents
+    });
   } finally {
+    if (restoreMenuItem) mysql(restoreMenuItem);
     if (merchantToken) {
       if (originalWindowConfig) {
         await request.put(`${apiBase}/api/menu/merchants/${merchantId}/window-hours`, {
