@@ -167,6 +167,13 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     const repricedLine = page.locator(`[data-again-dish="${changedPriceDishId}"]`);
     const soldOutLine = page.locator(`[data-again-dish="${soldOutDishId}"]`);
     const unlistedLine = page.locator(`[data-again-dish="${unlistedDishId}"]`);
+    const existingNormalQuantity = 1;
+    const reorderedNormalQuantity = 2;
+    const mergedNormalQuantity = existingNormalQuantity + reorderedNormalQuantity;
+    const normalDishPrice = Number(originalDishes[normalDishId].priceCents);
+    await dishCard(normalDishId).locator(".qa button").last().click();
+    await expect(page.locator("#cart-count")).toHaveText(String(existingNormalQuantity));
+    await expect(page.locator("#cart-items")).toContainText(`麻婆豆腐 × ${existingNormalQuantity}`);
     await page.locator(`[aria-label="订单 ${sourceOrderId} 明细再次购买"]`).click();
     await expect(normalLine).toBeVisible();
     await page.locator("[data-again-close]").click();
@@ -190,8 +197,9 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await expect(unlistedLine.locator("[data-again-qty]")).toBeDisabled();
     await soldOutLine.locator("[data-again-remove]").click();
     await expect(soldOutLine).toContainText("已从本次复购移除");
-    const expectedTotal = Number(originalDishes[normalDishId].priceCents) * 2 + changedPriceCents;
-    await expect(page.locator("#order-again-total-value")).toHaveText(`¥${(expectedTotal / 100).toFixed(2)}`);
+    const reorderPreviewTotal = normalDishPrice * reorderedNormalQuantity + changedPriceCents;
+    const expectedTotal = normalDishPrice * mergedNormalQuantity + changedPriceCents;
+    await expect(page.locator("#order-again-total-value")).toHaveText(`¥${(reorderPreviewTotal / 100).toFixed(2)}`);
 
     const ordersBeforeConfirm = await (await request.get(`${apiBase}/api/order/orders?page=1&size=20`, {
       headers: auth(diner.accessToken)
@@ -200,7 +208,8 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await page.locator("[data-again-confirm]").click();
     await expect(page.locator("#order-again-added")).toContainText("麻婆豆腐 × 2");
     await expect(page.locator("#order-again-added")).toContainText("回锅肉 × 1");
-    await expect(page.locator("#cart-items")).toContainText("麻婆豆腐 × 2");
+    await expect(page.locator("#cart-count")).toHaveText(String(mergedNormalQuantity + 1));
+    await expect(page.locator("#cart-items")).toContainText(`麻婆豆腐 × ${mergedNormalQuantity}`);
     await expect(page.locator("#cart-items")).toContainText("回锅肉 × 1");
     await expect(page.locator("#cart-items")).not.toContainText("水煮鱼 × 1");
     await expect(page.locator("#cart-items")).not.toContainText("花生香辣鸡 × 1");
@@ -225,12 +234,25 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       paidCents: 0,
       paidAt: null,
       items: expect.arrayContaining([
-        expect.objectContaining({ dishId: normalDishId, quantity: 2, unitPrice: originalDishes[normalDishId].priceCents }),
+        expect.objectContaining({ dishId: normalDishId, quantity: mergedNormalQuantity, unitPrice: originalDishes[normalDishId].priceCents }),
         expect.objectContaining({ dishId: changedPriceDishId, quantity: 1, unitPrice: changedPriceCents })
       ])
     });
     expect(checkoutResult.data.items.map(item => Number(item.dishId))).not.toContain(soldOutDishId);
     expect(checkoutResult.data.items.map(item => Number(item.dishId))).not.toContain(unlistedDishId);
+    const savedOrder = mysql(`
+      SELECT user_id, status, total_cents, paid_cents
+      FROM canteen_order.orders WHERE id=${reorderOrderId}
+    `).split("\t");
+    expect(savedOrder).toEqual([String(diner.userId), "CREATED", String(expectedTotal), "0"]);
+    const savedItems = mysql(`
+      SELECT dish_id, quantity, unit_price FROM canteen_order.order_item
+      WHERE order_id=${reorderOrderId} ORDER BY dish_id
+    `).split("\n").map(row => row.split("\t"));
+    expect(savedItems).toEqual([
+      [String(normalDishId), String(mergedNormalQuantity), String(originalDishes[normalDishId].priceCents)],
+      [String(changedPriceDishId), "1", String(changedPriceCents)]
+    ]);
     const ordersAfterCheckout = await (await request.get(`${apiBase}/api/order/orders?page=1&size=20`, {
       headers: auth(diner.accessToken)
     })).json();
