@@ -129,4 +129,32 @@ class FavoriteServiceTest {
             assertThat(view.getReason()).isEqualTo("今日未供应");
         });
     }
+
+    @Test
+    void listKeepsFavoriteUnavailableWhenMerchantWasRemoved() {
+        FavoriteDish favorite = new FavoriteDish();
+        favorite.setUserId(42L);
+        favorite.setDishId(7L);
+        favorite.setMerchantId(3L);
+        when(favoriteDishMapper.selectList(any())).thenReturn(List.of(favorite));
+
+        MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
+        dish.setId(7L);
+        dish.setMerchantId(3L);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(7L)).thenReturn(Result.success(dish));
+
+        MenuInventoryClient.InventoryInfo inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setStockLeft(5);
+        inventory.setAvailable(true);
+        inventory.setOnTodayMenu(true);
+        when(menuInventoryClient.getInventory(7L)).thenReturn(Result.success(inventory));
+        when(menuMerchantClient.getMerchant(3L)).thenReturn(Result.success(null));
+
+        assertThat(favoriteService.listFavorites(42L)).singleElement().satisfies(view -> {
+            assertThat(view.getAvailable()).isFalse();
+            assertThat(view.getAvailabilityStatus()).isEqualTo("WINDOW_CLOSED");
+            assertThat(view.getReason()).isEqualTo("窗口已下线");
+        });
+    }
 }

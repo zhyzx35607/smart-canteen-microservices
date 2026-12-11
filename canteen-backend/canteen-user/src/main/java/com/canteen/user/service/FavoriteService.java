@@ -92,9 +92,12 @@ public class FavoriteService {
         MenuDishClient.DishInfo dish = getDish(favorite.getDishId());
         CurrentAvailability availability = currentAvailability(dish, favorite.getMerchantId());
         MenuMerchantClient.MerchantInfo merchant = getMerchant(favorite.getMerchantId());
-        if (availability.available() && !isWindowAcceptingOrders(favorite.getMerchantId())) {
-            availability = new CurrentAvailability(availability.stockLeft(), false, availability.availabilityFrom(),
-                    availability.availabilityUntil(), "WINDOW_CLOSED", "窗口当前未营业或暂停接单");
+        if (availability.available()) {
+            String unavailableReason = merchant == null ? "窗口已下线" : "窗口当前未营业或暂停接单";
+            if (merchant == null || !isWindowAcceptingOrders(favorite.getMerchantId())) {
+                availability = new CurrentAvailability(availability.stockLeft(), false, availability.availabilityFrom(),
+                        availability.availabilityUntil(), "WINDOW_CLOSED", unavailableReason);
+            }
         }
 
         FavoriteVO response = new FavoriteVO();

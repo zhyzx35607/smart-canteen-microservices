@@ -120,6 +120,8 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
         toast(result.message || "收藏操作失败", "er");
         return;
       }
+      // Ignore any older list request that was still in flight when this change completed.
+      ++state.request;
       if (favorite) state.items = state.items.filter(item => Number(item.dishId) !== id);
       else if (result.data) state.items = [...state.items.filter(item => Number(item.dishId) !== id), result.data];
       else {
