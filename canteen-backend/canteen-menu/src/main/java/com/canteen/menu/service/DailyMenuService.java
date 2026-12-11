@@ -196,7 +196,10 @@ public class DailyMenuService {
     }
 
     private boolean matchesAll(Set<String> declared, Set<String> requested, Map<String, Set<String>> aliases) {
-        return requested.stream().allMatch(value -> matchesAny(declared, Set.of(value), aliases));
+        return requested.stream().allMatch(value -> {
+            Set<String> values = aliases.getOrDefault(value, Set.of(value));
+            return declared.stream().anyMatch(values::contains);
+        });
     }
 
     private boolean matchesAny(Set<String> declared, Set<String> requested, Map<String, Set<String>> aliases) {

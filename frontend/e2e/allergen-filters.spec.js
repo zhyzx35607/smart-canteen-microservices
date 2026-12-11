@@ -49,13 +49,24 @@ function menuResponse(page, allergen) {
   });
 }
 
+function dietaryMenuResponse(page, tag) {
+  return page.waitForResponse(response => {
+    if (!response.url().includes("/api/menu/daily?")) return false;
+    const query = new URL(response.url()).searchParams;
+    return query.get("dietaryTags") === tag
+      && !query.has("excludedAllergens")
+      && query.get("includeUnknownAllergens") === "false";
+  });
+}
+
 test("商家维护多种过敏原后，学生可按过敏原筛选、查看成分、结算前复核并下单保存声明快照", async ({ browser, request }) => {
   test.setTimeout(120_000);
   const run = Date.now();
   const dishes = [
-    { label: "花生菜", name: `过敏原烟测花生菜 ${run}`, ingredients: "鸡肉、花生、辣椒、酱油（过敏原筛选烟测）", allergens: "花生", commonAllergen: "花生" },
-    { label: "芝麻菜", name: `过敏原烟测芝麻菜 ${run}`, ingredients: "牛肉、芝麻、芒果、米饭（过敏原筛选烟测）", allergens: "芝麻,芒果", customAllergen: "芝麻、芒果" },
-    { label: "安全菜", name: `过敏原烟测安全菜 ${run}`, ingredients: "米饭、鸡肉、西兰花（过敏原筛选烟测）", allergens: "" }
+    { label: "花生菜", name: `过敏原烟测花生菜 ${run}`, ingredients: "鸡肉、花生、辣椒、酱油（过敏原筛选烟测）", allergens: "花生", dietaryTags: "", commonAllergen: "花生" },
+    { label: "芝麻菜", name: `过敏原烟测芝麻菜 ${run}`, ingredients: "牛肉、芝麻、芒果、米饭（过敏原筛选烟测）", allergens: "芝麻,芒果", dietaryTags: "", customAllergen: "芝麻、芒果" },
+    { label: "安全菜", name: `过敏原烟测安全菜 ${run}`, ingredients: "米饭、鸡肉、西兰花（过敏原筛选烟测）", allergens: "", dietaryTags: "" },
+    { label: "素食菜", name: `过敏原烟测素食菜 ${run}`, ingredients: "菌菇、豆腐、米饭（饮食偏好筛选烟测）", allergens: "大豆", dietaryTags: "vegetarian", commonAllergen: "大豆" }
   ];
   let merchant;
   let diner;
@@ -124,6 +135,7 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
       await merchantPage.locator("#df-price").fill("1780");
       await merchantPage.locator("#df-merchant").selectOption("1");
       await merchantPage.locator("#df-ingredients").fill(dish.ingredients);
+      await merchantPage.locator("#df-dietary-tags").fill(dish.dietaryTags);
       if (dish.commonAllergen) await merchantPage.locator(`[data-common-allergen="${dish.commonAllergen}"]`).check();
       if (dish.customAllergen) await merchantPage.locator("#df-allergens").fill(dish.customAllergen);
       await merchantPage.locator("#df-allergen-info-provided").setChecked(true);
@@ -144,7 +156,10 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
 
       const persisted = await (await request.get(`${apiBase}/api/menu/dishes/${dish.id}`)).json();
       expect(persisted.code).toBe(0);
-      expect(persisted.data).toMatchObject({ name: dish.name, ingredients: dish.ingredients, allergens: dish.allergens, allergenInfoProvided: true });
+      expect(persisted.data).toMatchObject({
+        name: dish.name, ingredients: dish.ingredients, allergens: dish.allergens,
+        dietaryTags: dish.dietaryTags, allergenInfoProvided: true
+      });
     }
 
     const preparedMenu = await (await request.get(`${apiBase}/api/menu/daily?merchantId=1`)).json();
@@ -152,6 +167,7 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
     expect(preparedMenu.data?.id, "今日菜单 ID 应与烟测准备的菜单一致").toBe(dailyMenuId);
     const preparedDishIds = preparedMenu.data.items.map(item => Number(item.dishId));
     for (const dish of dishes) expect(preparedDishIds).toContain(dish.id);
+    expect(preparedMenu.data.items.find(item => Number(item.dishId) === dishes[3].id).dietaryTags).toBe("vegetarian");
 
     const editedDish = dishes[0];
     const editedIngredients = `${editedDish.ingredients}、编辑保存回显确认`;
@@ -197,6 +213,7 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
     await expect(cardFor(editedDish)).toContainText("含大豆");
     await expect(cardFor(dishes[1])).toContainText("含芝麻");
     await expect(cardFor(dishes[1])).toContainText("含芒果");
+    await expect(cardFor(dishes[3]).locator(".diet-badges")).toContainText("素食");
     await cardFor(dishes[0]).getByRole("button", { name: "营养与食材详情" }).click();
     const details = dinerPage.locator("#dish-detail-content");
     await expect(details).toContainText("商户声明含有：花生、大豆");
@@ -254,6 +271,26 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
     await expect(cardFor(dishes[1])).toHaveCount(0);
     await expect(cardFor(dishes[2])).toBeVisible();
 
+    const vegetarianFilteredResponse = dietaryMenuResponse(dinerPage, "vegetarian");
+    await dinerPage.locator('[data-allergen-filter="芒果"]').uncheck();
+    await dinerPage.locator('[data-dietary-filter="vegetarian"]').check();
+    const vegetarianFiltered = await (await vegetarianFilteredResponse).json();
+    expect(vegetarianFiltered.code).toBe(0);
+    const vegetarianResultIds = vegetarianFiltered.data.items.map(item => Number(item.dishId));
+    expect(vegetarianResultIds).toContain(dishes[3].id);
+    for (const dish of dishes.slice(0, 3)) expect(vegetarianResultIds).not.toContain(dish.id);
+    const vegetarianCard = cardFor(dishes[3]);
+    await expect(vegetarianCard).toBeVisible();
+    await expect(cardFor(dishes[1])).toHaveCount(0);
+    await expect(vegetarianCard.locator(".diet-badges")).toContainText("素食");
+    await vegetarianCard.getByRole("button", { name: "营养与食材详情" }).click();
+    await expect(details).toContainText(dishes[3].ingredients);
+    await expect(details.locator(".diet-badges")).toContainText("素食");
+    await expect(details).toContainText("商户声明含有：大豆");
+    await details.getByRole("button", { name: "完成" }).click();
+    await vegetarianCard.locator('.qa button[aria-label^="添加"]').click();
+    await expect(dinerPage.locator("#cart-items")).toContainText(dishes[3].name);
+
     await expect(dinerPage.locator("#pickup-window")).toBeEnabled({ timeout: 30_000 });
     const pickupWindows = await (await request.get(
       `${apiBase}/api/order/orders/pickup-windows?merchantId=1`
@@ -272,16 +309,28 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
     expect(order.code).toBe(0);
     orderId = Number(order.data.id);
     expect(orderId).toBeGreaterThan(0);
-    expect(order.data.items).toEqual([expect.objectContaining({
-      dishId: dishes[2].id,
-      quantity: 1,
-      ingredientsSnapshot: dishes[2].ingredients,
-      allergensSnapshot: "",
-      allergenInfoProvidedSnapshot: true
-    })]);
+    expect(order.data.items).toHaveLength(2);
+    expect(order.data.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        dishId: dishes[2].id,
+        quantity: 1,
+        ingredientsSnapshot: dishes[2].ingredients,
+        allergensSnapshot: "",
+        allergenInfoProvidedSnapshot: true
+      }),
+      expect.objectContaining({
+        dishId: dishes[3].id,
+        quantity: 1,
+        ingredientsSnapshot: dishes[3].ingredients,
+        allergensSnapshot: "大豆",
+        dietaryTagsSnapshot: "vegetarian",
+        allergenInfoProvidedSnapshot: true
+      })
+    ]));
     const orderCard = dinerPage.locator("#order-list .oc").filter({ hasText: `#${orderId}` });
     await expect(orderCard).toContainText(`食材：${dishes[2].ingredients}`);
     await expect(orderCard).toContainText("商户已声明未标注过敏原");
+    await expect(orderCard).toContainText(`下单时商户声明：饮食标签：${dishes[3].dietaryTags}`);
   } finally {
     await merchantContext?.close().catch(() => {});
     await dinerContext?.close().catch(() => {});

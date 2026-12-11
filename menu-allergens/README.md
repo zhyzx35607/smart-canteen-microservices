@@ -1,6 +1,6 @@
 # 菜品过敏原维护与筛选
 
-本功能让商家在现有菜品维护流程中填写配料和过敏原声明，让学生在当日菜单中排除已标注的过敏原，并在菜品详情与购物车入口再次查看信息。筛选结果仍走现有购物车、结算和下单流程。
+本功能让商家在现有菜品维护流程中填写配料、过敏原声明和饮食标签，让学生按避开项及素食、纯素、无麸质、无乳制品等偏好筛选当日可点菜品，并在菜品卡片、详情与购物车入口查看商户提供的信息。偏好可在「我的」中设置并保存在当前设备，也可直接在今日菜单调整；筛选结果仍走现有购物车、结算和下单流程。
 
 实现接在现有菜品服务与点餐前端：商家维护入口见 [`frontend/merchant.html`](../frontend/merchant.html) 和 [`frontend/merchant.js`](../frontend/merchant.js)，学生筛选、详情、购物车和订单展示见 [`frontend/user.html`](../frontend/user.html) 和 [`frontend/user.js`](../frontend/user.js)。
 
@@ -8,8 +8,8 @@
 
 | 场景 | 前端入口与动作 | 网关接口 | 服务端落点 |
 |------|----------------|----------|------------|
-| 商家新增或编辑声明 | `merchant.html` 菜品表单填写 `#df-ingredients`、选择 `[data-common-allergen]` 并设置 `#df-allergen-info-provided`；`merchant.js` 保存 | `POST /api/menu/dishes`、`PUT /api/menu/dishes/{id}`，提交 `ingredients`、`allergens`、`allergenInfoProvided` | `canteen-menu` 的 `DishController` / `DishService`；字段迁移见 `canteen-backend/canteen-menu/src/main/resources/db/V006__declared_allergens.sql` |
-| 学生按标签过滤今日菜单 | `user.html` 的过敏原勾选项及“其他过敏原”；`user.js` 的 `loadDishes()` 请求后再由 `filteredDishes()` 同步更新页面 | `GET /api/menu/daily?merchantId=…&excludedAllergens=…&includeUnknownAllergens=false` | `canteen-menu` 的 `DailyMenuController` / `DailyMenuService`；从当日已发布菜单取当前可售菜品，排除命中项及默认隐藏的未知声明项 |
+| 商家新增或编辑声明 | `merchant.html` 菜品表单填写 `#df-ingredients`、选择 `[data-common-allergen]` 并设置 `#df-allergen-info-provided`；`merchant.js` 保存 | `POST /api/menu/dishes`、`PUT /api/menu/dishes/{id}`，提交 `ingredients`、`allergens`、`allergenInfoProvided`、`dietaryTags` | `canteen-menu` 的 `DishController` / `DishService`；字段迁移见 `canteen-backend/canteen-menu/src/main/resources/db/V006__declared_allergens.sql` |
+| 学生按标签过滤今日菜单 | `user.html` 的过敏原与饮食偏好勾选项；「我的」页可保存同一组偏好；`user.js` 的 `loadDishes()` 发送筛选参数 | `GET /api/menu/daily?merchantId=…&dietaryTags=vegetarian&excludedAllergens=花生&includeUnknownAllergens=false` | `canteen-menu` 的 `DailyMenuController` / `DailyMenuService`；从当日已发布菜单过滤标签，排除过敏原命中项及默认隐藏的未知声明项 |
 | 查看菜品及下单前复核 | 菜品卡片、`openDishDetails()` 详情和 `renderCart()` 结算区展示商家填写的成分与声明状态 | 菜品信息来自上述当日菜单响应；无需另一个过敏原推断接口 | `user.js` 只展示服务端菜品声明，不根据菜名推断 |
 | 创建订单并查看下单快照 | `placeOrder()` 提交菜品 ID、数量、商户和取餐时段；“我的订单”由 `renderOrderItems()` 展示下单时声明 | `POST /api/order/orders`；随后 `GET /api/order/orders?page=1&size=50` | `canteen-order` 的 `OrderService.placeOrder()` 读取点餐时菜品声明并写入订单明细快照；字段迁移见 `canteen-backend/canteen-order/src/main/resources/db/V005__dietary_order_item_snapshot.sql` |
 
@@ -17,28 +17,29 @@
 
 ## 商家维护
 
-登录商家端并打开「菜品管理」，新增或编辑菜品时填写「食材与配料说明」，勾选已核对过敏原信息，再选择花生、牛奶、鸡蛋、麸质、大豆、甲壳类等常见项；其他过敏原可在自定义栏填写，多个标签用逗号分隔。
+登录商家端并打开「菜品管理」，新增或编辑菜品时填写「食材与配料说明」，勾选已核对过敏原信息，再选择花生、牛奶、鸡蛋、麸质、大豆、甲壳类等常见项；其他过敏原可在自定义栏填写，多个标签用逗号分隔。「饮食标签」填写菜品符合的标签，例如 `vegetarian`、`vegan`、`gluten-free`、`dairy-free`，也接受页面展示的中文标签（素食、纯素、无麸质、无乳制品）。标签由商家声明，系统不会从配料推断。
 
 - 已核对且没有需要声明的过敏原：勾选核对项，过敏原列表留空。
 - 尚未核对或无法提供信息：不要勾选核对项，学生端会显示「过敏原信息未提供」。
 - 有过敏原：勾选核对项并标注对应标签。系统只展示商家提交的声明，不会根据菜名推断。
 
-菜品创建和修改仍使用 `POST /api/menu/dishes`、`PUT /api/menu/dishes/{id}`；字段为 `ingredients`、`allergens` 和 `allergenInfoProvided`。保存后可在菜品列表复核，再按原流程发布当日菜单。
+菜品创建和修改仍使用 `POST /api/menu/dishes`、`PUT /api/menu/dishes/{id}`；字段为 `ingredients`、`allergens`、`allergenInfoProvided` 和 `dietaryTags`。保存后可在菜品列表复核，再按原流程发布当日菜单。
 
 ## 学生筛选与查看
 
-学生在「今日菜单」勾选要避开的常见过敏原，也可填写与商家自定义标注相同的标签。筛选读取当前商户的当日菜单，不会把已下架的菜品从完整菜品目录重新加入结果。选中至少一项过敏原时，默认排除命中标签的菜品及未提供过敏原信息的菜品；需要查看未知菜品时，可启用「也显示过敏原信息未提供的菜品」。
+学生可在「我的」页设置偏好，也可在「今日菜单」即时调整要避开的常见过敏原、自定义过敏原，以及素食、纯素、无麸质、无乳制品标签。偏好保存在当前浏览器设备，无需登录，并会同步到菜单筛选项。选择多个饮食标签时，菜品必须同时带有全部所选标签；过敏原与饮食偏好条件会一起生效。筛选读取当前商户的当日菜单，不会把已下架的菜品从完整菜品目录重新加入结果。选中至少一项过敏原时，默认排除命中标签的菜品及未提供过敏原信息的菜品；需要查看未知菜品时，可启用「也显示过敏原信息未提供的菜品」。
 
 筛选通过现有菜单接口完成，例如：
 
 ```bash
 curl --get 'http://localhost:8080/api/menu/daily' \
   --data-urlencode 'merchantId=1' \
+  --data-urlencode 'dietaryTags=vegetarian' \
   --data-urlencode 'excludedAllergens=花生,芝麻' \
   --data-urlencode 'includeUnknownAllergens=false'
 ```
 
-菜品卡片、详情和购物车会继续展示配料与声明状态。符合筛选的菜品可直接加入购物车并按原流程结算；服务端仍负责最终售卖状态、库存和下单校验。
+`dietaryTags` 可传 `vegetarian`、`vegan`、`gluten-free`、`dairy-free` 中的一项或多项，多个值用逗号分隔；服务端会按菜品已声明标签匹配。菜单卡片、详情和购物车会继续展示配料、过敏原声明状态和饮食标签。符合筛选的菜品可直接加入购物车并按原流程结算；服务端仍负责最终售卖状态、库存和下单校验。
 
 商家声明不代表没有未列出的过敏原，也不能保证避免厨房交叉接触。筛选用于帮助点餐前查看已提供的信息，不构成医疗保证。
 
@@ -50,7 +51,7 @@ curl --get 'http://localhost:8080/api/menu/daily' \
 bash scripts/smoke-menu-allergens.sh
 ```
 
-脚本会启动隔离的基础设施和 Java 服务，通过商家页面录入并保存示例菜品，再通过学生页面对比多种过敏原筛选结果、查看详情并加购。完整验收还会在结算前检查成分声明、选择有余量的取餐时段下单，再从订单记录核对服务端保存的下单快照。退出时会清理本次启动的 Compose 容器和数据卷。依赖、可选本机 Nacos/RocketMQ 配置及启动命令见[根目录 README 的功能说明](../README.md#菜品配料过敏原与忌口筛选)。真实浏览器用例见 [`frontend/e2e/allergen-filters.spec.js`](../frontend/e2e/allergen-filters.spec.js)。
+脚本会启动隔离的基础设施和 Java 服务，通过商家页面录入并保存带不同过敏原与饮食标签的示例菜品，再通过学生页面对比多种过敏原和饮食偏好筛选结果、查看卡片及详情提示并加购。完整验收还会在结算前检查成分声明、选择有余量的取餐时段下单，再从订单记录核对服务端保存的下单快照。退出时会清理本次启动的 Compose 容器和数据卷。依赖、可选本机 Nacos/RocketMQ 配置及启动命令见[根目录 README 的功能说明](../README.md#菜品配料过敏原与忌口筛选)。真实浏览器用例见 [`frontend/e2e/allergen-filters.spec.js`](../frontend/e2e/allergen-filters.spec.js)。
 
 ## 手动复现前后端完整流程
 

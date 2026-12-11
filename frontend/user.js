@@ -255,6 +255,12 @@ function includesAny(values, aliases) {
   return values.some(value => aliases.some(alias => value.toLocaleLowerCase().includes(alias.toLocaleLowerCase())));
 }
 
+function matchesDietaryPreference(tags, preference) {
+  const aliases = new Set((DIETARY_ALIASES[preference] || [preference])
+    .map(alias => alias.trim().toLocaleLowerCase()));
+  return tags.some(tag => aliases.has(tag.trim().toLocaleLowerCase()));
+}
+
 function filteredDishes() {
   const query = document.getElementById("dish-search").value.trim().toLocaleLowerCase();
   const inStock = document.getElementById("dish-available").checked;
@@ -273,7 +279,7 @@ function filteredDishes() {
       && (!inStock || isDishAvailable(dish))
       && !excludedAllergens.some(allergen => includesAny(allergens, ALLERGEN_ALIASES[allergen] || [allergen]))
       && (!unknownAllergens || !excludedAllergens.length || document.getElementById("include-unknown-allergens").checked)
-      && dietaryPreferences.every(preference => includesAny(tags, DIETARY_ALIASES[preference] || [preference]))
+      && dietaryPreferences.every(preference => matchesDietaryPreference(tags, preference))
       && (!Number.isFinite(calorieLimit) || (dish.caloriesKcal != null && Number(dish.caloriesKcal) <= calorieLimit))
       && (!Number.isFinite(proteinMinimum) || (dish.proteinGrams != null && Number(dish.proteinGrams) >= proteinMinimum));
   });
