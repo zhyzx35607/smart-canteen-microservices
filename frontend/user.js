@@ -494,6 +494,7 @@ function switchTab(t) {
 function onLoginSuccess() {
   const openDetailDishId = detailReviewDishId;
   dishReviews.clear();
+  favoriteDishes.clear();
   if (CT === "menu") loadDishes();
   if (CT === "orders") loadOrders();
   if (openDetailDishId !== null) openDishDetails(openDetailDishId);
