@@ -1,13 +1,309 @@
-.saved-meals-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1rem}
-.saved-meals-heading h2{margin:0}
-.saved-meal-card{padding:1rem 0;border-top:1px solid var(--b)}
-.saved-meal-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem}
-.saved-meal-heading h4{margin:0;font-size:1rem}
-.saved-meal-heading p{margin:.2rem 0 0;color:var(--tl);font-size:.85rem}
-.saved-meal-items{display:grid;gap:.65rem;list-style:none;padding:0;margin:.8rem 0}
-.saved-meal-item{padding:.65rem .75rem;background:#faf8f5;border-radius:8px;font-size:.86rem}
-.saved-meal-prices{margin-top:.2rem;color:var(--tl)}
-.saved-meal-price-changed{color:#a24a00}
-.saved-meal-status{margin-top:.2rem;color:#9b3c30}
-.saved-meal-status.is-available{color:#247346}
-.saved-meal-card>button{width:100%}
+.saved-meals-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.saved-meals-heading h2 {
+  margin: 0;
+}
+
+.saved-meal-card {
+  padding: 1rem 0;
+  border-top: 1px solid var(--b);
+  scroll-margin-top: 1rem;
+}
+
+.saved-meal-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.saved-meal-heading h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.saved-meal-heading p {
+  margin: .2rem 0 0;
+  color: var(--tl);
+  font-size: .85rem;
+}
+
+.saved-meal-items {
+  display: grid;
+  gap: .65rem;
+  list-style: none;
+  padding: 0;
+  margin: .8rem 0;
+}
+
+.saved-meal-item {
+  padding: .65rem .75rem;
+  border-radius: 8px;
+  background: #faf8f5;
+  font-size: .86rem;
+}
+
+.saved-meal-prices {
+  margin-top: .2rem;
+  color: var(--tl);
+}
+
+.saved-meal-price-changed {
+  color: #935c0a;
+}
+
+.saved-meal-status {
+  margin-top: .2rem;
+  color: #9b3c30;
+}
+
+.saved-meal-status.is-available {
+  color: #247346;
+}
+
+.saved-meal-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem .8rem;
+  margin: .75rem 0;
+  color: var(--tl);
+  font-size: .9rem;
+}
+
+.saved-meal-total strong {
+  color: var(--p);
+  font-size: 1.08rem;
+}
+
+.saved-meal-total span {
+  font-size: .84rem;
+}
+
+.saved-meal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.saved-meal-actions button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.saved-meal-editor,
+.saved-meal-review {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--b);
+  border-radius: var(--rs);
+  background: #fffdfa;
+  scroll-margin-top: 1rem;
+}
+
+.saved-meal-editor {
+  display: grid;
+  gap: .8rem;
+}
+
+.saved-meal-edit-name {
+  display: grid;
+  gap: .35rem;
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.saved-meal-edit-name input,
+.saved-meal-review-row select {
+  min-width: 0;
+  padding: .55rem .65rem;
+  border: 1px solid var(--b);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--t);
+  font: inherit;
+}
+
+.saved-meal-edit-menu {
+  display: grid;
+  gap: .4rem;
+}
+
+.saved-meal-edit-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .65rem;
+  padding: .65rem .7rem;
+  border: 1px solid var(--b);
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.saved-meal-edit-row.unavailable {
+  border-color: #ead8cc;
+  background: #fff8f4;
+}
+
+.saved-meal-edit-row > input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--p);
+}
+
+.saved-meal-edit-info {
+  display: grid;
+  gap: .2rem;
+  min-width: 0;
+}
+
+.saved-meal-edit-info strong {
+  overflow-wrap: anywhere;
+}
+
+.saved-meal-edit-info small {
+  color: var(--tl);
+  font-size: .8rem;
+  line-height: 1.4;
+}
+
+.saved-meal-edit-row.unavailable .saved-meal-edit-info small {
+  color: #9b4a37;
+}
+
+.saved-meal-edit-quantity {
+  display: grid;
+  justify-items: center;
+  gap: .2rem;
+  color: var(--tl);
+  font-size: .75rem;
+}
+
+.saved-meal-edit-quantity input {
+  width: 4.2rem;
+  padding: .4rem;
+  border: 1px solid var(--b);
+  border-radius: 6px;
+  text-align: center;
+  font: inherit;
+}
+
+.saved-meal-edit-quantity input:disabled {
+  background: #f2f0ed;
+  color: #999;
+}
+
+.saved-meal-review {
+  border-color: #e8d4ac;
+  background: #fffaf0;
+}
+
+.saved-meal-review-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.saved-meal-review-warning {
+  margin: .75rem 0 0;
+  padding: .65rem .75rem;
+  border-radius: 7px;
+  background: #fff0d7;
+  color: #805115;
+  font-size: .86rem;
+}
+
+.saved-meal-review-rows {
+  margin-top: .75rem;
+  border-top: 1px solid var(--b);
+}
+
+.saved-meal-review-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(13rem, 1fr);
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem 0;
+  border-bottom: 1px solid var(--b);
+}
+
+.saved-meal-review-row.unavailable {
+  background: rgba(255, 248, 244, .7);
+}
+
+.saved-meal-review-info {
+  display: grid;
+  gap: .2rem;
+  min-width: 0;
+}
+
+.saved-meal-review-info strong {
+  overflow-wrap: anywhere;
+}
+
+.saved-meal-review-info small {
+  color: var(--tl);
+  font-size: .8rem;
+  line-height: 1.4;
+}
+
+.saved-meal-review-row.unavailable .saved-meal-review-info small:first-of-type {
+  color: #9b4a37;
+}
+
+.saved-meal-review-row label {
+  display: grid;
+  gap: .25rem;
+  color: var(--tl);
+  font-size: .8rem;
+}
+
+.saved-meal-review-row select {
+  width: 100%;
+  font-size: .86rem;
+}
+
+.saved-meal-review > [data-saved-meal-review-confirm] {
+  margin-top: .25rem;
+}
+
+@media (max-width: 600px) {
+  .saved-meals-heading {
+    align-items: flex-start;
+  }
+
+  .saved-meal-actions button {
+    flex: 1 1 auto;
+  }
+
+  .saved-meal-editor,
+  .saved-meal-review {
+    padding: .8rem;
+  }
+
+  .saved-meal-review-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .55rem;
+  }
+
+  .saved-meal-edit-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .saved-meal-edit-quantity {
+    grid-column: 2;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    justify-items: start;
+  }
+}

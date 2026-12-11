@@ -51,6 +51,53 @@ public class SavedMealService {
     @Transactional
     public SavedMealVO save(Long userId, SavedMealRequest request) {
         requireUser(userId);
+        SavedMeal savedMeal = new SavedMeal();
+        savedMeal.setUserId(userId);
+        savedMeal.setMerchantId(request.getMerchantId());
+        savedMeal.setName(request.getName().trim());
+        savedMealMapper.insert(savedMeal);
+
+        replaceItems(savedMeal.getId(), savedMeal.getMerchantId(), request);
+        return mealView(savedMeal);
+    }
+
+    @Transactional
+    public SavedMealVO update(Long userId, Long id, SavedMealRequest request) {
+        requireUser(userId);
+        SavedMeal savedMeal = findOwnedMeal(userId, id);
+        if (!Objects.equals(savedMeal.getMerchantId(), request.getMerchantId())) {
+            throw new BusinessException(ResultCode.USER_SAVED_MEAL_INVALID, "套餐所属窗口不可修改");
+        }
+        List<SavedMealItem> items = createItems(savedMeal.getId(), savedMeal.getMerchantId(), request);
+
+        savedMeal.setName(request.getName().trim());
+        savedMealMapper.updateById(savedMeal);
+        savedMealItemMapper.delete(new LambdaQueryWrapper<SavedMealItem>()
+                .eq(SavedMealItem::getSavedMealId, savedMeal.getId()));
+        items.forEach(savedMealItemMapper::insert);
+        return mealView(savedMeal);
+    }
+
+    public SavedMealVO get(Long userId, Long id) {
+        requireUser(userId);
+        return mealView(findOwnedMeal(userId, id));
+    }
+
+    private SavedMeal findOwnedMeal(Long userId, Long id) {
+        SavedMeal savedMeal = savedMealMapper.selectOne(new LambdaQueryWrapper<SavedMeal>()
+                .eq(SavedMeal::getId, id)
+                .eq(SavedMeal::getUserId, userId));
+        if (savedMeal == null) {
+            throw new BusinessException(ResultCode.USER_SAVED_MEAL_NOT_FOUND);
+        }
+        return savedMeal;
+    }
+
+    private void replaceItems(Long savedMealId, Long merchantId, SavedMealRequest request) {
+        createItems(savedMealId, merchantId, request).forEach(savedMealItemMapper::insert);
+    }
+
+    private List<SavedMealItem> createItems(Long savedMealId, Long merchantId, SavedMealRequest request) {
         Map<Long, Integer> quantities = new LinkedHashMap<>();
         for (SavedMealRequest.Item item : request.getItems()) {
             int quantity = quantities.merge(item.getDishId(), item.getQuantity(), Integer::sum);
@@ -60,38 +107,22 @@ public class SavedMealService {
             }
         }
 
-        SavedMeal savedMeal = new SavedMeal();
-        savedMeal.setUserId(userId);
-        savedMeal.setMerchantId(request.getMerchantId());
-        savedMeal.setName(request.getName().trim());
-        savedMealMapper.insert(savedMeal);
-
+        List<SavedMealItem> items = new ArrayList<>(quantities.size());
         for (Map.Entry<Long, Integer> entry : quantities.entrySet()) {
             MenuDishClient.DishInfo dish = getDish(entry.getKey());
-            if (dish == null || !Objects.equals(dish.getMerchantId(), request.getMerchantId())) {
+            if (dish == null || !Objects.equals(dish.getMerchantId(), merchantId)) {
                 throw new BusinessException(ResultCode.MENU_DISH_NOT_FOUND);
             }
 
             SavedMealItem item = new SavedMealItem();
-            item.setSavedMealId(savedMeal.getId());
+            item.setSavedMealId(savedMealId);
             item.setDishId(dish.getId());
             item.setDishNameSnapshot(dish.getName());
             item.setQuantity(entry.getValue());
             item.setSavedPriceCents(dish.getPriceCents());
-            savedMealItemMapper.insert(item);
+            items.add(item);
         }
-        return mealView(savedMeal);
-    }
-
-    public SavedMealVO get(Long userId, Long id) {
-        requireUser(userId);
-        SavedMeal savedMeal = savedMealMapper.selectOne(new LambdaQueryWrapper<SavedMeal>()
-                .eq(SavedMeal::getId, id)
-                .eq(SavedMeal::getUserId, userId));
-        if (savedMeal == null) {
-            throw new BusinessException(ResultCode.USER_SAVED_MEAL_NOT_FOUND);
-        }
-        return mealView(savedMeal);
+        return items;
     }
 
     private SavedMealVO mealView(SavedMeal savedMeal) {

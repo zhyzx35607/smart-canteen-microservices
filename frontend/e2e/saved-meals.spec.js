@@ -55,7 +55,7 @@ async function login(page, account) {
   await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
 }
 
-test("真实服务从购物车保存套餐、查看价格与售卖状态并重新加入当前购物车", async ({ browser, request }) => {
+test("真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车", async ({ browser, request }) => {
   test.setTimeout(120_000);
   const availableDishResult = await (await request.get(`${apiBase}/api/menu/dishes/${availableDishId}`)).json();
   const soldOutDishResult = await (await request.get(`${apiBase}/api/menu/dishes/${soldOutDishId}`)).json();
@@ -188,21 +188,47 @@ test("真实服务从购物车保存套餐、查看价格与售卖状态并重�
     await expect(mealCard).toContainText(`当前 ¥${(changedPriceCents / 100).toFixed(2)}`);
     await expect(mealCard).toContainText("价格已变化");
     await expect(mealCard).toContainText("已售罄");
+    const initialCurrentTotal = (changedPriceCents * 2 + originalDishes[soldOutDishId].priceCents) / 100;
+    await expect(mealCard.locator(".saved-meal-total strong"))
+      .toHaveText(`¥${initialCurrentTotal.toFixed(2)}`);
 
-    let confirmation = "";
-    page.once("dialog", async dialog => {
-      confirmation = dialog.message();
-      await dialog.accept();
-    });
-    await mealCard.locator("[data-saved-meal-add]").click();
-    expect(confirmation).toContain(originalDishes[availableDishId].name);
-    expect(confirmation).toContain(`当前 ¥${(changedPriceCents / 100).toFixed(2)}`);
-    expect(confirmation).toContain("价格已变化");
-    expect(confirmation).toContain(`${originalDishes[soldOutDishId].name} × 1：已售罄`);
+    await mealCard.locator("[data-saved-meal-edit]").click();
+    const editor = mealCard.locator('[aria-label="编辑套餐"]');
+    await expect(editor).toBeVisible();
+    await editor.locator("[data-saved-meal-edit-name]").fill("工作日午餐加量");
+    await editor.locator(`[data-saved-meal-edit-quantity="${availableDishId}"]`).fill("3");
+    const editedTotal = (changedPriceCents * 3 + originalDishes[soldOutDishId].priceCents) / 100;
+    await expect(editor.locator("[data-saved-meal-edit-total]"))
+      .toHaveText(`¥${editedTotal.toFixed(2)}`);
+    const savedMealId = await mealCard.getAttribute("data-saved-meal-card");
+    const updateResponse = page.waitForResponse(response =>
+      response.url().endsWith(`/api/user/saved-meals/${savedMealId}`)
+      && response.request().method() === "PUT"
+    );
+    await editor.locator("[data-saved-meal-save-edit]").click();
+    expect((await (await updateResponse).json()).code).toBe(0);
 
-    await expect(page.locator("#cart-count")).toHaveText("2");
-    await expect(page.locator("#cart-items .cn")).toHaveText(`${originalDishes[availableDishId].name} × 2`);
-    await expect(page.locator("#cart-total")).toHaveText("49.36");
+    const editedMealCard = page.locator('#saved-meals-list [data-saved-meal-card]')
+      .filter({ hasText: "工作日午餐加量" });
+    await expect(editedMealCard).toBeVisible();
+    await expect(editedMealCard.locator(".saved-meal-total strong"))
+      .toHaveText(`¥${editedTotal.toFixed(2)}`);
+
+    await editedMealCard.locator("[data-saved-meal-add]").click();
+    const review = editedMealCard.locator('[aria-label="套餐加入购物车复核"]');
+    await expect(review).toBeVisible();
+    const soldOutChoice = review.locator(`[data-saved-meal-review-choice="${soldOutDishId}"]`);
+    await expect(soldOutChoice).toHaveValue("");
+    await expect(review.locator(`[data-saved-meal-review-row="${soldOutDishId}"]`))
+      .toContainText("已售罄");
+    await soldOutChoice.selectOption(String(availableDishId));
+    await expect(review.locator("[data-saved-meal-review-total]"))
+      .toHaveText(`¥${(changedPriceCents * 4 / 100).toFixed(2)}`);
+    await review.locator("[data-saved-meal-review-confirm]").click();
+
+    await expect(page.locator("#cart-count")).toHaveText("4");
+    await expect(page.locator("#cart-items .cn")).toHaveText(`${originalDishes[availableDishId].name} × 4`);
+    await expect(page.locator("#cart-total")).toHaveText("98.72");
     await expect(page.locator("#cart-items .cn")).not.toContainText(originalDishes[soldOutDishId].name);
 
     const saved = await (await request.get(`${apiBase}/api/user/saved-meals`, {
@@ -210,10 +236,11 @@ test("真实服务从购物车保存套餐、查看价格与售卖状态并重�
     })).json();
     expect(saved.code).toBe(0);
     expect(saved.data).toHaveLength(1);
-    expect(saved.data[0].name).toBe("工作日午餐");
+    expect(saved.data[0].name).toBe("工作日午餐加量");
     expect(saved.data[0].items.map(item => Number(item.dishId)).sort()).toEqual([availableDishId, soldOutDishId]);
+    expect(saved.data[0].items.find(item => Number(item.dishId) === availableDishId).quantity).toBe(3);
     expect(saved.data[0].items.find(item => Number(item.dishId) === availableDishId).savedPriceCents)
-      .toBe(originalDishes[availableDishId].priceCents);
+      .toBe(changedPriceCents);
   } finally {
     await userContext?.close();
 

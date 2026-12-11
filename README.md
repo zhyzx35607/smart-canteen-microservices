@@ -284,11 +284,11 @@ bash scripts/smoke-favorite-dishes.sh
 
 ### 保存和复用常用套餐
 
-登录后，在购物车选择「保存为我的套餐」，输入套餐名称（例如「工作日午餐」或「健身餐」），即可保存当前购物车中的菜品组合。套餐按当前账号保存，可在个人中心的「我的套餐」查看名称和菜品。
+登录后，从今日菜单将多道想点的菜加入购物车，再选择「保存为我的套餐」并输入名称（例如「工作日午餐」或「健身餐」），即可将当前购物车菜品保存到账号。套餐可在个人中心的「我的套餐」查看，卡片会列出菜品、份数，以及按当前菜单价格计算的合计。
 
-复用套餐时，页面会按当前菜单检查套餐中的菜品，并展示不可售状态或已变化的当前价格。核对后，仍可售的菜品可一键加入现有购物车，再按原有流程核对并结算。读取或复用套餐不会自动改写已保存的菜品组合。
+打开套餐后可以编辑名称、菜品和份数并保存。再次点餐时，页面会重新检查当前菜单、供应状态、库存和价格；缺货或暂不可售的菜品会明确提示，可在加入前逐项替换成当前菜单的其他菜，或从套餐中移除。变更后合计价格会随菜品和份数更新。确认后可一键将当前可售菜品加入现有购物车，再按原有流程核对购物车和结算金额。套餐的读取、检查和加入购物车不会自动创建订单或发起支付。
 
-套餐接口由用户服务提供，均需登录。`POST /api/user/saved-meals` 保存套餐，`GET /api/user/saved-meals` 查询当前账号的套餐列表，`GET /api/user/saved-meals/{id}` 返回套餐菜品及实时菜单状态。保存请求包含套餐名称、窗口和菜品数量：
+套餐接口由用户服务提供，均需登录。`POST /api/user/saved-meals` 创建套餐，`PUT /api/user/saved-meals/{id}` 更新套餐名称和完整菜品组合，`GET /api/user/saved-meals` 查询当前账号的套餐列表，`GET /api/user/saved-meals/{id}` 返回套餐菜品及实时菜单状态。创建和更新请求使用相同格式，更新时会完整替换菜品组合，套餐所属窗口保持不变：
 
 ```json
 {
@@ -301,12 +301,12 @@ bash scripts/smoke-favorite-dishes.sh
 }
 ```
 
-读取套餐时，`savedPriceCents` 表示保存时的单价，`currentPriceCents` 为当前菜单单价；`priceChanged` 标记价格是否变化，`available`、`status`、`reason` 和 `stockLeft` 描述当前可售状态与余量。
+编辑时可修改名称、菜品和份数，`items` 至少包含一道菜，单个菜品数量为 1–100，最多 50 道。读取套餐时，`savedPriceCents` 表示创建或最近一次编辑时的单价，`currentPriceCents` 为当前菜单单价；`priceChanged` 标记价格是否变化，`available`、`status`、`reason` 和 `stockLeft` 描述当前可售状态与余量。加入前应以当前菜单价格和库存为准，并核对套餐合计及购物车内容。
 
-从仓库根目录运行以下命令，可启动隔离的真实 Java 服务和点餐前端，并用浏览器验证从购物车保存套餐、改变当前价格与售卖状态、清空购物车后重新加入可售菜品的流程：
+从仓库根目录运行以下命令，可启动隔离的真实 Java 服务和点餐前端，并用浏览器验证从购物车保存套餐、更新套餐名称与份数、查看价格和售罄状态、将售罄菜替换成可售菜后加入购物车并核对内容与总价：
 
 ```bash
-SMOKE_E2E_GREP='真实服务从购物车保存套餐、查看价格与售卖状态并重新加入当前购物车' \
+SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' \
 SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh
 ```
 
@@ -735,6 +735,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | PUT | `/api/user/users/me` | 修改个人信息 |
 | POST | `/api/user/saved-meals` | 保存套餐（名称、窗口及菜品组合） |
 | GET | `/api/user/saved-meals` | 查询当前账号的套餐列表 |
+| PUT | `/api/user/saved-meals/{id}` | 更新套餐名称和菜品组合（完整替换） |
 | GET | `/api/user/saved-meals/{id}` | 查询套餐和当前菜单状态、价格 |
 
 ### 菜品菜单服务
@@ -815,6 +816,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
+| 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证历史订单在价格变化或售罄时的预览、调整及原有购物车/下单流程 | `bash scripts/smoke-order-again.sh` |
 | 出餐进度与取餐码真实服务冒烟 | 验证创建并支付自取订单、商家更新进度、学生刷新查看取餐码、按码领取及跨商家/取消单拒绝 | `bash pickup-progress/smoke.sh` |
 

@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,6 +33,13 @@ public class SavedMealController {
     public Result<SavedMealVO> save(@RequestHeader(value = "X-User-Id", required = false) Long userId,
                                     @Valid @RequestBody SavedMealRequest request) {
         return Result.success(savedMealService.save(userId, request));
+    }
+
+    @PutMapping("/{id}")
+    public Result<SavedMealVO> update(@RequestHeader(value = "X-User-Id", required = false) Long userId,
+                                      @PathVariable Long id,
+                                      @Valid @RequestBody SavedMealRequest request) {
+        return Result.success(savedMealService.update(userId, id, request));
     }
 
     @GetMapping("/{id}")
