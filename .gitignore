@@ -54,5 +54,5 @@ CLAUDE.md
 # Frontend and benchmark outputs
 node_modules/
 frontend/dist/
-frontend/test-results/window-hours-smoke/
+frontend/test-results/
 __pycache__/

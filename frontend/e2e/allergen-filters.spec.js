@@ -219,6 +219,10 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
     await expect(cardFor(dishes[1])).toBeVisible();
     const safeCard = cardFor(dishes[2]);
     await expect(safeCard).toBeVisible();
+    await safeCard.getByRole("button", { name: "营养与食材详情" }).click();
+    await expect(details).toContainText(dishes[2].ingredients);
+    await expect(details).toContainText("商户已声明未标注过敏原");
+    await details.getByRole("button", { name: "完成" }).click();
     await safeCard.locator('.qa button[aria-label^="添加"]').click();
     await expect(dinerPage.locator("#cart-items")).toContainText(dishes[2].name);
     await expect(dinerPage.locator("#cart-items")).toContainText(dishes[2].ingredients);
