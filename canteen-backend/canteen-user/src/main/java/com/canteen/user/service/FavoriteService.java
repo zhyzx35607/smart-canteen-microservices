@@ -194,6 +194,10 @@ public class FavoriteService {
             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
                     "NOT_ON_SALE", "菜品已停售");
         }
+        if (Boolean.FALSE.equals(inventory.getOnTodayMenu())) {
+            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
+                    "NOT_ON_MENU", "今日未供应");
+        }
         if (Boolean.TRUE.equals(inventory.getSoldOut()) || stockLeft == 0) {
             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
                     "SOLD_OUT", "今日已售罄");

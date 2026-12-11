@@ -18,6 +18,7 @@ public interface MenuInventoryClient {
         private Integer stockLeft;
         private Boolean soldOut;
         private Boolean available;
+        private Boolean onTodayMenu;
         private LocalTime availabilityFrom;
         private LocalTime availabilityUntil;
     }
