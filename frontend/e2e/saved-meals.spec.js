@@ -55,7 +55,7 @@ async function login(page, account) {
   await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
 }
 
-test("真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车", async ({ browser, request }) => {
+test("真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车并可移除", async ({ browser, request }) => {
   test.setTimeout(120_000);
   const availableDishResult = await (await request.get(`${apiBase}/api/menu/dishes/${availableDishId}`)).json();
   const soldOutDishResult = await (await request.get(`${apiBase}/api/menu/dishes/${soldOutDishId}`)).json();
@@ -99,6 +99,11 @@ test("真实服务保存并编辑套餐、替换缺货菜品后加入当前购�
   try {
     expect(originalMenuState).toHaveLength(2);
     expect(originalMenuState.every(item => item.menuItemId !== null)).toBe(true);
+    mysql(`${originalMenuState.map(item => `
+      UPDATE canteen_menu.daily_menu_item
+      SET availability_from='00:00:00', availability_until='23:59:59'
+      WHERE id=${sqlValue(item.menuItemId)}
+    `).join(";\n")};`);
     diner = await register(request, "套餐冒烟顾客", createdPhones);
     merchant = await register(request, "套餐冒烟窗口", createdPhones);
     mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=${merchantId} WHERE id=${merchant.userId}`);
@@ -231,6 +236,21 @@ test("真实服务保存并编辑套餐、替换缺货菜品后加入当前购�
     await expect(page.locator("#cart-total")).toHaveText("98.72");
     await expect(page.locator("#cart-items .cn")).not.toContainText(originalDishes[soldOutDishId].name);
 
+    while (await cartRows.count()) await cartRows.first().locator(".cx").click();
+    await expect(page.locator("#cart-count")).toHaveText("0");
+    await editedMealCard.locator("[data-saved-meal-add]").click();
+    const removalReview = editedMealCard.locator('[aria-label="套餐加入购物车复核"]');
+    await expect(removalReview).toBeVisible();
+    await expect(removalReview.locator(`[data-saved-meal-review-choice="${soldOutDishId}"]`))
+      .toHaveValue("");
+    await expect(removalReview.locator("[data-saved-meal-review-total]"))
+      .toHaveText("¥74.04");
+    await removalReview.locator("[data-saved-meal-review-confirm]").click();
+    await expect(page.locator("#cart-count")).toHaveText("3");
+    await expect(page.locator("#cart-items .cn"))
+      .toHaveText(`${originalDishes[availableDishId].name} × 3`);
+    await expect(page.locator("#cart-total")).toHaveText("74.04");
+
     const saved = await (await request.get(`${apiBase}/api/user/saved-meals`, {
       headers: auth(diner.accessToken)
     })).json();
@@ -259,6 +279,26 @@ test("真实服务保存并编辑套餐、替换缺货菜品后加入当前购�
         expect((await response.json()).code).toBe(0);
       } catch (error) {
         cleanupFailures.push(error);
+      }
+    }
+
+    if (merchantToken) {
+      for (const item of originalMenuState) {
+        try {
+          const quantity = await request.put(`${apiBase}/api/menu/inventory/${item.dishId}/quantity`, {
+            headers: auth(merchantToken),
+            data: { stockLeft: Number(item.stockLeft), reason: `${reasonTag}-恢复库存` }
+          });
+          expect((await quantity.json()).code).toBe(0);
+
+          const soldOut = await request.put(`${apiBase}/api/menu/inventory/${item.dishId}/sold-out`, {
+            headers: auth(merchantToken),
+            data: { soldOut: Boolean(item.soldOut), reason: `${reasonTag}-恢复售卖状态` }
+          });
+          expect((await soldOut.json()).code).toBe(0);
+        } catch (error) {
+          cleanupFailures.push(error);
+        }
       }
     }
 

@@ -16,6 +16,10 @@ SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并�
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
 SMOKE_SUBNET="${DIETARY_SMOKE_SUBNET:-10.254.0.0/24}"
+NACOS_IMAGE="${DIETARY_NACOS_IMAGE:-nacos/nacos-server:v2.3.2-slim}"
+MYSQL_IMAGE="${DIETARY_MYSQL_IMAGE:-mysql:8.0}"
+REDIS_IMAGE="${DIETARY_REDIS_IMAGE:-redis:7-alpine}"
+ROCKETMQ_IMAGE="${DIETARY_ROCKETMQ_IMAGE:-apache/rocketmq:5.1.4}"
 SERVICE_PIDS=()
 MENU_PID=""
 
@@ -98,7 +102,7 @@ EOF
 cat > "$COMPOSE_FILE" <<EOF
 services:
   nacos:
-    image: nacos/nacos-server:v2.3.2-slim
+    image: ${NACOS_IMAGE}
     container_name: ${PROJECT}-nacos
     environment:
       MODE: standalone
@@ -110,7 +114,7 @@ services:
     volumes:
       - nacos-data:/home/nacos/data
   mysql:
-    image: mysql:8.0
+    image: ${MYSQL_IMAGE}
     container_name: ${PROJECT}-mysql
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
@@ -128,18 +132,18 @@ services:
       timeout: 3s
       retries: 60
   redis:
-    image: redis:7-alpine
+    image: ${REDIS_IMAGE}
     container_name: ${PROJECT}-redis
     ports:
       - "127.0.0.1:${REDIS_PORT}:6379"
   rocketmq-namesrv:
-    image: apache/rocketmq:5.1.4
+    image: ${ROCKETMQ_IMAGE}
     container_name: ${PROJECT}-rocketmq-namesrv
     ports:
       - "127.0.0.1:${NAMESRV_PORT}:9876"
     command: sh mqnamesrv
   rocketmq-broker:
-    image: apache/rocketmq:5.1.4
+    image: ${ROCKETMQ_IMAGE}
     container_name: ${PROJECT}-rocketmq-broker
     environment:
       NAMESRV_ADDR: rocketmq-namesrv:9876
@@ -237,9 +241,11 @@ else
     exit 1
   fi
 fi
-docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql redis
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d redis
 if [[ "$USE_EXTERNAL_ROCKETMQ" == 0 ]]; then
-  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-namesrv rocketmq-broker
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-namesrv
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-broker
 else
   echo "正在复用现有 RocketMQ：$ROCKETMQ_NAMESRV。"
 fi
