@@ -196,6 +196,9 @@ public class SavedMealService {
         response.setAvailabilityUntil(menuItem.getAvailabilityUntil());
         if (Boolean.TRUE.equals(menuItem.getSoldOut()) || stockLeft == 0) {
             setUnavailable(response, stockLeft, "SOLD_OUT", "今日已售罄");
+        } else if (stockLeft < savedItem.getQuantity()) {
+            setUnavailable(response, stockLeft, "INSUFFICIENT_STOCK",
+                    "库存不足，现余 " + stockLeft + " 份，套餐需要 " + savedItem.getQuantity() + " 份");
         } else if (!Boolean.TRUE.equals(menuItem.getAvailable())) {
             setUnavailable(response, stockLeft, "OUT_OF_SUPPLY_WINDOW", "当前不在供应时段");
         } else if (!windowAcceptingOrders) {
