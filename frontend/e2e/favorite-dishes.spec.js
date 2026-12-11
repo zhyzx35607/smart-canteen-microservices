@@ -193,6 +193,9 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await otherPage.locator('[data-tab="profile"]').click();
     await expect(otherPage.locator("#favorite-list [data-favorite-card]")).toHaveCount(1);
     await expect(otherPage.locator(`#favorite-list [data-favorite-card="${otherUserDishId}"]`)).toBeVisible();
+    await otherPage.reload();
+    await otherPage.locator('[data-tab="profile"]').click();
+    await expect(otherPage.locator(`#favorite-list [data-favorite-card="${otherUserDishId}"]`)).toBeVisible();
 
     await page.locator("#btn-login-out").click();
     await expect(page.locator("#btn-login-out")).toHaveText("登录");
