@@ -502,7 +502,7 @@ cd canteen-backend
 mvn clean package -DskipTests
 ```
 
-已有本地数据库升级时，执行菜单服务 V006（增加“过敏原信息已提供”标记）、V007（窗口营业时段和临时暂停表）、V008（菜品营养字段）及 V009（将营养字段调整为支持一位小数），用户服务 V003（常点菜收藏表）和 V004（常用套餐表），以及订单服务 V006（菜品评价表）和 V007（订单菜品口味备注列）。同一服务的迁移按版本顺序执行；已有 V008 的数据库只需补执行 V009。订单服务 V006 在原有订单结构 V005 之后、V007 之前执行，并在启动订单服务前完成。用户服务 V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化所需的表及字段，无需另外执行这些迁移。以下命令从仓库根目录执行：
+已有本地数据库升级时，执行菜单服务 V006（菜品配料与过敏原声明字段）、V007（窗口营业时段和临时暂停表）、V008（菜品营养字段）及 V009（将营养字段调整为支持一位小数），用户服务 V003（常点菜收藏表）和 V004（常用套餐表），以及订单服务 V005（下单时的菜品配料与过敏原快照）、V006（菜品评价表）和 V007（订单菜品口味备注列）。同一服务的迁移按版本顺序执行；已有 V008 的菜单库只需补执行 V009。订单服务 V006 在 V005 之后、V007 之前执行，并在启动订单服务前完成。用户服务 V003 在 `canteen_user.user_favorite_dish` 建表；如果旧库中存在 `canteen_order.user_favorite_dish`，会自动将其中的收藏复制到新表。执行该迁移的 MySQL 账号需要同时访问 `canteen_user` 和 `canteen_order`。全新数据库由 `canteen-backend/scripts/init-db.sql` 初始化所需的表及字段，无需另外执行这些迁移。以下命令从仓库根目录执行：
 
 ```bash
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_menu \
@@ -522,6 +522,9 @@ docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_user \
   < canteen-backend/canteen-user/src/main/resources/db/V004__user_saved_meals.sql
+
+docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
+  < canteen-backend/canteen-order/src/main/resources/db/V005__dietary_order_item_snapshot.sql
 
 docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen_order \
   < canteen-backend/canteen-order/src/main/resources/db/V006__dish_review.sql
