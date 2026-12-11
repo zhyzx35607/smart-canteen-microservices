@@ -93,7 +93,7 @@ async function prepareOrderAgainMerchant(merchantId) {
   const menu = await loadDishes({ allDishes: true });
   if (!menu) return null;
   await loadPickupWindows();
-  return DISHES;
+  return menu.items;
 }
 
 function isDishAvailable(dish) {
@@ -480,12 +480,12 @@ function closeDishDetails() {
 
 // ===== Tab 切换 =====
 function switchTab(t) {
-  if (t === "favorites") t = "profile";
   CT = t;
   document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
-  ["menu", "orders", "profile", "saved-meals"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
+  ["menu", "orders", "favorites", "profile", "saved-meals"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
   if (t === "menu") { loadDishes(); loadPickupWindows(); loadStudentWindowHours(); }
   if (t === "orders") loadOrders();
+  if (t === "favorites") favoriteDishes.loadFavorites();
   if (t === "profile") { renderProfile(); favoriteDishes.loadFavorites(); }
   if (t === "saved-meals") savedMeals.load();
 }

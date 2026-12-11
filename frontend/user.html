@@ -76,6 +76,7 @@
 <div class="tb">
   <div class="tbi ac" data-tab="menu" onclick="switchTab('menu')">🍜 今日菜单</div>
   <div class="tbi" data-tab="orders" onclick="switchTab('orders')">📋 我的订单</div>
+  <div class="tbi" data-tab="favorites" onclick="switchTab('favorites')">⭐ 我的收藏</div>
   <div class="tbi" data-tab="profile" onclick="switchTab('profile')">👤 个人中心</div>
   <div class="tbi" data-tab="saved-meals" onclick="switchTab('saved-meals')">🍱 我的套餐</div>
 </div>
@@ -166,7 +167,18 @@
     </div>
   </div>
 
-  <!-- Tab 3: 个人中心 -->
+  <!-- Tab 3: 我的收藏 -->
+  <div id="tab-favorites" class="hidden">
+    <div class="cd">
+      <div class="favorite-dishes-heading">
+        <div><h2>⭐ 我的收藏</h2><p>查看今日供应、当前价格和窗口；正在供应的菜可加入购物车。</p></div>
+        <button class="bt bt-o bt-sm" type="button" data-favorite-refresh>刷新</button>
+      </div>
+      <div id="favorite-page-list" data-favorite-list aria-live="polite"></div>
+    </div>
+  </div>
+
+  <!-- Tab 4: 个人中心 -->
   <div id="tab-profile" class="hidden">
     <div class="cd"><h2>👤 个人中心</h2>
       <div id="profile-content">

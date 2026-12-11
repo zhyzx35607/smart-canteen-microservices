@@ -1,7 +1,7 @@
 const MAX_ITEM_QUANTITY = 100;
 
 export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, addCart, onCartAdded }) {
-  const state = { items: [], request: 0, pending: new Set(), availableOnly: false };
+  const state = { items: [], request: 0, auth: 0, pending: new Set(), availableOnly: false };
   const favoriteById = dishId => state.items.find(item => Number(item.dishId) === Number(dishId));
   const money = cents => cents == null ? "当前价格暂不可用" : `¥${(Number(cents) / 100).toFixed(2)}`;
   const escapeText = value => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
@@ -10,6 +10,7 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
     const status = String(item.availabilityStatus || "");
     const labels = {
       AVAILABLE: `可售 · 库存 ${Math.max(0, Number(item.stockLeft) || 0)}`,
+      NOT_ON_MENU: "今日未供应",
       DISCONTINUED: "已下架",
       NOT_ON_SALE: "当前未售卖",
       SOLD_OUT: "已售罄",
@@ -62,7 +63,7 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       const available = item.available === true && Number(item.stockLeft) > 0;
       const merchant = escapeText(item.merchantName || `窗口 ${item.merchantId}`);
       const counter = item.counterId ? `（${escapeText(item.counterId)}）` : "";
-      const reason = item.reason && !available ? `<p class="favorite-dish-reason">${escapeText(item.reason)}</p>` : "";
+      const reason = item.reason && !available && item.reason !== availabilityLabel(item) ? `<p class="favorite-dish-reason">${escapeText(item.reason)}</p>` : "";
       return `<article class="favorite-dish-card" data-favorite-card="${id}">
         <div class="favorite-dish-info"><h3>${escapeText(item.dishName || "菜品")}</h3><p class="favorite-dish-meta">${merchant}${counter} · ${windowLabel(item)}</p><p class="favorite-dish-meta">当前价格 ${money(item.currentPriceCents)} · <span class="favorite-dish-status${available ? " is-available" : ""}">${escapeText(availabilityLabel(item))}</span></p>${reason}</div>
         <div class="favorite-dish-actions">${favoriteButtonHtml(id, item.merchantId, item.dishName || "菜品")}
@@ -105,6 +106,7 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       return;
     }
     if (state.pending.has(id)) return;
+    const auth = state.auth;
     state.pending.add(id);
     if (button) button.disabled = true;
     const favorite = favoriteById(id);
@@ -113,6 +115,7 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
         method: favorite ? "DELETE" : "PUT",
         ...(favorite ? {} : { body: JSON.stringify({ merchantId: Number(merchantId) }) })
       });
+      if (auth !== state.auth || !hasUser()) return;
       if (result.code !== 0) {
         toast(result.message || "收藏操作失败", "er");
         return;
@@ -128,12 +131,21 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       document.dispatchEvent(new CustomEvent("favorite-dishes:updated"));
       toast(favorite ? "已取消收藏" : "已加入收藏", "ok");
     } finally {
-      state.pending.delete(id);
-      if (button?.isConnected) button.disabled = false;
+      if (auth === state.auth) {
+        state.pending.delete(id);
+        if (button?.isConnected) button.disabled = false;
+      }
     }
   }
 
   async function addFavoriteToCart(dishId) {
+    if (!hasUser()) {
+      window.showLogin?.();
+      toast("登录后可按账号保存收藏", "er");
+      return;
+    }
+    const auth = state.auth;
+    const currentAuth = () => auth === state.auth && hasUser();
     const item = favoriteById(dishId);
     if (!item || item.available !== true || Number(item.stockLeft) <= 0) {
       toast(item?.reason || "这道菜目前不可售", "er");
@@ -144,14 +156,17 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       return;
     }
     const dishes = await prepareMerchant(Number(item.merchantId));
-    if (!dishes) return;
-    if (canAcceptOrders && !await canAcceptOrders()) {
+    if (!currentAuth() || !dishes) return;
+    const canOrder = !canAcceptOrders || await canAcceptOrders();
+    if (!currentAuth()) return;
+    if (!canOrder) {
       toast("窗口当前未营业，暂不能加入购物车", "er");
       return;
     }
     const dish = dishes.find(entry => Number(entry.dishId) === Number(dishId));
     if (!dish || dish.available === false || Number(dish.stockLeft) <= 0) {
       await loadFavorites();
+      if (!currentAuth()) return;
       toast("菜品库存或售卖状态已变化，请刷新收藏列表", "er");
       return;
     }
@@ -192,8 +207,10 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
     renderFavorites,
     clear() {
       ++state.request;
+      ++state.auth;
       state.items = [];
       state.pending.clear();
+      document.querySelectorAll(".favorite-dish-toggle:disabled").forEach(button => { button.disabled = false; });
       renderFavorites();
       syncFavoriteButtons();
     }
