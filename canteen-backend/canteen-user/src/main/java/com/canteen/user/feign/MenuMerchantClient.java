@@ -27,5 +27,6 @@ public interface MenuMerchantClient {
     class WindowHoursStatus {
         private String status;
         private Boolean acceptingOrders;
+        private String pauseReason;
     }
 }

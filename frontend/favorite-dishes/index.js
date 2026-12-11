@@ -16,6 +16,8 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       SOLD_OUT: "已售罄",
       OUT_OF_STOCK: "已售罄",
       OUT_OF_SUPPLY_WINDOW: "当前不在售卖时段",
+      PAUSED: "窗口临时暂停接单",
+      WINDOW_PAUSED: "窗口临时暂停接单",
       WINDOW_CLOSED: "窗口当前未营业"
     };
     if (labels[status]) return labels[status];
@@ -63,7 +65,13 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       const available = item.available === true && Number(item.stockLeft) > 0;
       const merchant = escapeText(item.merchantName || `窗口 ${item.merchantId}`);
       const counter = item.counterId ? `（${escapeText(item.counterId)}）` : "";
-      const reason = item.reason && !available && item.reason !== availabilityLabel(item) ? `<p class="favorite-dish-reason">${escapeText(item.reason)}</p>` : "";
+      const status = String(item.availabilityStatus || "");
+      const isPaused = status === "PAUSED" || status === "WINDOW_PAUSED";
+      const pauseReason = item.pauseReason || (isPaused ? item.reason : "");
+      const reasonText = isPaused && pauseReason
+        ? `暂停说明：${pauseReason}`
+        : item.reason && !available && item.reason !== availabilityLabel(item) ? item.reason : "";
+      const reason = reasonText ? `<p class="favorite-dish-reason">${escapeText(reasonText)}</p>` : "";
       return `<article class="favorite-dish-card" data-favorite-card="${id}">
         <div class="favorite-dish-info"><h3>${escapeText(item.dishName || "菜品")}</h3><p class="favorite-dish-meta">${merchant}${counter} · ${windowLabel(item)}</p><p class="favorite-dish-meta">当前价格 ${money(item.currentPriceCents)} · <span class="favorite-dish-status${available ? " is-available" : ""}">${escapeText(availabilityLabel(item))}</span></p>${reason}</div>
         <div class="favorite-dish-actions">${favoriteButtonHtml(id, item.merchantId, item.dishName || "菜品")}

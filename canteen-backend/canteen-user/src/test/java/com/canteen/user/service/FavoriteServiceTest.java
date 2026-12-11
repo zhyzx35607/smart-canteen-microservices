@@ -157,4 +157,46 @@ class FavoriteServiceTest {
             assertThat(view.getReason()).isEqualTo("窗口已下线");
         });
     }
+
+    @Test
+    void listDistinguishesPausedWindowFromRegularClosedWindow() {
+        FavoriteDish favorite = new FavoriteDish();
+        favorite.setUserId(42L);
+        favorite.setDishId(7L);
+        favorite.setMerchantId(3L);
+        when(favoriteDishMapper.selectList(any())).thenReturn(List.of(favorite));
+
+        MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
+        dish.setId(7L);
+        dish.setMerchantId(3L);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(7L)).thenReturn(Result.success(dish));
+
+        MenuInventoryClient.InventoryInfo inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setStockLeft(5);
+        inventory.setAvailable(true);
+        inventory.setOnTodayMenu(true);
+        when(menuInventoryClient.getInventory(7L)).thenReturn(Result.success(inventory));
+        when(menuMerchantClient.getMerchant(3L)).thenReturn(Result.success(new MenuMerchantClient.MerchantInfo()));
+
+        MenuMerchantClient.WindowHoursStatus paused = new MenuMerchantClient.WindowHoursStatus();
+        paused.setStatus("PAUSED");
+        paused.setAcceptingOrders(false);
+        paused.setPauseReason("设备检修");
+        MenuMerchantClient.WindowHoursStatus closed = new MenuMerchantClient.WindowHoursStatus();
+        closed.setStatus("CLOSED");
+        closed.setAcceptingOrders(false);
+        when(menuMerchantClient.getWindowHours(3L))
+                .thenReturn(Result.success(paused), Result.success(closed));
+
+        FavoriteVO pausedView = favoriteService.listFavorites(42L).get(0);
+        FavoriteVO closedView = favoriteService.listFavorites(42L).get(0);
+
+        assertThat(pausedView.getAvailable()).isFalse();
+        assertThat(pausedView.getAvailabilityStatus()).isEqualTo("WINDOW_PAUSED");
+        assertThat(pausedView.getReason()).isEqualTo("设备检修");
+        assertThat(closedView.getAvailable()).isFalse();
+        assertThat(closedView.getAvailabilityStatus()).isEqualTo("WINDOW_CLOSED");
+        assertThat(closedView.getReason()).isEqualTo("窗口当前未营业");
+    }
 }

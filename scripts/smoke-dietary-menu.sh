@@ -9,9 +9,8 @@ TMPDIR="$RUN_DIR/tmp"
 mkdir -p "$TMPDIR"
 export TMPDIR
 COMPOSE_FILE="$RUN_DIR/compose.yaml"
+FRONTEND_DIR="$RUN_DIR/frontend"
 COMPOSE_STARTED=0
-NODE_MODULES_WERE_PRESENT=0
-DIST_WAS_PRESENT=0
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
@@ -22,9 +21,6 @@ REDIS_IMAGE="${DIETARY_REDIS_IMAGE:-redis:7-alpine}"
 ROCKETMQ_IMAGE="${DIETARY_ROCKETMQ_IMAGE:-apache/rocketmq:5.1.4}"
 SERVICE_PIDS=()
 MENU_PID=""
-
-[[ -d "$ROOT/frontend/node_modules" ]] && NODE_MODULES_WERE_PRESENT=1
-[[ -d "$ROOT/frontend/dist" ]] && DIST_WAS_PRESENT=1
 
 free_port() {
   python3 -c 'import socket; sock=socket.socket(); sock.bind(("127.0.0.1",0)); print(sock.getsockname()[1]); sock.close()'
@@ -80,8 +76,6 @@ cleanup() {
   if [[ "$COMPOSE_STARTED" == 1 ]]; then
     docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down --remove-orphans -v >/dev/null || status=1
   fi
-  if [[ "$NODE_MODULES_WERE_PRESENT" == 0 ]]; then rm -rf "$ROOT/frontend/node_modules"; fi
-  if [[ "$DIST_WAS_PRESENT" == 0 ]]; then rm -rf "$ROOT/frontend/dist"; fi
   rm -rf "$RUN_DIR"
   exit "$status"
 }
@@ -290,9 +284,17 @@ export MYSQL_CONTAINER="${PROJECT}-mysql"
 export npm_config_cache="${NPM_CONFIG_CACHE:-$RUN_DIR/npm-cache}"
 export VITE_API_BASE="$E2E_API_BASE_URL"
 
+echo "正在准备隔离的前端测试目录。"
+python3 - "$ROOT/frontend" "$FRONTEND_DIR" <<'PY'
+import shutil
+import sys
+
+ignored = {"node_modules", ".npm-cache", "dist", "test-results", "playwright-report", "coverage"}
+shutil.copytree(sys.argv[1], sys.argv[2], ignore=lambda _path, names: ignored.intersection(names))
+PY
 echo "正在安装前端依赖。"
-(cd "$ROOT/frontend" && npm ci --no-audit --no-fund)
-PLAYWRIGHT_CHROMIUM_PATH="$(cd "$ROOT/frontend" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
+(cd "$FRONTEND_DIR" && npm ci --no-audit --no-fund)
+PLAYWRIGHT_CHROMIUM_PATH="$(cd "$FRONTEND_DIR" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
 if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
   echo "未找到 Playwright Chromium：$PLAYWRIGHT_CHROMIUM_PATH。请先安装 Chromium，或设置 PLAYWRIGHT_BROWSERS_PATH 指向已有浏览器。" >&2
   exit 1
@@ -306,7 +308,7 @@ PLAYWRIGHT_OUTPUT_ARGS=()
 if [[ -n "${SMOKE_OUTPUT_DIR:-}" ]]; then
   PLAYWRIGHT_OUTPUT_ARGS=(--output "$SMOKE_OUTPUT_DIR")
 fi
-(cd "$ROOT/frontend" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "$SMOKE_E2E_GREP" "${PLAYWRIGHT_TRACE_ARGS[@]}" "${PLAYWRIGHT_OUTPUT_ARGS[@]}")
+(cd "$FRONTEND_DIR" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "$SMOKE_E2E_GREP" "${PLAYWRIGHT_TRACE_ARGS[@]}" "${PLAYWRIGHT_OUTPUT_ARGS[@]}")
 if [[ -n "${SMOKE_TRACE:-}" ]]; then
   echo "浏览器操作记录已保存在：${SMOKE_OUTPUT_DIR:-frontend/test-results/}"
 fi

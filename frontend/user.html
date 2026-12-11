@@ -76,7 +76,7 @@
 <div class="tb">
   <div class="tbi ac" data-tab="menu" onclick="switchTab('menu')">🍜 今日菜单</div>
   <div class="tbi" data-tab="orders" onclick="switchTab('orders')">📋 我的订单</div>
-  <div class="tbi" data-tab="favorites" onclick="switchTab('favorites')">⭐ 我的收藏</div>
+  <div class="tbi" data-tab="favorites" onclick="switchTab('favorites')">⭐ 我的常点</div>
   <div class="tbi" data-tab="profile" onclick="switchTab('profile')">👤 个人中心</div>
   <div class="tbi" data-tab="saved-meals" onclick="switchTab('saved-meals')">🍱 我的套餐</div>
 </div>
@@ -167,11 +167,11 @@
     </div>
   </div>
 
-  <!-- Tab 3: 我的收藏 -->
+  <!-- Tab 3: 我的常点 -->
   <div id="tab-favorites" class="hidden">
     <div class="cd">
       <div class="favorite-dishes-heading">
-        <div><h2>⭐ 我的收藏</h2><p>查看今日供应、当前价格和窗口；正在供应的菜可加入购物车。</p></div>
+        <div><h2>⭐ 我的常点</h2><p>查看今日供应、当前价格和窗口；正在供应的菜可加入购物车。</p></div>
         <button class="bt bt-o bt-sm" type="button" data-favorite-refresh>刷新</button>
       </div>
       <div id="favorite-page-list" data-favorite-list aria-live="polite"></div>
@@ -226,7 +226,7 @@
       </section>
       <section class="profile-favorites" aria-labelledby="profile-favorites-title">
         <div class="favorite-dishes-heading">
-          <div><h3 id="profile-favorites-title">⭐ 我的收藏菜品</h3><p>按当前价格、售卖时段和库存查看，可直接加入购物车。</p></div>
+          <div><h3 id="profile-favorites-title">⭐ 我的常点菜品</h3><p>按当前价格、售卖时段和库存查看，可直接加入购物车。</p></div>
           <button class="bt bt-o bt-sm" type="button" data-favorite-refresh>刷新</button>
         </div>
         <div id="favorite-list" data-favorite-list aria-live="polite"></div>

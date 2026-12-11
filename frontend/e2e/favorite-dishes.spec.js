@@ -183,6 +183,7 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await otherPage.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
     await otherPage.goto("/user.html");
     await login(otherPage, otherDiner);
+    await expect(otherPage.locator('[data-tab="favorites"]')).toContainText("我的常点");
     await otherPage.locator('[data-tab="favorites"]').click();
     await expect(otherPage.locator("#favorite-page-list")).toContainText("还没有收藏菜品");
     await otherPage.locator('[data-tab="menu"]').click();
@@ -204,7 +205,9 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await page.reload();
     await login(page, diner);
     await page.locator('[data-tab="favorites"]').click();
+    const availableCard = page.locator(`#favorite-page-list [data-favorite-card="${availableDishId}"]`);
     const changedCard = page.locator(`#favorite-page-list [data-favorite-card="${changedDishId}"]`);
+    await expect(availableCard).toBeVisible();
     await expect(changedCard).toBeVisible();
     await expect(changedCard.locator(".favorite-dish-meta").first()).toContainText(/\([^)]+\)/);
     await expect(changedCard).toContainText(`当前价格 ¥${(originalDishes[changedDishId].priceCents / 100).toFixed(2)}`);
@@ -236,7 +239,6 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
     await expect(changedCard).toContainText("当前未售卖");
     await expect(changedCard.locator(`[data-favorite-add="${changedDishId}"]`)).toBeDisabled();
 
-    const availableCard = page.locator(`#favorite-page-list [data-favorite-card="${availableDishId}"]`);
     const availableOnly = page.locator("#favorite-page-list [data-favorite-available-only]");
     await availableOnly.check();
     await expect(changedCard).toHaveCount(0);
@@ -258,13 +260,16 @@ test("真实服务按账号保存收藏，重新登录后展示当前价格和�
       headers: auth(diner.accessToken)
     })).json();
     expect(favoritesWhilePaused.code).toBe(0);
-    expect(favoritesWhilePaused.data.find(item => Number(item.dishId) === availableDishId)).toMatchObject({
+    const pausedFavorite = favoritesWhilePaused.data.find(item => Number(item.dishId) === availableDishId);
+    expect(pausedFavorite).toMatchObject({
       available: false,
-      availabilityStatus: "WINDOW_CLOSED"
+      availabilityStatus: "WINDOW_PAUSED",
+      reason: reasonTag
     });
     await page.locator('[data-tab="menu"]').click();
     await page.locator('[data-tab="favorites"]').click();
-    await expect(availableCard).toContainText("窗口当前未营业");
+    await expect(availableCard).toContainText("窗口临时暂停接单");
+    await expect(availableCard).toContainText(`暂停说明：${reasonTag}`);
     await expect(availableCard.locator(`[data-favorite-add="${availableDishId}"]`)).toBeDisabled();
 
     const resumedWindow = await request.put(`${apiBase}/api/menu/merchants/${merchantId}/window-hours`, {

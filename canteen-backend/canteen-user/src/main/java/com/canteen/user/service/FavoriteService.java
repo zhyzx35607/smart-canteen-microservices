@@ -93,10 +93,21 @@ public class FavoriteService {
         CurrentAvailability availability = currentAvailability(dish, favorite.getMerchantId());
         MenuMerchantClient.MerchantInfo merchant = getMerchant(favorite.getMerchantId());
         if (availability.available()) {
-            String unavailableReason = merchant == null ? "窗口已下线" : "窗口当前未营业或暂停接单";
-            if (merchant == null || !isWindowAcceptingOrders(favorite.getMerchantId())) {
+            if (merchant == null) {
                 availability = new CurrentAvailability(availability.stockLeft(), false, availability.availabilityFrom(),
-                        availability.availabilityUntil(), "WINDOW_CLOSED", unavailableReason);
+                        availability.availabilityUntil(), "WINDOW_CLOSED", "窗口已下线");
+            } else {
+                MenuMerchantClient.WindowHoursStatus window = getWindowHours(favorite.getMerchantId());
+                if ("PAUSED".equalsIgnoreCase(window.getStatus())) {
+                    String reason = window.getPauseReason();
+                    availability = new CurrentAvailability(availability.stockLeft(), false,
+                            availability.availabilityFrom(), availability.availabilityUntil(), "WINDOW_PAUSED",
+                            reason == null || reason.isBlank() ? "窗口临时暂停接单" : reason);
+                } else if (!Boolean.TRUE.equals(window.getAcceptingOrders())) {
+                    availability = new CurrentAvailability(availability.stockLeft(), false,
+                            availability.availabilityFrom(), availability.availabilityUntil(), "WINDOW_CLOSED",
+                            "窗口当前未营业");
+                }
             }
         }
 
@@ -131,7 +142,7 @@ public class FavoriteService {
         return response.getData();
     }
 
-    private boolean isWindowAcceptingOrders(Long merchantId) {
+    private MenuMerchantClient.WindowHoursStatus getWindowHours(Long merchantId) {
         var response = menuMerchantClient.getWindowHours(merchantId);
         if (response == null || response.getCode() != ResultCode.SUCCESS.getCode() || response.getData() == null) {
             if (response == null) {
@@ -139,7 +150,7 @@ public class FavoriteService {
             }
             throw new BusinessException(response.getCode(), response.getMessage());
         }
-        return Boolean.TRUE.equals(response.getData().getAcceptingOrders());
+        return response.getData();
     }
 
     private MenuDishClient.DishInfo getDish(Long dishId) {
