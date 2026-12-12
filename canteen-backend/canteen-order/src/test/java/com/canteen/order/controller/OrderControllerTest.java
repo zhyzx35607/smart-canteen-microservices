@@ -5,6 +5,9 @@ import com.canteen.order.dto.OrderVO;
 import com.canteen.order.dto.PickupBoardEntryVO;
 import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.mapper.DishReviewMapper;
+import com.canteen.order.mapper.GroupCartItemMapper;
+import com.canteen.order.mapper.GroupCartMapper;
+import com.canteen.order.mapper.GroupCartMemberMapper;
 import com.canteen.order.mapper.OrderItemMapper;
 import com.canteen.order.mapper.OrderMapper;
 import com.canteen.order.reorder.OrderAgainService;
@@ -53,6 +56,15 @@ class OrderControllerTest {
 
     @MockBean
     private DishReviewMapper dishReviewMapper;
+
+    @MockBean
+    private GroupCartMapper groupCartMapper;
+
+    @MockBean
+    private GroupCartMemberMapper groupCartMemberMapper;
+
+    @MockBean
+    private GroupCartItemMapper groupCartItemMapper;
 
     @MockBean
     private RedissonClient redissonClient;

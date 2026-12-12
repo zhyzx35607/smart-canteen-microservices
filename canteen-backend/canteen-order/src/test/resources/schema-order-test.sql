@@ -49,3 +49,39 @@ CREATE TABLE IF NOT EXISTS pickup_window_capacity (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (merchant_id, biz_date, pickup_window)
 );
+
+CREATE TABLE IF NOT EXISTS group_cart (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(20) NOT NULL UNIQUE,
+    merchant_id BIGINT NOT NULL,
+    creator_user_id BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP NOT NULL,
+    submitted_order_id BIGINT DEFAULT NULL,
+    total_cents INT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS group_cart_member (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    cart_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    is_creator TINYINT(1) NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    left_at TIMESTAMP DEFAULT NULL,
+    subtotal_cents INT NOT NULL DEFAULT 0,
+    UNIQUE (cart_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS group_cart_item (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    cart_id BIGINT NOT NULL,
+    member_id BIGINT NOT NULL,
+    dish_id BIGINT NOT NULL,
+    dish_name VARCHAR(100) NOT NULL,
+    unit_price_cents INT NOT NULL,
+    quantity INT NOT NULL,
+    note VARCHAR(200) DEFAULT NULL,
+    line_total_cents INT NOT NULL
+);

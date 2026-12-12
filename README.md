@@ -25,6 +25,7 @@
 - [收藏常吃的菜](#收藏常吃的菜)
 - [创建和复用快捷套餐](#创建和复用快捷套餐)
 - [历史订单复购](#历史订单复购)
+- [多人拼单](#多人拼单)
 - [菜品口味备注](#菜品口味备注)
 - [菜品评价](#菜品评价)
 - [快速开始 — 本地开发](#快速开始--本地开发)
@@ -63,6 +64,7 @@ bash scripts/smoke-favorite-dishes.sh
   - 顾客可从菜单卡片或菜品详情按账号收藏常吃的菜，进入「我的常点」查看当前价格、窗口和供应状态，并将正在供应的菜加入现有购物车
   - 顾客可将购物车中的多道菜保存为具名套餐，在「我的套餐」查看组合；复用时核对停售状态和最新价格，再将可售菜品加入现有购物车
   - 顾客可从个人订单列表或订单详情发起「再来一单」，核对历史菜品的当前菜单、价格和库存后，将可售菜品及选定数量加入现有购物车
+  - 多人拼单已提供创建、加入/退出、菜品维护、成员菜品查询和提交 API；目前没有对应的前端页面或端到端验收用例，见 [`group-cart/`](group-cart/README.md)
   - 顾客可在购物车中为每道菜填写或编辑口味备注（如少辣、不加葱）；备注随对应订单菜品保存，并在顾客订单详情和商家订单处理页显示
   - 顾客可从已完成订单评价实际购买的菜品，每个订单菜品保留一条本人可编辑、可删除的评分和短评；菜单与详情展示实时评分汇总和近期反馈
   - 网关层：JWT 校验与黑名单、IP/用户级 Redis 计数限流、Sentinel 路由级限流、WebSocket 代理
@@ -132,6 +134,7 @@ bash scripts/smoke-favorite-dishes.sh
 ├── menu-allergens/                   # 菜品过敏原维护、菜单筛选与真实服务验收说明
 ├── dietary-menu/                    # 忌口菜单示例与真实服务验收步骤
 ├── order-again/                      # 历史订单复购示例与真实服务验收步骤
+├── group-cart/                       # 多人拼单功能范围与接口说明
 ├── favorite-dishes/                  # 常点菜收藏说明与真实服务验收步骤
 ├── dish-reviews/                     # 已完成订单菜品评价流程与接口说明
 ├── window-hours/                    # 窗口营业时间配置示例与联动验收说明
@@ -338,6 +341,10 @@ SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh
 确认后只将选中的可售菜品加入现有购物车，不会自动下单或支付。按原流程提交新订单时，订单服务会再次校验价格和库存。复购与常点菜收藏相互独立。
 
 预览接口 `GET /api/order/orders/{id}/again` 和验收示例见 [`order-again/`](order-again/README.md)。从仓库根目录运行 `bash scripts/smoke-order-again.sh` 可验证完整流程，环境要求和清理行为见[真实复购冒烟说明](#7-运行收藏与订单复购冒烟脚本)。
+
+### 多人拼单
+
+多人拼单的 API 前缀为 `/api/order/group-carts`。已实现创建、加入/退出、查询拼单、添加/修改本人菜品、查看成员菜品及由创建者提交为订单；创建后 24 小时过期，提交时沿用订单服务的取餐时段、价格和库存校验。所有拼单接口均需登录，成员只能查看拼单，活动成员可查看其他成员菜品；目前尚无拼单前端页面或可运行的专用端到端用例。完整路径、请求字段、权限和限制见 [`group-cart/README.md`](group-cart/README.md)。
 
 ### 菜品口味备注
 
@@ -798,6 +805,21 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | GET | `/api/order/orders/pickup-board?counterId=C01` | 公开读取窗口可取号码（可加 `pickupWindow` 筛选） |
 | PUT | `/api/order/orders/{id}/cancel?reason=...` | 取消订单（库存回滚） |
 
+### 多人拼单服务
+
+所有端点都需要 Bearer JWT，且仅活动成员可查询拼单或成员菜品；修改菜品仅限本人，只有创建者可以提交。请求/响应示例、状态与库存规则见 [`group-cart/README.md`](group-cart/README.md)。
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/order/group-carts` | 创建拼单（`merchantId`） |
+| GET | `/api/order/group-carts/{code}` | 查询完整拼单（活动成员） |
+| POST | `/api/order/group-carts/{code}/join` | 加入或重新加入拼单 |
+| POST | `/api/order/group-carts/{code}/leave` | 退出拼单并移除本人菜品 |
+| POST | `/api/order/group-carts/{code}/items` | 添加菜品（`dishId`、`quantity`、可选 `note`） |
+| PUT | `/api/order/group-carts/{code}/items/{itemId}` | 修改本人菜品 |
+| GET | `/api/order/group-carts/{code}/members/{targetUserId}/items` | 查询成员菜品（活动成员） |
+| POST | `/api/order/group-carts/{code}/submit` | 创建正式订单（`pickupWindow`，仅创建者） |
+
 ### 取餐排队服务
 
 | 方法 | 路径 | 说明 |
@@ -906,3 +928,4 @@ openssl rand -hex 32                    # 服务间认证令牌
 | 详细设计说明书 | [`docs/详细设计说明书.md`](docs/详细设计说明书.md) |
 | 测试用例 | [`docs/测试用例.md`](docs/测试用例.md) |
 | 测试报告 | [`docs/测试报告.md`](docs/测试报告.md) |
+| 多人拼单功能范围与接口说明 | [`group-cart/README.md`](group-cart/README.md) |
