@@ -238,10 +238,22 @@ else
   echo "正在复用现有 RocketMQ：$ROCKETMQ_NAMESRV。"
 fi
 for attempt in $(seq 1 120); do
-  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null 2>&1; then break; fi
+  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
+    "SELECT COUNT(*) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();" \
+    2>/dev/null | rg -q '^[1-9][0-9]*$'; then
+    break
+  fi
   sleep 2
 done
-docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysqladmin ping -h localhost --silent >/dev/null
+MENU_COUNT="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
+  "SELECT COUNT(*) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();")"
+if [[ ! "$MENU_COUNT" =~ ^[1-9][0-9]*$ ]]; then
+  echo "等待 MySQL 认证初始化当日菜单失败（查询结果：$MENU_COUNT）。" >&2
+  docker logs --tail 80 "${PROJECT}-mysql" >&2 || true
+  exit 1
+fi
+docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
+  "SELECT CONCAT('MySQL 日期/时区：', CURDATE(), ' / ', @@session.time_zone, '；今日演示菜单数：', COUNT(*)) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();"
 
 if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
   curl -fsS -X POST "$NACOS_HTTP_BASE/nacos/v1/cs/configs" \
@@ -285,6 +297,8 @@ import sys
 
 ignored = {"node_modules", ".npm-cache", "dist", "test-results", "playwright-report", "coverage"}
 shutil.copytree(sys.argv[1], sys.argv[2], ignore=lambda _path, names: ignored.intersection(names))
+fixture_dir = sys.argv[2] + "/../dietary-menu"
+shutil.copytree(sys.argv[1] + "/../dietary-menu", fixture_dir)
 PY
 echo "正在安装前端依赖。"
 (cd "$FRONTEND_DIR" && npm ci --no-audit --no-fund)

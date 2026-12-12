@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.context.annotation.Bean;
 
 import java.time.Clock;
+import java.time.ZoneId;
 
 @SpringBootApplication(scanBasePackages = "com.canteen")
 @EnableDiscoveryClient
@@ -18,7 +19,7 @@ import java.time.Clock;
 public class OrderApplication {
     @Bean
     Clock orderClock() {
-        return Clock.systemDefaultZone();
+        return Clock.system(ZoneId.of("Asia/Shanghai"));
     }
 
     public static void main(String[] args) {

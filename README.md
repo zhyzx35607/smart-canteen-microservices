@@ -199,7 +199,9 @@ bash scripts/smoke-favorite-dishes.sh
 | `merchant.html` | 👨‍🍳 商家端 | 订单管理（接单/制作/叫号）、菜品CRUD+上下架、每日菜单发布、个人中心 | ✅ |
 | `screen.html` | 📺 大屏端 | 大字显示当前叫号与可取号码，按窗口和取餐时段筛选，5 秒自动刷新 | ❌ |
 
-打开方式：直接在浏览器中打开对应 HTML 文件，或通过 `frontend/index.html` 入口页面导航。
+真实后端联调请通过 Vite 提供页面，不要直接双击打开 HTML 文件：在仓库根目录按[本地快速开始](#快速开始--本地开发)安装并启动前端，访问 `http://localhost:5173/` 后再进入用户端或商家端。Vite 默认将 API 请求发送到 `http://localhost:8080` 的 Java 网关。
+
+首页和用户端均提供「开启离线演示 / 退出离线演示」开关。离线演示使用浏览器本地模拟数据，适合未启动后端时体验页面，但不会访问或验证 Java 服务；进行真实联调前请退出离线演示。
 
 > 共享的 API 客户端、演示模拟器与样式位于 `common/` 目录。
 
@@ -427,6 +429,8 @@ docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 > - RocketMQ NameServer：`19876`
 > - RocketMQ Broker：`20911`
 >
+> 本地 MySQL 固定使用 `+08:00`，与后端 `Asia/Shanghai` 营业日期保持一致；否则在 UTC 晚间初始化时，演示菜单日期可能比后端查询日期早一天。
+>
 > 各服务的 `application.yaml` 中默认值已对应上述端口，无需额外配置。
 
 基础设施手动验证：
@@ -594,12 +598,18 @@ npm ci
 npm run dev -- --host 0.0.0.0
 ```
 
-打开 Vite 显示的本地地址（默认 `http://localhost:5173/`），从首页进入用户端或商家端。前端默认请求 `http://localhost:8080` 的 Java 网关。
+打开 Vite 显示的本地地址（默认 `http://localhost:5173/`），从首页进入用户端或商家端。前端默认请求 `http://localhost:8080` 的 Java 网关；确认首页和用户端的模式开关显示「开启离线演示」，即当前未启用离线演示。若开关显示「退出离线演示」，点击它切回真实后端模式。
+
+### 用户端下单流程
+
+全新数据库会初始化菜单和库存，但**不会预置顾客账号**。首次使用请在用户端点击「登录」并切换到「注册」，填写手机号、昵称和至少 6 位密码；注册成功后回到「登录」页，用刚注册的手机号和密码登录。
+
+登录后，在「今日菜单」选择窗口并将菜品加入购物车，选择仍有余量的取餐时段后提交订单。订单创建后会自动进入「我的订单」，点击该订单的「确认支付」完成支付；订单列表可点击「刷新订单」手动更新，页面也会每 8 秒自动刷新。若只想浏览或体验 UI、没有启动 Java 服务，可开启离线演示；离线演示中的菜单和订单均为本地模拟数据，不代表真实后端联调结果。
 
 ### 6. 运行 E2E 测试
 
 ```bash
-MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/e2e.sh http://localhost:8080
+MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://localhost:8080
 ```
 
 脚本使用本地数据库里的 C01 演示菜单，验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、备餐完成后的取餐码、商家取消和核销；最后卖空一道菜并确认此前的订单仍保留。已取餐的成功订单保留在本地演示数据库中，因此只对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
@@ -661,7 +671,7 @@ mvn test -pl canteen-order -Dtest=OrderStateMachineTest                      # �
 mvn test -pl canteen-order -Dtest=OrderStateMachineTest#testAcceptTransition # 单方法
 ```
 
-单元测试全部使用 Mockito，不需要数据库或 Redis。集成测试需要 Docker（Testcontainers），无 Docker 时会自动跳过。
+单元测试全部使用 Mockito，不需要数据库或 Redis。集成测试必须能访问 Docker daemon 并实际启动 Testcontainers Redis 容器；Docker 不可用或镜像拉取失败时测试会报错，不能视为跳过或通过。集成测试固定使用 Amazon ECR Public 的 Redis 镜像摘要及 GHCR 上的 Testcontainers Ryuk 镜像摘要，避免依赖 Docker Hub 的镜像拉取可达性。
 
 ### 4. 调试接口
 
@@ -692,7 +702,7 @@ Authorization: Bearer {{token}}
 | 编译报 `cannot find symbol`（Lombok） | 未启用注解处理或未安装 Lombok 插件 |
 | 网关返回 503 | 下游服务还未注册到 Nacos，等待 30 秒后重试 |
 | WebSocket 连不上 | 应通过网关 `ws://localhost:8080/ws/screen`，不要直连 8084 |
-| `mvn test` 集成测试被跳过 | 未安装 Docker 或 Docker 不可达——单元测试仍可正常运行 |
+| `mvn test` 容器集成测试失败 | 确认 Docker daemon 可用，并检查 Amazon ECR Public 与 GHCR 镜像拉取是否可达；容器集成测试失败时不能当作跳过或通过 |
 | MySQL 连接被拒绝 | 确认 Docker Compose 已启动，端口为 `13306` 而非默认 3306 |
 | RocketMQ 相关功能不可用 | `sendDefaultImpl call timeout` 表示 Broker 端口映射问题；不影响下单流程（已做异常容错） |
 
@@ -890,7 +900,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | pickup | PickupControllerTest | 2 | 单元 | 大屏/叫号接口 |
 | pickup | PickupQueueServiceIntegrationTest | 4 | 集成 | 入队→叫号→核销/空队/无效码/多窗口 |
 
-> 单元测试全部基于 Mockito，无需任何外部依赖。集成测试使用 Testcontainers 启动 Redis 容器，需要本地 Docker 环境；如 Docker 不可用，集成测试会自动跳过。
+> 单元测试全部基于 Mockito，无需任何外部依赖。集成测试使用 Testcontainers 启动真实 Redis 容器，必须提供可用的 Docker 环境；Docker 不可用或镜像拉取失败时测试会明确失败，不会跳过。Redis 与 Ryuk 镜像分别从 Amazon ECR Public 和 GHCR 拉取并固定摘要。
 
 详细结果见 [`docs/测试报告.md`](docs/测试报告.md)。
 

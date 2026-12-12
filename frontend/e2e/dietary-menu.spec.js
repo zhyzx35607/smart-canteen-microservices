@@ -104,6 +104,8 @@ test("商家标注经忌口筛选进入购物车并完成下单取餐", async ({
 
     const menu = await (await request.get(`${apiBase}/api/menu/daily?merchantId=1`)).json();
     expect(menu.code).toBe(0);
+    expect(menu.data, `今日菜单接口未返回菜单：${JSON.stringify(menu)}`).toBeTruthy();
+    expect(Array.isArray(menu.data.items), `今日菜单项目格式无效：${JSON.stringify(menu)}`).toBe(true);
     for (const dish of sampleMenu) {
       expect(menu.data.items.find(item => Number(item.dishId) === dish.dishId)).toMatchObject({
         ingredients: dish.ingredients,
