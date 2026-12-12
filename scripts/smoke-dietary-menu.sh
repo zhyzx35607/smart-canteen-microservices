@@ -14,7 +14,6 @@ COMPOSE_STARTED=0
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
-SMOKE_SUBNET="${DIETARY_SMOKE_SUBNET:-10.254.0.0/24}"
 NACOS_IMAGE="${DIETARY_NACOS_IMAGE:-nacos/nacos-server:v2.3.2-slim}"
 MYSQL_IMAGE="${DIETARY_MYSQL_IMAGE:-mysql:8.0}"
 REDIS_IMAGE="${DIETARY_REDIS_IMAGE:-redis:7-alpine}"
@@ -151,11 +150,6 @@ services:
 volumes:
   nacos-data:
   mysql-data:
-networks:
-  default:
-    ipam:
-      config:
-        - subnet: ${SMOKE_SUBNET}
 EOF
 
 wait_for_url() {

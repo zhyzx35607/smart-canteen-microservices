@@ -3,13 +3,22 @@ const MAX_ITEM_QUANTITY = 100;
 export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, addCart, onCartAdded }) {
   const state = { items: [], request: 0, auth: 0, pending: new Set(), availableOnly: false };
   const favoriteById = dishId => state.items.find(item => Number(item.dishId) === Number(dishId));
-  const money = cents => cents == null ? "当前价格暂不可用" : `¥${(Number(cents) / 100).toFixed(2)}`;
+  const money = cents => {
+    const value = Number(cents);
+    return cents == null || !Number.isFinite(value) || value < 0
+      ? "当前价格暂不可用"
+      : `¥${(value / 100).toFixed(2)}`;
+  };
   const escapeText = value => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 
+  function isAvailable(item) {
+    const status = String(item?.availabilityStatus || "").trim().toUpperCase();
+    return item?.available === true && Number(item.stockLeft) > 0 && (!status || status === "AVAILABLE");
+  }
+
   function availabilityLabel(item) {
-    const status = String(item.availabilityStatus || "");
+    const status = String(item.availabilityStatus || "").trim().toUpperCase();
     const labels = {
-      AVAILABLE: `可售 · 库存 ${Math.max(0, Number(item.stockLeft) || 0)}`,
       NOT_ON_MENU: "今日未供应",
       DISCONTINUED: "已下架",
       NOT_ON_SALE: "当前未售卖",
@@ -21,14 +30,15 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       WINDOW_CLOSED: "窗口当前未营业"
     };
     if (labels[status]) return labels[status];
-    if (item.available === true && Number(item.stockLeft) > 0) return `可售 · 库存 ${Number(item.stockLeft)}`;
+    if (isAvailable(item)) return `可售 · 库存 ${Number(item.stockLeft)}`;
+    if (status === "AVAILABLE" && Number(item.stockLeft) <= 0) return "已售罄";
     return item.reason || "当前不可售";
   }
 
   function windowLabel(item) {
     const from = String(item.availabilityFrom || "").slice(0, 5);
     const until = String(item.availabilityUntil || "").slice(0, 5);
-    return from || until ? `${from || "随时"}–${until || "随时"}` : "全天供应";
+    return escapeText(from || until ? `${from || "随时"}–${until || "随时"}` : "全天供应");
   }
 
   function favoriteButtonHtml(dishId, merchantId, name = "菜品") {
@@ -58,14 +68,14 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
       return;
     }
     const visibleItems = state.availableOnly
-      ? state.items.filter(item => item.available === true && Number(item.stockLeft) > 0)
+      ? state.items.filter(isAvailable)
       : state.items;
     const cards = visibleItems.map(item => {
       const id = Number(item.dishId);
-      const available = item.available === true && Number(item.stockLeft) > 0;
+      const available = isAvailable(item);
       const merchant = escapeText(item.merchantName || `窗口 ${item.merchantId}`);
       const counter = item.counterId ? `（${escapeText(item.counterId)}）` : "";
-      const status = String(item.availabilityStatus || "");
+      const status = String(item.availabilityStatus || "").trim().toUpperCase();
       const isPaused = status === "PAUSED" || status === "WINDOW_PAUSED";
       const pauseReason = item.pauseReason || (isPaused ? item.reason : "");
       const reasonText = isPaused && pauseReason
@@ -157,7 +167,7 @@ export function createFavoriteDishes({ api, toast, hasUser, getCart, getMerchant
     const auth = state.auth;
     const currentAuth = () => auth === state.auth && hasUser();
     const item = favoriteById(dishId);
-    if (!item || item.available !== true || Number(item.stockLeft) <= 0) {
+    if (!item || !isAvailable(item)) {
       toast(item?.reason || "这道菜目前不可售", "er");
       return;
     }
