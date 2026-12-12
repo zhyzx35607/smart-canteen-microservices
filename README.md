@@ -669,7 +669,7 @@ mvn test -pl canteen-order -Dtest=OrderStateMachineTest                      # �
 mvn test -pl canteen-order -Dtest=OrderStateMachineTest#testAcceptTransition # 单方法
 ```
 
-单元测试全部使用 Mockito，不需要数据库或 Redis。集成测试需要 Docker（Testcontainers），无 Docker 时会自动跳过。
+单元测试全部使用 Mockito，不需要数据库或 Redis。集成测试必须能访问 Docker daemon 并实际启动 Testcontainers Redis 容器；Docker 不可用或镜像拉取失败时测试会报错，不能视为跳过或通过。集成测试固定使用 Amazon ECR Public 的 Redis 镜像摘要及 GHCR 上的 Testcontainers Ryuk 镜像摘要，避免依赖 Docker Hub 的镜像拉取可达性。
 
 ### 4. 调试接口
 
@@ -700,7 +700,7 @@ Authorization: Bearer {{token}}
 | 编译报 `cannot find symbol`（Lombok） | 未启用注解处理或未安装 Lombok 插件 |
 | 网关返回 503 | 下游服务还未注册到 Nacos，等待 30 秒后重试 |
 | WebSocket 连不上 | 应通过网关 `ws://localhost:8080/ws/screen`，不要直连 8084 |
-| `mvn test` 集成测试被跳过 | 未安装 Docker 或 Docker 不可达——单元测试仍可正常运行 |
+| `mvn test` 容器集成测试失败 | 确认 Docker daemon 可用，并检查 Amazon ECR Public 与 GHCR 镜像拉取是否可达；容器集成测试失败时不能当作跳过或通过 |
 | MySQL 连接被拒绝 | 确认 Docker Compose 已启动，端口为 `13306` 而非默认 3306 |
 | RocketMQ 相关功能不可用 | `sendDefaultImpl call timeout` 表示 Broker 端口映射问题；不影响下单流程（已做异常容错） |
 
@@ -898,7 +898,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | pickup | PickupControllerTest | 2 | 单元 | 大屏/叫号接口 |
 | pickup | PickupQueueServiceIntegrationTest | 4 | 集成 | 入队→叫号→核销/空队/无效码/多窗口 |
 
-> 单元测试全部基于 Mockito，无需任何外部依赖。集成测试使用 Testcontainers 启动 Redis 容器，需要本地 Docker 环境；如 Docker 不可用，集成测试会自动跳过。
+> 单元测试全部基于 Mockito，无需任何外部依赖。集成测试使用 Testcontainers 启动真实 Redis 容器，必须提供可用的 Docker 环境；Docker 不可用或镜像拉取失败时测试会明确失败，不会跳过。Redis 与 Ryuk 镜像分别从 Amazon ECR Public 和 GHCR 拉取并固定摘要。
 
 详细结果见 [`docs/测试报告.md`](docs/测试报告.md)。
 

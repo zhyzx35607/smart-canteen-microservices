@@ -2,7 +2,6 @@ package com.canteen.menu.service;
 
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -20,7 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 @Testcontainers
 class StockLuaIntegrationTest {
     @Container
-    static final GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+    static final GenericContainer<?> redis = new GenericContainer<>(
+            "public.ecr.aws/docker/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe")
+            .withExposedPorts(6379);
 
     @Test
     void rejectsEntireReservationIfAnyDishIsShort() throws Exception {

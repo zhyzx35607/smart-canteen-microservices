@@ -37,7 +37,8 @@ import static org.mockito.Mockito.when;
 class PickupQueueServiceIntegrationTest {
 
     @Container
-    static GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine")
+    static GenericContainer<?> redis = new GenericContainer<>(
+            "public.ecr.aws/docker/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe")
             .withExposedPorts(6379);
 
     @DynamicPropertySource
