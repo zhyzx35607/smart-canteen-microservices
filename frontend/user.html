@@ -55,6 +55,27 @@
 .window-hours-meta{display:grid;gap:3px;flex-basis:100%;line-height:1.5}
 .window-hours-cart-notice{margin:10px 0 0;padding:9px 12px;border:1px solid #e5c77a;border-radius:var(--rs);background:#fff8df;color:#684f13;font-size:.85em}
 .window-hours-cart-notice[hidden]{display:none}
+.group-cart-entry{margin:0 0 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.group-cart-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:14px}
+.group-cart-card{padding:14px;border:1px solid var(--b);border-radius:var(--rs);background:#fff}
+.group-cart-card h3,.group-cart-card h4{margin:0 0 10px}
+.group-cart-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.group-cart-actions input{max-width:13rem;padding:8px 10px;border:1px solid var(--b);border-radius:6px;font:inherit}
+.group-cart-notice{margin:0 0 12px;padding:10px 12px;border:1px solid #b9d9ee;border-radius:var(--rs);background:#f0f8fd;color:#36546b;line-height:1.5}
+.group-cart-notice[hidden]{display:none}
+.group-cart-status{display:inline-block;padding:3px 9px;border-radius:14px;background:#eaf2f8;color:#36546b;font-size:.82em}
+.group-cart-members{display:grid;gap:10px}
+.group-cart-member{padding:12px;border:1px solid var(--b);border-radius:var(--rs);background:#fff}
+.group-cart-member h4{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.group-cart-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;padding:10px 0;border-top:1px solid var(--b)}
+.group-cart-item:first-of-type{margin-top:8px}
+.group-cart-item small{color:var(--tl)}
+.group-cart-item textarea{box-sizing:border-box;grid-column:1/-1;min-height:2.5rem;padding:7px 9px;border:1px solid var(--b);border-radius:6px;font:inherit;resize:vertical}
+.group-cart-item-controls{display:flex;align-items:center;gap:7px}
+.group-cart-item-controls button{min-width:30px;min-height:30px}
+.group-cart-pickup{display:grid;gap:7px;margin:12px 0}
+.group-cart-pickup select{max-width:100%;padding:8px 10px;border:1px solid var(--b);border-radius:6px;font:inherit}
+.group-cart-total{display:flex;justify-content:space-between;gap:12px;margin:12px 0;font-weight:700}
 </style>
 </head>
 <body>
@@ -77,6 +98,7 @@
   <div class="tbi ac" data-tab="menu" onclick="switchTab('menu')">🍜 今日菜单</div>
   <div class="tbi" data-tab="orders" onclick="switchTab('orders')">📋 我的订单</div>
   <div class="tbi" data-tab="favorites" onclick="switchTab('favorites')">⭐ 我的常点</div>
+  <div class="tbi" data-tab="group-cart" onclick="switchTab('group-cart')">👥 多人拼单</div>
   <div class="tbi" data-tab="profile" onclick="switchTab('profile')">👤 个人中心</div>
   <div class="tbi" data-tab="saved-meals" onclick="switchTab('saved-meals')">🍱 我的套餐</div>
 </div>
@@ -93,6 +115,7 @@
           <option value="2">粤式窗口 (C02)</option>
           <option value="3">面食窗口 (C03)</option>
         </select>
+        <button class="bt bt-o bt-sm" type="button" onclick="switchTab('group-cart')">👥 进入多人拼单</button>
         <input id="dish-search" type="search" placeholder="搜索菜品" aria-label="搜索菜品">
         <label><input id="dish-available" type="checkbox"> 仅显示有库存</label>
         <span id="daily-title" style="color:var(--tl);font-size:.85em"></span>
@@ -164,6 +187,32 @@
       <div id="order-confirmation" class="preorder-confirmation hidden" role="status" aria-live="polite"></div>
       <section id="order-again-review" class="order-again-review hidden" aria-live="polite"></section>
       <div id="order-list"></div>
+    </div>
+  </div>
+
+  <div id="tab-group-cart" class="hidden">
+    <div class="cd">
+      <div class="orders-title"><h2>👥 多人拼单</h2><button id="group-cart-refresh" class="bt bt-o bt-sm" type="button" onclick="groupCartRefresh()" hidden>刷新拼单</button></div>
+      <p id="group-cart-demo-notice" class="group-cart-notice" role="status" hidden></p>
+      <p id="group-cart-auth-notice" class="group-cart-notice" role="status" hidden></p>
+      <p id="group-cart-live-notice" class="group-cart-notice" role="status" aria-live="polite" hidden></p>
+      <section id="group-cart-start" class="group-cart-layout" aria-label="创建或加入拼单">
+        <div class="group-cart-card">
+          <h3>创建拼单</h3>
+          <p>按菜单页当前选择的窗口创建拼单。创建者可在成员加入并选好菜品后提交订单。</p>
+          <p id="group-cart-merchant-label"></p>
+          <button id="group-cart-create" class="bt bt-p" type="button" onclick="groupCartCreate()">创建拼单并获取分享码</button>
+        </div>
+        <div class="group-cart-card">
+          <h3>加入拼单</h3>
+          <p>输入朋友分享的拼单码，加入同一窗口的购物清单。</p>
+          <div class="group-cart-actions">
+            <input id="group-cart-code-input" type="text" maxlength="32" autocomplete="off" placeholder="输入拼单码" aria-label="拼单码">
+            <button id="group-cart-join" class="bt bt-o" type="button" onclick="groupCartJoin()">加入拼单</button>
+          </div>
+        </div>
+      </section>
+      <section id="group-cart-content" aria-live="polite" hidden></section>
     </div>
   </div>
 
