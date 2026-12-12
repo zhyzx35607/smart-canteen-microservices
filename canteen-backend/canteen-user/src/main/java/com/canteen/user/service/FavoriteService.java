@@ -92,22 +92,21 @@ public class FavoriteService {
         MenuDishClient.DishInfo dish = getDish(favorite.getDishId());
         CurrentAvailability availability = currentAvailability(dish, favorite.getMerchantId());
         MenuMerchantClient.MerchantInfo merchant = getMerchant(favorite.getMerchantId());
-        if (availability.available()) {
-            if (merchant == null) {
-                availability = new CurrentAvailability(availability.stockLeft(), false, availability.availabilityFrom(),
-                        availability.availabilityUntil(), "WINDOW_CLOSED", "窗口已下线");
-            } else {
-                MenuMerchantClient.WindowHoursStatus window = getWindowHours(favorite.getMerchantId());
-                if ("PAUSED".equalsIgnoreCase(window.getStatus())) {
-                    String reason = window.getPauseReason();
-                    availability = new CurrentAvailability(availability.stockLeft(), false,
-                            availability.availabilityFrom(), availability.availabilityUntil(), "WINDOW_PAUSED",
-                            reason == null || reason.isBlank() ? "窗口临时暂停接单" : reason);
-                } else if (!Boolean.TRUE.equals(window.getAcceptingOrders())) {
-                    availability = new CurrentAvailability(availability.stockLeft(), false,
-                            availability.availabilityFrom(), availability.availabilityUntil(), "WINDOW_CLOSED",
-                            "窗口当前未营业");
-                }
+        if (merchant == null && availability.available()) {
+            availability = new CurrentAvailability(availability.stockLeft(), false, availability.availabilityFrom(),
+                    availability.availabilityUntil(), "WINDOW_CLOSED", "窗口已下线");
+        } else if (merchant != null && (availability.available()
+                || "OUT_OF_SUPPLY_WINDOW".equals(availability.status()))) {
+            MenuMerchantClient.WindowHoursStatus window = getWindowHours(favorite.getMerchantId());
+            if ("PAUSED".equalsIgnoreCase(window.getStatus())) {
+                String reason = window.getPauseReason();
+                availability = new CurrentAvailability(availability.stockLeft(), false,
+                        availability.availabilityFrom(), availability.availabilityUntil(), "WINDOW_PAUSED",
+                        reason == null || reason.isBlank() ? "窗口临时暂停接单" : reason);
+            } else if (availability.available() && !Boolean.TRUE.equals(window.getAcceptingOrders())) {
+                availability = new CurrentAvailability(availability.stockLeft(), false,
+                        availability.availabilityFrom(), availability.availabilityUntil(), "WINDOW_CLOSED",
+                        "窗口当前未营业");
             }
         }
 
