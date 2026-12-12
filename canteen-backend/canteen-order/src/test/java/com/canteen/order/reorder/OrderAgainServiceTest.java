@@ -1,4 +1,4 @@
-package com.canteen.order.service;
+package com.canteen.order.reorder;
 
 import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.Result;
@@ -11,9 +11,12 @@ import com.canteen.order.mapper.OrderMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -74,6 +77,45 @@ class OrderAgainServiceTest {
         assertEquals(5L, result.getItems().get(0).getSourceOrderItemId());
         verify(orderMapper, never()).insert(any());
         verify(orderItemMapper, never()).insert(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"4, 3, 1", "150, 60, 40"})
+    @DisplayName("同一菜品多行按原顺序共享库存和百份上限，保留每行及菜品总库存")
+    void previewSharesDishLimitAcrossLines(int stock, int quantityPerLine, int secondSelection) {
+        Order order = new Order();
+        order.setId(91L);
+        order.setMerchantId(2L);
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        var lines = new ArrayList<OrderItem>();
+        for (long id : List.of(5L, 6L, 7L)) {
+            var line = new OrderItem();
+            line.setId(id);
+            line.setDishId(7L);
+            line.setQuantity(quantityPerLine);
+            lines.add(line);
+        }
+        when(orderItemMapper.selectList(any())).thenReturn(lines);
+        var dish = new MenuDishClient.DishInfo();
+        dish.setId(7L);
+        dish.setMerchantId(2L);
+        dish.setPriceCents(1200);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(7L)).thenReturn(Result.success(dish));
+        var inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setStockLeft(stock);
+        inventory.setOnTodayMenu(true);
+        inventory.setAvailable(true);
+        when(menuInventoryClient.getInventory(7L)).thenReturn(Result.success(inventory));
+
+        var items = service().previewOrderAgain(42L, 91L).getItems();
+
+        assertEquals(List.of(5L, 6L, 7L), items.stream().map(OrderAgainVO.Item::getSourceOrderItemId).toList());
+        assertEquals(List.of(quantityPerLine, secondSelection, 0),
+                items.stream().map(OrderAgainVO.Item::getSelectedQuantity).toList());
+        items.forEach(item -> assertEquals(stock, item.getStockLeft()));
+        verify(menuDishClient).getDish(7L);
+        verify(menuInventoryClient).getInventory(7L);
     }
 
     @Test

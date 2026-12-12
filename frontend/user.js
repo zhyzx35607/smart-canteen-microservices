@@ -3,7 +3,7 @@ import { demoMode } from "./common/runtime.js";
 import { initDemoControls } from "./common/demo.js";
 import { subscribeQueues } from "./common/realtime.js";
 import { etaDeadline, formatEta } from "./common/queue.js";
-import { createOrderAgain } from "./order-again/index.js";
+import { createOrderAgain } from "./reorder/index.js";
 import { createFavoriteDishes } from "./favorite-dishes/index.js";
 import { createSavedMeals } from "./saved-meals/index.js";
 import { createDishReviews, reviewDate, reviewSummaryText } from "./dish-reviews/index.js";
@@ -46,6 +46,7 @@ const orderAgain = createOrderAgain({
   getMerchant: () => SM,
   prepareMerchant: prepareOrderAgainMerchant,
   canAcceptOrders: async () => windowCanAcceptOrders(await loadStudentWindowHours()),
+  isDishAvailable,
   addCart,
   onCartAdded: () => {
     switchTab("menu");

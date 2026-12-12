@@ -10,6 +10,7 @@ const soldOutDishId = 3;
 const unlistedDishId = 8;
 const merchantId = 1;
 const changedPriceCents = 2468;
+const confirmedPriceCents = 2688;
 
 function mysql(sql) {
   const password = process.env.MYSQL_PASSWORD;
@@ -112,6 +113,17 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
 
     userContext = await browser.newContext();
     page = await userContext.newPage();
+    const pageErrors = [];
+    page.on("console", message => {
+      if (message.type() === "error") pageErrors.push(`console.error: ${message.text()}`);
+    });
+    page.on("pageerror", error => pageErrors.push(`pageerror: ${error.stack || error.message}`));
+    page.on("response", response => {
+      const status = response.status();
+      if (status >= 500 && status < 600) {
+        pageErrors.push(`HTTP ${status}: ${response.request().method()} ${response.url()}`);
+      }
+    });
     await page.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
     await page.goto("/user.html");
     await login(page, diner);
@@ -198,14 +210,31 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await soldOutLine.locator("[data-again-remove]").click();
     await expect(soldOutLine).toContainText("已从本次复购移除");
     const reorderPreviewTotal = normalDishPrice * reorderedNormalQuantity + changedPriceCents;
-    const expectedTotal = normalDishPrice * mergedNormalQuantity + changedPriceCents;
     await expect(page.locator("#order-again-total-value")).toHaveText(`¥${(reorderPreviewTotal / 100).toFixed(2)}`);
 
+    const priceAfterPreview = await request.put(`${apiBase}/api/menu/dishes/${changedPriceDishId}`, {
+      headers: auth(merchantToken),
+      data: { ...updatedDish, priceCents: confirmedPriceCents }
+    });
+    expect((await priceAfterPreview.json()).code).toBe(0);
     const ordersBeforeConfirm = await (await request.get(`${apiBase}/api/order/orders?page=1&size=20`, {
       headers: auth(diner.accessToken)
     })).json();
     expect(ordersBeforeConfirm.data.records).toHaveLength(1);
-    await page.locator("[data-again-confirm]").click();
+    const confirm = page.locator("[data-again-confirm]");
+    await confirm.click();
+    const refreshedPreviewTotal = normalDishPrice * reorderedNormalQuantity + confirmedPriceCents;
+    await expect(repricedLine).toContainText(`当前价 ¥${(confirmedPriceCents / 100).toFixed(2)} / 份`);
+    await expect(page.locator("#order-again-total-value")).toHaveText(`¥${(refreshedPreviewTotal / 100).toFixed(2)}`);
+    await expect(page.locator("#order-again-added")).toHaveCount(0);
+    await expect(page.locator("#cart-count")).toHaveText(String(existingNormalQuantity));
+    await expect(page.locator("#cart-items")).toContainText(`麻婆豆腐 × ${existingNormalQuantity}`);
+    await expect(page.locator("#cart-items")).not.toContainText("回锅肉");
+    await expect(page.locator("#cart-total")).toHaveText((normalDishPrice * existingNormalQuantity / 100).toFixed(2));
+    await expect(confirm).toBeEnabled();
+
+    const expectedTotal = normalDishPrice * mergedNormalQuantity + confirmedPriceCents;
+    await confirm.click();
     await expect(page.locator("#order-again-added")).toContainText("麻婆豆腐 × 2");
     await expect(page.locator("#order-again-added")).toContainText("回锅肉 × 1");
     await expect(page.locator("#cart-count")).toHaveText(String(mergedNormalQuantity + 1));
@@ -235,7 +264,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       paidAt: null,
       items: expect.arrayContaining([
         expect.objectContaining({ dishId: normalDishId, quantity: mergedNormalQuantity, unitPrice: originalDishes[normalDishId].priceCents }),
-        expect.objectContaining({ dishId: changedPriceDishId, quantity: 1, unitPrice: changedPriceCents })
+        expect.objectContaining({ dishId: changedPriceDishId, quantity: 1, unitPrice: confirmedPriceCents })
       ])
     });
     expect(checkoutResult.data.items.map(item => Number(item.dishId))).not.toContain(soldOutDishId);
@@ -251,12 +280,13 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     `).split("\n").map(row => row.split("\t"));
     expect(savedItems).toEqual([
       [String(normalDishId), String(mergedNormalQuantity), String(originalDishes[normalDishId].priceCents)],
-      [String(changedPriceDishId), "1", String(changedPriceCents)]
+      [String(changedPriceDishId), "1", String(confirmedPriceCents)]
     ]);
     const ordersAfterCheckout = await (await request.get(`${apiBase}/api/order/orders?page=1&size=20`, {
       headers: auth(diner.accessToken)
     })).json();
     expect(ordersAfterCheckout.data.records).toHaveLength(2);
+    expect(pageErrors, "用户页不应出现控制台错误、未捕获异常或 HTTP 5xx 响应").toEqual([]);
   } finally {
     for (const orderId of [reorderOrderId, sourceOrderId]) {
       if (orderId) {
