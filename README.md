@@ -429,6 +429,8 @@ docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 > - RocketMQ NameServer：`19876`
 > - RocketMQ Broker：`20911`
 >
+> 本地 MySQL 固定使用 `+08:00`，与后端 `Asia/Shanghai` 营业日期保持一致；否则在 UTC 晚间初始化时，演示菜单日期可能比后端查询日期早一天。
+>
 > 各服务的 `application.yaml` 中默认值已对应上述端口，无需额外配置。
 
 基础设施手动验证：
@@ -607,7 +609,7 @@ npm run dev -- --host 0.0.0.0
 ### 6. 运行 E2E 测试
 
 ```bash
-MYSQL_PASSWORD="$MYSQL_PASSWORD" bash scripts/e2e.sh http://localhost:8080
+MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://localhost:8080
 ```
 
 脚本使用本地数据库里的 C01 演示菜单，验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、备餐完成后的取餐码、商家取消和核销；最后卖空一道菜并确认此前的订单仍保留。已取餐的成功订单保留在本地演示数据库中，因此只对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
