@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_ID="$(date +%s)-$$"
 PROJECT="dietary-menu-smoke-${RUN_ID}"
-RUN_DIR="$(mktemp -d "$ROOT/.dietary-menu-smoke.XXXXXX")"
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dietary-menu-smoke.XXXXXX")"
 TMPDIR="$RUN_DIR/tmp"
 mkdir -p "$TMPDIR"
 export TMPDIR

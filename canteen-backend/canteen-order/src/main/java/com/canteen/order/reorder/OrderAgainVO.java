@@ -1,4 +1,4 @@
-package com.canteen.order.dto;
+package com.canteen.order.reorder;
 
 import lombok.Data;
 

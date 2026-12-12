@@ -1,9 +1,8 @@
-package com.canteen.order.service;
+package com.canteen.order.reorder;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.ResultCode;
-import com.canteen.order.dto.OrderAgainVO;
 import com.canteen.order.entity.Order;
 import com.canteen.order.entity.OrderItem;
 import com.canteen.order.feign.MenuDishClient;
@@ -15,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -38,14 +37,19 @@ public class OrderAgainService {
         List<OrderItem> orderItems = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
                 .eq(OrderItem::getOrderId, orderId)
                 .orderByAsc(OrderItem::getId));
-        var orderedItems = new LinkedHashMap<Long, OrderAgainVO.Item>();
+        var orderedItems = new ArrayList<OrderAgainVO.Item>(orderItems.size());
+        var previews = new HashMap<Long, DishPreview>();
         for (OrderItem orderItem : orderItems) {
             long dishId = orderItem.getDishId();
-            MenuDishClient.DishInfo dish = getDish(dishId);
+            var preview = previews.computeIfAbsent(dishId, id -> {
+                var currentDish = getDish(id);
+                return new DishPreview(currentDish, currentAvailability(currentDish, order.getMerchantId()));
+            });
+            var dish = preview.dish;
             String name = dish != null && dish.getName() != null && !dish.getName().isBlank()
                     ? dish.getName() : orderItem.getDishNameSnapshot() == null
                     ? "已下架菜品" : orderItem.getDishNameSnapshot();
-            CurrentAvailability availability = currentAvailability(dish, order.getMerchantId());
+            var availability = preview.availability;
             Integer currentPrice = dish == null ? null : dish.getPriceCents();
             Integer originalPrice = orderItem.getUnitPrice();
             int originalQuantity = orderItem.getQuantity() == null ? 0 : orderItem.getQuantity();
@@ -63,15 +67,14 @@ public class OrderAgainService {
             item.setReason(availability.reason());
             item.setOriginalQuantity(originalQuantity);
             item.setOrderedQuantity(originalQuantity);
-            item.setSelectedQuantity(availability.available()
-                    ? Math.min(100, Math.min(originalQuantity, availability.stockLeft())) : 0);
-            orderedItems.put(orderItem.getId(), item);
+            item.setSelectedQuantity(preview.select(originalQuantity));
+            orderedItems.add(item);
         }
 
         OrderAgainVO response = new OrderAgainVO();
         response.setSourceOrderId(order.getId());
         response.setMerchantId(order.getMerchantId());
-        response.setItems(new ArrayList<>(orderedItems.values()));
+        response.setItems(orderedItems);
         return response;
     }
 
@@ -137,6 +140,24 @@ public class OrderAgainService {
     private static void requireUser(Long userId) {
         if (userId == null || userId <= 0) {
             throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
+    }
+
+    private static final class DishPreview {
+        private final MenuDishClient.DishInfo dish;
+        private final CurrentAvailability availability;
+        private int remaining;
+
+        private DishPreview(MenuDishClient.DishInfo dish, CurrentAvailability availability) {
+            this.dish = dish;
+            this.availability = availability;
+            remaining = availability.available() ? Math.min(100, availability.stockLeft()) : 0;
+        }
+
+        private int select(int requested) {
+            int selected = Math.min(Math.max(0, requested), remaining);
+            remaining -= selected;
+            return selected;
         }
     }
 
