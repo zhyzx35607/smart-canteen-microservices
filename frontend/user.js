@@ -36,6 +36,19 @@ let lastConfirmedOrderId = null;
 let detailReviewDishId = null;
 let detailReviewPage = 1;
 let detailReviewLoadVersion = 0;
+const GROUP_CART_STORAGE_PREFIX = "canteen-group-cart-code-v1-";
+let groupCart = null;
+let groupCartCode = "";
+let groupCartOwnerId = null;
+let groupCartMenu = [];
+let groupCartSlots = [];
+let groupCartHours = null;
+let groupCartSelectedPickupWindow = "";
+let groupCartResourceMessage = "";
+let groupCartRequestVersion = 0;
+let groupCartResourceVersion = 0;
+let groupCartBusy = false;
+let groupCartSubmitting = false;
 const eta = new Map();
 const counters = Object.values(MERCHANTS).map(merchant => merchant.counter);
 var SM = 1; // 当前选中的商户
@@ -485,14 +498,539 @@ function closeDishDetails() {
   document.getElementById("dish-detail-modal").classList.add("hidden");
 }
 
+function groupCartUserId() {
+  const id = session.user?.id;
+  return id === null || id === undefined ? null : String(id);
+}
+
+function groupCartStorageKey(userId = groupCartUserId()) {
+  return userId === null ? null : GROUP_CART_STORAGE_PREFIX + encodeURIComponent(userId);
+}
+
+function groupCartStoreCode(code, userId = groupCartUserId()) {
+  const key = groupCartStorageKey(userId);
+  if (!key) return;
+  try {
+    if (code) localStorage.setItem(key, code);
+    else localStorage.removeItem(key);
+  } catch {
+    toast("无法在此设备保存拼单码，请复制后妥善保管", "er");
+  }
+}
+
+function groupCartSetNotice(message) {
+  const notice = document.getElementById("group-cart-live-notice");
+  notice.textContent = message || "";
+  notice.hidden = !message;
+}
+
+function groupCartFormalAccountRequired() {
+  if (demoMode()) {
+    groupCartSetNotice("离线演示不支持多人拼单，请退出演示并使用正式账号。 ");
+    return false;
+  }
+  if (!session.user) {
+    groupCartSetNotice("请先登录正式账号，再创建或加入拼单。");
+    window.showLogin?.();
+    return false;
+  }
+  return true;
+}
+
+function renderGroupCartShell() {
+  const demoNotice = document.getElementById("group-cart-demo-notice");
+  const authNotice = document.getElementById("group-cart-auth-notice");
+  const createButton = document.getElementById("group-cart-create");
+  const joinButton = document.getElementById("group-cart-join");
+  const codeInput = document.getElementById("group-cart-code-input");
+  const refreshButton = document.getElementById("group-cart-refresh");
+  const merchantLabel = document.getElementById("group-cart-merchant-label");
+  const start = document.getElementById("group-cart-start");
+  const content = document.getElementById("group-cart-content");
+  const isDemo = demoMode();
+  const authenticated = Boolean(session.user) && !isDemo;
+  const hasCart = Boolean(groupCart);
+
+  demoNotice.textContent = "离线演示不支持多人拼单；拼单功能仅限正式账号使用。";
+  demoNotice.hidden = !isDemo;
+  authNotice.textContent = "请登录正式账号后创建或加入拼单。";
+  authNotice.hidden = isDemo || authenticated;
+  const merchant = MERCHANTS[SM];
+  merchantLabel.textContent = `创建拼单使用菜单页当前选择的窗口：${merchant?.name || `窗口 ${SM}`}`;
+  createButton.disabled = !authenticated || groupCartBusy || hasCart;
+  joinButton.disabled = !authenticated || groupCartBusy || hasCart;
+  codeInput.disabled = !authenticated || groupCartBusy || hasCart;
+  refreshButton.hidden = !hasCart;
+  refreshButton.disabled = groupCartBusy;
+  start.hidden = hasCart || Boolean(groupCartCode && groupCartBusy);
+  content.hidden = !hasCart && !(groupCartCode && groupCartBusy);
+  if (!hasCart && groupCartCode && groupCartBusy) {
+    content.innerHTML = '<p class="em">正在恢复此账号保存的拼单…</p>';
+  }
+}
+
+function groupCartMoney(cents) {
+  return (Number(cents || 0) / 100).toFixed(2);
+}
+
+function groupCartStatusLabel(status) {
+  return ({ OPEN: "拼单中", EXPIRED: "已过期", SUBMITTED: "已提交" })[status] || status || "状态未知";
+}
+
+function groupCartSlotValue(slot) {
+  return String(slot?.value || (slot?.start && slot?.end ? `${slot.start}-${slot.end}` : ""));
+}
+
+function renderGroupCart() {
+  renderGroupCartShell();
+  const content = document.getElementById("group-cart-content");
+  if (!groupCart) return;
+
+  const currentUserId = groupCartUserId();
+  const members = Array.isArray(groupCart.members) ? groupCart.members : [];
+  const currentMember = members.find(member => String(member.userId) === currentUserId);
+  const isCreator = String(groupCart.creatorUserId) === currentUserId;
+  const isOpen = groupCart.status === "OPEN";
+  const canEdit = isOpen && currentMember?.status === "ACTIVE" && !groupCartBusy;
+  const canSubmit = isOpen && isCreator && !groupCartBusy;
+  const activeItems = members.filter(member => member.status === "ACTIVE")
+    .flatMap(member => Array.isArray(member.items) ? member.items : []);
+  const totalItems = activeItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const availableDishes = groupCartMenu.filter(dish => dish && Number(dish.dishId) > 0 && isDishAvailable(dish));
+  const currentSlots = Array.isArray(groupCartSlots) ? groupCartSlots : [];
+  const availableSlots = currentSlots.filter(slot => Number(slot.remaining) > 0);
+  if (!availableSlots.some(slot => groupCartSlotValue(slot) === groupCartSelectedPickupWindow)) {
+    groupCartSelectedPickupWindow = groupCartSlotValue(availableSlots[0]);
+  }
+  const hoursText = !groupCartHours
+    ? "正在查询窗口营业状态…"
+    : groupCartHours.errorMessage
+      ? `暂时无法确认营业状态：${groupCartHours.errorMessage}`
+      : windowCanAcceptOrders(groupCartHours)
+        ? "窗口营业中，可提交订单。"
+        : groupCartHours.status === "PAUSED" ? "窗口临时暂停接单。" : "窗口当前未营业或暂不接单。";
+  const menuMessage = groupCartResourceMessage || (!groupCartMenu.length ? "今日菜单暂不可用，稍后刷新重试。" : "");
+  const memberMarkup = members.map(member => {
+    const ownMember = String(member.userId) === currentUserId;
+    const active = member.status === "ACTIVE";
+    const role = member.isCreator ? " · 创建者" : "";
+    const identity = ownMember ? `你${role}` : `成员 #${escapeHtml(member.userId)}${role}`;
+    const items = Array.isArray(member.items) ? member.items : [];
+    const itemMarkup = items.length ? items.map(item => {
+      const editableItem = canEdit && ownMember;
+      const itemId = Number(item.id);
+      const safeItemId = Number.isSafeInteger(itemId) && itemId > 0 ? itemId : 0;
+      const note = String(item.note || "");
+      return `<div class="group-cart-item">
+        <strong>${escapeHtml(item.dishName || `菜品 #${item.dishId}`)} × ${Number(item.quantity) || 0}</strong>
+        <strong>¥${groupCartMoney(item.lineTotalCents)}</strong>
+        ${editableItem && safeItemId ? `<label for="group-cart-qty-${safeItemId}">数量（1–100）</label>
+          <input id="group-cart-qty-${safeItemId}" type="number" min="1" max="100" value="${Number(item.quantity) || 1}" aria-label="${escapeHtml(item.dishName || "菜品")}数量" ${groupCartBusy ? "disabled" : ""}>
+          <label for="group-cart-note-${safeItemId}">备注</label>
+          <textarea id="group-cart-note-${safeItemId}" maxlength="200" aria-label="${escapeHtml(item.dishName || "菜品")}备注" ${groupCartBusy ? "disabled" : ""}>${escapeHtml(note)}</textarea>
+          <div class="group-cart-item-controls"><button class="bt bt-o bt-sm" type="button" onclick="groupCartSaveItem(${safeItemId})" ${groupCartBusy ? "disabled" : ""}>保存修改</button></div>`
+          : `<small>${note ? `备注：${escapeHtml(note)}` : "无备注"}</small>`}
+      </div>`;
+    }).join("") : '<p class="group-cart-notice">尚未添加菜品。</p>';
+    return `<article class="group-cart-member">
+      <h4><span>${identity}</span><span class="group-cart-status">${active ? "已加入" : "已退出"}</span></h4>
+      <p>小计：¥${groupCartMoney(member.subtotalCents)}</p>
+      ${itemMarkup}
+    </article>`;
+  }).join("");
+  const dishOptions = availableDishes.map(dish => {
+    const dishId = Number(dish.dishId);
+    return `<option value="${dishId}">${escapeHtml(dish.dishName || `菜品 #${dishId}`)} · ¥${groupCartMoney(dish.priceCents)} · 库存 ${Math.max(0, Number(dish.stockLeft || 0))}</option>`;
+  }).join("");
+  const slotOptions = currentSlots.map(slot => {
+    const value = groupCartSlotValue(slot);
+    const remaining = Number(slot.remaining) || 0;
+    const label = slot.label || `${slot.start || ""}–${slot.end || ""}`;
+    return `<option value="${escapeHtml(value)}" ${value === groupCartSelectedPickupWindow ? "selected" : ""} ${remaining <= 0 ? "disabled" : ""}>${escapeHtml(label)} · ${remaining > 0 ? `余量 ${remaining}` : "已约满"}</option>`;
+  }).join("");
+  const canUsePickup = canSubmit && windowCanAcceptOrders(groupCartHours) && availableSlots.length > 0;
+  const cartMerchant = MERCHANTS[groupCart.merchantId];
+  const creatorControls = isCreator && isOpen ? `<section class="group-cart-card">
+    <h3>创建者提交订单</h3>
+    <p>${escapeHtml(hoursText)}</p>
+    ${groupCartResourceMessage ? `<p class="group-cart-notice">${escapeHtml(groupCartResourceMessage)}</p>` : ""}
+    <label class="group-cart-pickup" for="group-cart-pickup-window">取餐时段
+      <select id="group-cart-pickup-window" onchange="groupCartPickupWindowChanged(this.value)" ${!availableSlots.length || groupCartBusy ? "disabled" : ""}>
+        ${slotOptions || '<option value="">暂无可预约时段</option>'}
+      </select>
+    </label>
+    <button class="bt bt-p" type="button" onclick="groupCartSubmit()" ${!canUsePickup || totalItems === 0 || groupCartSubmitting ? "disabled" : ""}>${groupCartSubmitting ? "正在提交…" : "提交整单"}</button>
+  </section>` : "";
+  const editControls = canEdit ? `<section class="group-cart-card">
+    <h3>添加你的菜品</h3>
+    ${menuMessage ? `<p class="group-cart-notice">${escapeHtml(menuMessage)}</p>` : ""}
+    <div class="group-cart-pickup">
+      <label for="group-cart-dish">今日菜单</label>
+      <select id="group-cart-dish" ${!availableDishes.length || groupCartBusy ? "disabled" : ""}>
+        ${dishOptions || '<option value="">今日暂无可添加菜品</option>'}
+      </select>
+      <label for="group-cart-add-quantity">数量（1–100）</label>
+      <input id="group-cart-add-quantity" type="number" min="1" max="100" value="1" ${groupCartBusy ? "disabled" : ""}>
+      <label for="group-cart-add-note">备注（选填，最多 200 字）</label>
+      <textarea id="group-cart-add-note" maxlength="200" placeholder="例如：少辣、不加葱" ${groupCartBusy ? "disabled" : ""}></textarea>
+      <button class="bt bt-p" type="button" onclick="groupCartAddItem()" ${!availableDishes.length || groupCartBusy ? "disabled" : ""}>加入我的拼单</button>
+    </div>
+    <p class="group-cart-notice">单道菜不能单独删除；可将数量改为 1。退出拼单会删除你添加的全部菜品和备注。</p>
+  </section>` : "";
+  const leaveControl = isOpen && currentMember?.status === "ACTIVE"
+    ? '<button class="bt bt-o bt-sm" type="button" onclick="groupCartLeave()" ' + (groupCartBusy ? "disabled" : "") + ">退出拼单并清除我的菜品</button>"
+    : "";
+  const submittedOrder = groupCart.submittedOrderId ? `<p>订单编号：${escapeHtml(groupCart.submittedOrderId)}</p>` : "";
+
+  content.innerHTML = `<div class="group-cart-entry">
+    <strong>拼单码：${escapeHtml(groupCart.code)}</strong>
+    <button class="bt bt-o bt-sm" type="button" onclick="copyGroupCartCode()">复制拼单码</button>
+    <span class="group-cart-status">${escapeHtml(groupCartStatusLabel(groupCart.status))}</span>
+  </div>
+  <div class="group-cart-layout">
+    <section class="group-cart-card">
+      <h3>拼单汇总</h3>
+      <p>窗口：${escapeHtml(cartMerchant?.name || `窗口 ${groupCart.merchantId}`)}</p>
+      <p>成员：${members.filter(member => member.status === "ACTIVE").length} 人 · 菜品：${totalItems} 份</p>
+      <div class="group-cart-total"><span>拼单总额</span><span>¥${groupCartMoney(groupCart.totalCents)}</span></div>
+      ${submittedOrder}
+      ${leaveControl}
+    </section>
+    ${editControls}
+    ${creatorControls}
+  </div>
+  <section class="group-cart-members" aria-label="拼单成员与菜品"><h3>成员清单</h3>${memberMarkup || '<p>暂无成员信息。</p>'}</section>`;
+}
+
+async function loadGroupCartResources(cart = groupCart) {
+  if (!cart || demoMode() || !session.user) return null;
+  const request = ++groupCartResourceVersion;
+  const code = String(cart.code);
+  const merchantId = Number(cart.merchantId);
+  const [menuResult, slotsResult, hoursResult] = await Promise.all([
+    api(`/api/menu/daily?merchantId=${encodeURIComponent(merchantId)}`),
+    api(`/api/order/orders/pickup-windows?merchantId=${encodeURIComponent(merchantId)}`),
+    api(`/api/menu/merchants/${encodeURIComponent(merchantId)}/window-hours`)
+  ]);
+  if (request !== groupCartResourceVersion || groupCart?.code !== code || groupCartUserId() !== groupCartOwnerId) return null;
+  groupCartMenu = menuResult?.code === 0 && Array.isArray(menuResult.data?.items) ? menuResult.data.items : [];
+  groupCartSlots = slotsResult?.code === 0 && Array.isArray(slotsResult.data?.slots) ? slotsResult.data.slots : [];
+  groupCartHours = hoursResult?.code === 0 && hoursResult.data
+    ? hoursResult.data
+    : { status: "CLOSED", acceptingOrders: false, errorMessage: hoursResult?.message || "请稍后刷新重试" };
+  groupCartResourceMessage = menuResult?.code === 0 ? "" : menuResult?.message || "今日菜单暂不可用";
+  if (slotsResult?.code !== 0) groupCartResourceMessage ||= slotsResult?.message || "取餐时段暂不可用";
+  if (hoursResult?.code !== 0) groupCartResourceMessage ||= hoursResult?.message || "营业状态暂不可用";
+  const available = groupCartSlots.filter(slot => Number(slot.remaining) > 0);
+  if (!available.some(slot => groupCartSlotValue(slot) === groupCartSelectedPickupWindow)) {
+    groupCartSelectedPickupWindow = groupCartSlotValue(available[0]);
+  }
+  renderGroupCart();
+  return { menu: groupCartMenu, slots: groupCartSlots, hours: groupCartHours };
+}
+
+function clearGroupCartMemory() {
+  groupCartRequestVersion++;
+  groupCartResourceVersion++;
+  groupCart = null;
+  groupCartCode = "";
+  groupCartOwnerId = null;
+  groupCartMenu = [];
+  groupCartSlots = [];
+  groupCartHours = null;
+  groupCartSelectedPickupWindow = "";
+  groupCartResourceMessage = "";
+  groupCartBusy = false;
+  groupCartSubmitting = false;
+  renderGroupCart();
+}
+
+function groupCartRestoreForCurrentUser() {
+  renderGroupCart();
+  if (demoMode() || !session.user) return;
+  const userId = groupCartUserId();
+  if (!userId) return;
+  if (groupCartOwnerId && groupCartOwnerId !== userId) clearGroupCartMemory();
+  groupCartOwnerId = userId;
+  const key = groupCartStorageKey(userId);
+  let savedCode = "";
+  try { savedCode = key ? localStorage.getItem(key) || "" : ""; } catch { /* storage may be disabled */ }
+  if (!savedCode) {
+    groupCartCode = "";
+    groupCart = null;
+    renderGroupCart();
+    return;
+  }
+  if (groupCart?.code === savedCode || groupCartBusy) return;
+  groupCartCode = savedCode;
+  groupCartRefresh({ silent: true });
+}
+
+async function groupCartRefresh({ silent = false } = {}) {
+  if (!groupCartFormalAccountRequired()) return;
+  const code = groupCart?.code || groupCartCode;
+  if (!code || groupCartBusy) return;
+  const userId = groupCartUserId();
+  const request = ++groupCartRequestVersion;
+  groupCartOwnerId = userId;
+  groupCartBusy = true;
+  renderGroupCart();
+  const result = await api(`/api/order/group-carts/${encodeURIComponent(code)}`);
+  if (request !== groupCartRequestVersion || groupCartUserId() !== userId) return;
+  if (result?.code !== 0 || !result.data) {
+    groupCartSetNotice(result?.message || "拼单加载失败，请稍后重试。");
+    if (!silent) toast(result?.message || "拼单加载失败", "er");
+    groupCartBusy = false;
+    renderGroupCart();
+    return;
+  }
+  groupCart = result.data;
+  groupCartCode = String(result.data.code || code);
+  groupCartStoreCode(groupCartCode, userId);
+  groupCartSetNotice("");
+  await loadGroupCartResources(groupCart);
+  if (request === groupCartRequestVersion) {
+    groupCartBusy = false;
+    renderGroupCart();
+    if (!silent) toast("拼单已刷新", "ok");
+  }
+}
+
+async function groupCartStartRequest(path, options, successMessage) {
+  if (!groupCartFormalAccountRequired() || groupCartBusy || groupCart) return;
+  const userId = groupCartUserId();
+  const request = ++groupCartRequestVersion;
+  groupCartOwnerId = userId;
+  groupCartBusy = true;
+  renderGroupCart();
+  const result = await api(path, options);
+  if (request !== groupCartRequestVersion || groupCartUserId() !== userId) return;
+  if (result?.code !== 0 || !result.data?.code) {
+    groupCartSetNotice(result?.message || "拼单操作失败，请稍后重试。");
+    toast(result?.message || "拼单操作失败", "er");
+    groupCartBusy = false;
+    renderGroupCart();
+    return;
+  }
+  groupCart = result.data;
+  groupCartCode = String(result.data.code);
+  groupCartStoreCode(groupCartCode, userId);
+  groupCartSetNotice(successMessage);
+  await loadGroupCartResources(groupCart);
+  if (request === groupCartRequestVersion) {
+    groupCartBusy = false;
+    renderGroupCart();
+    toast(successMessage, "ok");
+  }
+}
+
+function groupCartCreate() {
+  if (!groupCartFormalAccountRequired()) return;
+  const merchantId = Number(SM);
+  if (!MERCHANTS[merchantId]) {
+    groupCartSetNotice("请选择有效的窗口后再创建拼单。");
+    return;
+  }
+  groupCartStartRequest("/api/order/group-carts", {
+    method: "POST", body: JSON.stringify({ merchantId })
+  }, "拼单已创建，可复制拼单码分享给朋友。");
+}
+
+function groupCartJoin() {
+  if (!groupCartFormalAccountRequired()) return;
+  const code = document.getElementById("group-cart-code-input").value.trim().toUpperCase();
+  if (!code || code.length > 32) {
+    groupCartSetNotice("请输入有效的拼单码。");
+    return;
+  }
+  groupCartStartRequest(`/api/order/group-carts/${encodeURIComponent(code)}/join`, {
+    method: "POST"
+  }, "已加入拼单，可以添加自己的菜品。");
+}
+
+async function groupCartMutate(path, body, successMessage, afterSuccess) {
+  if (!groupCartFormalAccountRequired() || !groupCart || groupCartBusy || groupCart.status !== "OPEN") return;
+  const code = String(groupCart.code);
+  const userId = groupCartUserId();
+  const request = ++groupCartRequestVersion;
+  groupCartBusy = true;
+  renderGroupCart();
+  const result = await api(path(code), { method: body.method, body: body.payload ? JSON.stringify(body.payload) : undefined });
+  if (request !== groupCartRequestVersion || groupCartUserId() !== userId || groupCart?.code !== code) return;
+  if (result?.code !== 0 || !result.data) {
+    groupCartSetNotice(result?.message || "拼单更新失败，请稍后重试。");
+    toast(result?.message || "拼单更新失败", "er");
+    groupCartBusy = false;
+    renderGroupCart();
+    return;
+  }
+  groupCart = result.data;
+  groupCartCode = String(result.data.code || code);
+  groupCartStoreCode(groupCartCode, userId);
+  if (afterSuccess) afterSuccess(result.data, userId);
+  else groupCartSetNotice(successMessage);
+  if (request === groupCartRequestVersion) {
+    groupCartBusy = false;
+    renderGroupCart();
+    toast(successMessage, "ok");
+  }
+}
+
+function groupCartAddItem() {
+  if (!groupCartFormalAccountRequired() || !groupCart) return;
+  const dishId = Number(document.getElementById("group-cart-dish").value);
+  const quantity = Number(document.getElementById("group-cart-add-quantity").value);
+  const note = document.getElementById("group-cart-add-note").value.trim();
+  if (!Number.isSafeInteger(dishId) || dishId < 1 || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ITEM_QUANTITY) {
+    groupCartSetNotice("请选择菜品，并填写 1–100 的整数数量。");
+    return;
+  }
+  if (note.length > 200) {
+    groupCartSetNotice("备注最多 200 个字符。");
+    return;
+  }
+  groupCartMutate(code => `/api/order/group-carts/${encodeURIComponent(code)}/items`, {
+    method: "POST", payload: { dishId, quantity, note }
+  }, "菜品已加入你的拼单。");
+}
+
+function groupCartSaveItem(itemId) {
+  if (!groupCartFormalAccountRequired() || !groupCart) return;
+  const id = Number(itemId);
+  const ownMember = groupCart.members?.find(member => String(member.userId) === groupCartUserId() && member.status === "ACTIVE");
+  const item = ownMember?.items?.find(entry => Number(entry.id) === id);
+  if (!item || groupCart.status !== "OPEN") return;
+  const quantity = Number(document.getElementById(`group-cart-qty-${id}`)?.value);
+  const note = document.getElementById(`group-cart-note-${id}`)?.value.trim() || "";
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ITEM_QUANTITY) {
+    groupCartSetNotice("数量必须是 1–100 的整数。");
+    return;
+  }
+  if (note.length > 200) {
+    groupCartSetNotice("备注最多 200 个字符。");
+    return;
+  }
+  groupCartMutate(code => `/api/order/group-carts/${encodeURIComponent(code)}/items/${encodeURIComponent(id)}`, {
+    method: "PUT", payload: { dishId: Number(item.dishId), quantity, note }
+  }, "你的菜品已更新。");
+}
+
+function groupCartPickupWindowChanged(value) {
+  groupCartSelectedPickupWindow = String(value || "");
+  renderGroupCart();
+}
+
+async function groupCartSubmit() {
+  if (!groupCartFormalAccountRequired() || !groupCart || groupCartBusy) return;
+  if (groupCart.status !== "OPEN" || String(groupCart.creatorUserId) !== groupCartUserId()) {
+    groupCartSetNotice("只有拼单创建者可以提交仍在进行中的拼单。");
+    return;
+  }
+  const hasItems = groupCart.members?.some(member => member.status === "ACTIVE" && member.items?.length);
+  if (!hasItems) {
+    groupCartSetNotice("请至少添加一道菜品后再提交。");
+    return;
+  }
+  const code = String(groupCart.code);
+  const userId = groupCartUserId();
+  const request = ++groupCartRequestVersion;
+  groupCartBusy = true;
+  groupCartSubmitting = true;
+  renderGroupCart();
+  const resources = await loadGroupCartResources(groupCart);
+  if (request !== groupCartRequestVersion || groupCartUserId() !== userId || !resources) return;
+  if (!windowCanAcceptOrders(resources.hours)) {
+    groupCartSetNotice("拼单所属窗口当前未营业或无法接单，暂不能提交。");
+    groupCartBusy = false;
+    groupCartSubmitting = false;
+    renderGroupCart();
+    return;
+  }
+  const selectedSlot = resources.slots.find(slot => groupCartSlotValue(slot) === groupCartSelectedPickupWindow && Number(slot.remaining) > 0);
+  if (!selectedSlot) {
+    groupCartSetNotice("所选取餐时段已约满或不可用，请选择仍有余量的时段。");
+    groupCartBusy = false;
+    groupCartSubmitting = false;
+    renderGroupCart();
+    return;
+  }
+  const result = await api(`/api/order/group-carts/${encodeURIComponent(code)}/submit`, {
+    method: "POST", body: JSON.stringify({ pickupWindow: groupCartSlotValue(selectedSlot) })
+  });
+  if (request !== groupCartRequestVersion || groupCartUserId() !== userId || groupCart?.code !== code) return;
+  if (result?.code !== 0 || !result.data) {
+    groupCartSetNotice(result?.message || "提交拼单失败，请稍后重试。");
+    toast(result?.message || "提交拼单失败", "er");
+  } else {
+    groupCart.status = "SUBMITTED";
+    groupCart.submittedOrderId = result.data.id ?? groupCart.submittedOrderId;
+    groupCartSetNotice("拼单已提交为正式订单。");
+    toast("拼单已提交", "ok");
+  }
+  groupCartBusy = false;
+  groupCartSubmitting = false;
+  renderGroupCart();
+}
+
+function groupCartLeave() {
+  if (!groupCartFormalAccountRequired() || !groupCart) return;
+  if (!window.confirm("退出后，你添加的全部菜品和备注都会从拼单中删除，且无法恢复。确定退出吗？")) return;
+  groupCartMutate(code => `/api/order/group-carts/${encodeURIComponent(code)}/leave`, {
+    method: "POST"
+  }, "已退出拼单；你添加的全部菜品和备注已删除。", (_cart, userId) => {
+    groupCartStoreCode("", userId);
+    groupCart = null;
+    groupCartCode = "";
+    groupCartMenu = [];
+    groupCartSlots = [];
+    groupCartHours = null;
+    groupCartSelectedPickupWindow = "";
+    groupCartResourceMessage = "";
+    groupCartSetNotice("已退出拼单；你添加的全部菜品和备注已删除。可重新输入拼单码加入。");
+  });
+}
+
+async function copyGroupCartCode() {
+  if (!groupCart?.code) return;
+  try {
+    await navigator.clipboard.writeText(String(groupCart.code));
+  } catch {
+    const input = document.createElement("textarea");
+    input.value = String(groupCart.code);
+    input.setAttribute("readonly", "");
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    document.body.appendChild(input);
+    input.select();
+    const copied = document.execCommand("copy");
+    input.remove();
+    if (!copied) {
+      toast("复制失败，请手动复制拼单码", "er");
+      return;
+    }
+  }
+  toast("拼单码已复制", "ok");
+}
+
+function groupCartOnEnter() {
+  renderGroupCart();
+  if (demoMode() || !session.user) return;
+  if (groupCartOwnerId !== groupCartUserId()) {
+    groupCartRestoreForCurrentUser();
+    return;
+  }
+  if (groupCartCode && !groupCartBusy) groupCartRefresh({ silent: true });
+}
+
 // ===== Tab 切换 =====
 function switchTab(t) {
   CT = t;
   document.querySelectorAll(".tbi").forEach(function (e) { e.classList.toggle("ac", e.dataset.tab === t); });
-  ["menu", "orders", "favorites", "profile", "saved-meals"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
+  ["menu", "orders", "favorites", "group-cart", "profile", "saved-meals"].forEach(function (id) { document.getElementById("tab-" + id).classList.toggle("hidden", id !== t); });
   if (t === "menu") { loadDishes(); loadPickupWindows(); loadStudentWindowHours(); }
   if (t === "orders") loadOrders();
   if (t === "favorites") favoriteDishes.loadFavorites();
+  if (t === "group-cart") groupCartOnEnter();
   if (t === "profile") { renderProfile(); favoriteDishes.loadFavorites(); }
   if (t === "saved-meals") savedMeals.load();
 }
@@ -507,6 +1045,7 @@ function onLoginSuccess() {
   if (openDetailDishId !== null) openDishDetails(openDetailDishId);
   favoriteDishes.loadFavorites();
   savedMeals.load();
+  groupCartRestoreForCurrentUser();
   if (CT === "profile") renderProfile();
 }
 
@@ -1064,11 +1603,14 @@ async function saveProfile() {
 
 Object.assign(window, {
   switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, updateCartNote, placeOrder, filterOrders, refreshOrders,
+  groupCartCreate, groupCartJoin, groupCartRefresh, copyGroupCartCode, groupCartAddItem, groupCartSaveItem,
+  groupCartPickupWindowChanged, groupCartSubmit, groupCartLeave,
   orderOperation, openDishDetails, closeDishDetails, showProfileEdit, hideProfileEdit, saveProfile,
   saveProfilePreferences,
   copyPickupCode, hideOrderConfirmation,
   showDishReviewEditor, hideDishReviewEditor, saveDishReview, deleteDishReview, changeDishReviewPage,
   onLogout() {
+    clearGroupCartMemory();
     ++menuVersion;
     ++ordersVersion;
     CART = {};

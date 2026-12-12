@@ -5,6 +5,7 @@ import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.Result;
 import com.canteen.common.result.ResultCode;
 import com.canteen.order.dto.GroupCartItemRequest;
+import com.canteen.order.dto.GroupCartVO;
 import com.canteen.order.dto.OrderVO;
 import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.entity.GroupCart;
@@ -176,9 +177,34 @@ class GroupCartServiceTest {
         assertEquals(72L, cart.getSubmittedOrderId());
         verify(itemMapper).updateById(item);
 
-        BusinessException error = assertThrows(BusinessException.class,
-                () -> service.updateItem(cart.getCode(), member.getUserId(), item.getId(), itemRequest(2, 1)));
-        assertEquals(ResultCode.ORDER_STATUS_ILLEGAL.getCode(), error.getCode());
+        clearInvocations(groupCartMapper, memberMapper, itemMapper, orderService);
+        GroupCartVO snapshot = service.get(cart.getCode(), member.getUserId());
+
+        assertEquals(GroupCart.STATUS_SUBMITTED, snapshot.getStatus());
+        assertEquals(72L, snapshot.getSubmittedOrderId());
+        assertEquals(260, snapshot.getTotalCents());
+        assertEquals(1, snapshot.getMembers().size());
+        assertEquals(1, snapshot.getMembers().get(0).getItems().size());
+        assertEquals("Current dish name", snapshot.getMembers().get(0).getItems().get(0).getDishName());
+        assertEquals(2, snapshot.getMembers().get(0).getItems().get(0).getQuantity());
+        verify(groupCartMapper).lockByCode(cart.getCode());
+        verify(memberMapper).lockByCartAndUser(cart.getId(), member.getUserId());
+
+        clearInvocations(groupCartMapper, memberMapper, itemMapper, orderService);
+        assertOrderStatusIllegal(() -> service.join(cart.getCode(), 2L));
+        assertOrderStatusIllegal(() -> service.leave(cart.getCode(), member.getUserId()));
+        assertOrderStatusIllegal(() -> service.addItem(cart.getCode(), member.getUserId(), itemRequest(2, 1)));
+        assertOrderStatusIllegal(() ->
+                service.updateItem(cart.getCode(), member.getUserId(), item.getId(), itemRequest(2, 1)));
+
+        verify(groupCartMapper, never()).updateById(any(GroupCart.class));
+        verify(memberMapper, never()).insert(any(GroupCartMember.class));
+        verify(memberMapper, never()).updateById(any(GroupCartMember.class));
+        verify(memberMapper, never()).delete(any(Wrapper.class));
+        verify(itemMapper, never()).insert(any(GroupCartItem.class));
+        verify(itemMapper, never()).updateById(any(GroupCartItem.class));
+        verify(itemMapper, never()).delete(any(Wrapper.class));
+        verifyNoInteractions(orderService);
     }
 
     @Test
@@ -339,5 +365,10 @@ class GroupCartServiceTest {
         request.setDishId(dishId);
         request.setQuantity(quantity);
         return request;
+    }
+
+    private void assertOrderStatusIllegal(Runnable operation) {
+        BusinessException error = assertThrows(BusinessException.class, operation::run);
+        assertEquals(ResultCode.ORDER_STATUS_ILLEGAL.getCode(), error.getCode());
     }
 }

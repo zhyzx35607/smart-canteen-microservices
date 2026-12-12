@@ -1,6 +1,6 @@
 # 多人拼单
 
-多人拼单由订单服务提供后端 API，统一前缀为 `/api/order/group-carts`。目前没有对应的前端页面；接口可通过网关调用。
+多人拼单由订单服务提供后端 API，统一前缀为 `/api/order/group-carts`，并已接通用户端「多人拼单」页。登录用户可创建拼单或凭分享码加入，复制分享码，添加和修改本人菜品及备注，查看各成员菜品明细或退出；创建者可选择可用取餐时段并提交为正式订单。拼单码按用户保存在浏览器中，重新进入页面时可恢复并刷新拼单。接口可通过网关调用。
 
 ## 鉴权与响应
 
@@ -86,10 +86,16 @@ curl -X POST "$API_BASE/api/order/group-carts/$CODE/submit" \
 
 ## 实现与验证状态
 
-后端控制器、服务和数据库迁移已存在，但目前没有拼单前端页面，也没有 `frontend/e2e/group-cart.spec.js`。因此 `bash scripts/smoke-group-cart.sh` 当前会因缺少该 spec 而退出，不能作为通过的端到端验收命令。订单模块现有测试可从 `canteen-backend/` 运行：
+前端操作已接通上述拼单 API。运行以下命令可启动隔离的真实服务并执行专用 Playwright 冒烟：
 
 ```sh
-mvn -pl canteen-order -am test
+bash scripts/smoke-group-cart.sh
 ```
 
-该命令运行订单模块已有测试；目前没有拼单专用测试。
+用例通过 Playwright `request` 直接调用真实 API，不会操作浏览器页面，因此它是 API 级真实服务验收，不是前端 UI 交互验收。它注册两名用户，验证创建拼单、另一用户加入、双方添加菜品、参与者修改数量和备注、查询成员菜品明细、创建者提交正式订单、拼单变为 `SUBMITTED` 且提交后不能再修改。用例在结束时尝试取消测试订单，并通过 Docker MySQL 清理拼单、订单及测试用户数据。
+
+冒烟需要 Docker Compose、JDK 17、Maven、Node.js 22/npm 和 Playwright Chromium。首次运行或缓存未命中时，网络需能访问 Docker 镜像仓库、Maven 仓库及 npm registry；若尚未安装 Chromium，还需能访问 Playwright 浏览器下载源。脚本默认创建隔离的 MySQL、Redis、Nacos、RocketMQ 容器及真实 Java 服务，结束时移除本次 Compose 容器和卷。验收数据还要求商户今日菜单至少有两道可售且各有至少 2 份库存的菜品，以及一个仍有容量的取餐时段；不满足这些业务前置条件时，用例会失败。若无法运行此环境，可从 `canteen-backend/` 运行后端单元测试：
+
+```sh
+mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test
+```

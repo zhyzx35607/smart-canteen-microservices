@@ -64,7 +64,7 @@ bash scripts/smoke-favorite-dishes.sh
   - 顾客可从菜单卡片或菜品详情按账号收藏常吃的菜，进入「我的常点」查看当前价格、窗口和供应状态，并将正在供应的菜加入现有购物车
   - 顾客可将购物车中的多道菜保存为具名套餐，在「我的套餐」查看组合；复用时核对停售状态和最新价格，再将可售菜品加入现有购物车
   - 顾客可从个人订单列表或订单详情发起「再来一单」，核对历史菜品的当前菜单、价格和库存后，将可售菜品及选定数量加入现有购物车
-  - 多人拼单已提供创建、加入/退出、菜品维护、成员菜品查询和提交 API；目前没有对应的前端页面或端到端验收用例，见 [`group-cart/`](group-cart/README.md)
+  - 多人拼单已接通用户端「多人拼单」页，支持创建/加入、维护本人菜品、查看成员明细、退出及由创建者提交；真实服务 API 冒烟和 10 个后端单元测试见 [`group-cart/`](group-cart/README.md)
   - 顾客可在购物车中为每道菜填写或编辑口味备注（如少辣、不加葱）；备注随对应订单菜品保存，并在顾客订单详情和商家订单处理页显示
   - 顾客可从已完成订单评价实际购买的菜品，每个订单菜品保留一条本人可编辑、可删除的评分和短评；菜单与详情展示实时评分汇总和近期反馈
   - 网关层：JWT 校验与黑名单、IP/用户级 Redis 计数限流、Sentinel 路由级限流、WebSocket 代理
@@ -344,7 +344,9 @@ SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh
 
 ### 多人拼单
 
-多人拼单的 API 前缀为 `/api/order/group-carts`。已实现创建、加入/退出、查询拼单、添加/修改本人菜品、查看成员菜品及由创建者提交为订单；创建后 24 小时过期，提交时沿用订单服务的取餐时段、价格和库存校验。所有拼单接口均需登录，成员只能查看拼单，活动成员可查看其他成员菜品；目前尚无拼单前端页面或可运行的专用端到端用例。完整路径、请求字段、权限和限制见 [`group-cart/README.md`](group-cart/README.md)。
+多人拼单的 API 前缀为 `/api/order/group-carts`。已实现创建、加入/退出、查询拼单、添加/修改本人菜品、查看成员菜品及由创建者提交为订单；创建后 24 小时过期，提交时沿用订单服务的取餐时段、价格和库存校验。用户端「多人拼单」页已接通这些操作：登录用户可创建拼单或输入分享码加入、复制分享码、添加和修改自己的菜品及备注、查看成员明细、退出，创建者还可选择可用取餐时段并提交。拼单码按用户保存在浏览器中，重新进入页面时可恢复并刷新拼单。所有拼单接口均需登录，活动成员可查看其他成员菜品，但只能修改自己的菜品。
+
+运行 `bash scripts/smoke-group-cart.sh` 可启动隔离的真实服务并执行多人拼单 Playwright 冒烟。该用例通过 Playwright `request` 调用真实 API，而不是操作浏览器页面；它验证两名新用户创建和加入拼单、分别添加菜品、修改数量与备注、查询成员明细、由创建者提交订单、提交后拼单状态及修改被拒，并在结束时取消测试订单和清理测试数据。用例依赖今日菜单至少有两道可售且各有至少 2 份库存的菜品，以及至少一个仍有容量的取餐时段；不满足时会失败。默认需要 Docker Compose、JDK 17、Maven、Node.js 22/npm 和 Playwright Chromium；首次运行或缓存未命中时，网络需能访问 Docker 镜像仓库、Maven 仓库及 npm registry，若尚未安装 Chromium 还需能访问 Playwright 浏览器下载源。脚本会创建并清理隔离的 MySQL、Redis、Nacos、RocketMQ 环境。后端另有 10 个 `GroupCartServiceTest` 单元测试。完整接口、权限和限制见 [`group-cart/README.md`](group-cart/README.md)。
 
 ### 菜品口味备注
 
@@ -863,6 +865,8 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证历史订单在价格变化或售罄时的预览、调整及原有购物车/下单流程 | `bash scripts/smoke-order-again.sh` |
 | 出餐进度与取餐码真实服务冒烟 | 验证创建并支付自取订单、商家更新进度、学生刷新查看取餐码、按码领取及跨商家/取消单拒绝 | `bash pickup-progress/smoke.sh` |
+| 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
+| 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 
 ### 测试文件明细
 
@@ -880,6 +884,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | order | OrderStateMachineTest | 8 | 单元 | 状态机全部路径覆盖 |
 | order | OrderTimeoutListenerTest | 3 | 单元 | RocketMQ超时消费/无效ID/异常容错 |
 | order | OrderControllerTest | 5 | 单元 | 下单/接单/取消/查询 |
+| order | GroupCartServiceTest | 10 | 单元 | 成员退出与重入/菜品及库存校验/过期/提交与幂等/库存竞态 |
 | order | OrderServiceIntegrationTest | 6 | 集成 | 下单/状态流转/取消/幂等/非法操作/详情 |
 | pickup | PickupQueueServiceTest | 5 | 单元 | 入队/叫号/核销/异常 |
 | pickup | PickupControllerTest | 2 | 单元 | 大屏/叫号接口 |
