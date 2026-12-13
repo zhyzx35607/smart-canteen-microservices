@@ -25,6 +25,7 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.*;
@@ -147,14 +148,30 @@ class OrderControllerTest {
     void testListOrders() throws Exception {
         Page<OrderVO> page = new Page<>(1, 20, 1);
         page.setRecords(List.of());
-        when(orderService.listOrders(any(), any(), anyInt(), anyInt())).thenReturn(page);
+        when(orderService.listOrders(1L, null, 1, 20, "ACTIVE",
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28))).thenReturn(page);
 
         mockMvc.perform(get("/orders")
                         .header("X-User-Id", "1")
                         .param("page", "1")
-                        .param("size", "20"))
+                        .param("size", "20")
+                        .param("status", "ACTIVE")
+                        .param("startDate", "2026-02-01")
+                        .param("endDate", "2026-02-28"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
+        verify(orderService).listOrders(1L, null, 1, 20, "ACTIVE",
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28));
+    }
+
+    @Test
+    void invalidOrderDateReturnsBusinessParameterError() throws Exception {
+        mockMvc.perform(get("/orders")
+                        .header("X-User-Id", "1")
+                        .param("startDate", "2026-02-30"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(-1));
+        verifyNoInteractions(orderService);
     }
 
     @Test
@@ -191,14 +208,14 @@ class OrderControllerTest {
     void merchantQueueIsScopedToAuthenticatedMerchant() throws Exception {
         Page<OrderVO> page = new Page<>(1, 20, 0);
         page.setRecords(List.of());
-        when(orderService.listOrders(null, 1L, 1, 20)).thenReturn(page);
+        when(orderService.listOrders(null, 1L, 1, 20, null, null, null)).thenReturn(page);
 
         mockMvc.perform(get("/orders")
                         .header("X-User-Role", "merchant")
                         .header("X-Merchant-Id", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
-        verify(orderService).listOrders(null, 1L, 1, 20);
+        verify(orderService).listOrders(null, 1L, 1, 20, null, null, null);
     }
 
     @Test

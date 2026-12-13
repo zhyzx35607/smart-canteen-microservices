@@ -1,4 +1,5 @@
 import { demoMode, setDemoMode } from "./runtime.js";
+import { filterOrderHistory } from "../order-history-filters/index.js";
 const STATE_KEY = "canteen-demo-v2";
 const MODE_KEY = "canteen-demo-mode";
 const windows = ["C01", "C02", "C03"];
@@ -40,6 +41,23 @@ export function createDemo(now = Date.now()) {
 const success = data => ({ code: 0, data });
 const failure = (message, code = 40000) => ({ code, message });
 const page = records => success({ records, total: records.length });
+
+function orderView(order) {
+  const timestamp = order.placedAt || (order.createdAt != null ? Number(order.createdAt) : NaN);
+  const placedAt = typeof timestamp === "string" ? timestamp
+    : Number.isFinite(timestamp) ? localDateTime(new Date(timestamp)) : null;
+  const status = {
+    PLACED: "CREATED", ACCEPTED: "PAID", WAITING_PICKUP: "READY_FOR_PICKUP",
+    PICKED_UP: "COMPLETED", CANCELED: "CANCELLED"
+  }[String(order.status || "").toUpperCase()] || order.status;
+  return { ...order, status, placedAt };
+}
+
+function canViewOrder(order, merchant, merchantId) {
+  return merchant
+    ? !merchantId || order.merchantId === merchantId
+    : order.userId === 1;
+}
 
 function inAvailabilityWindow(dish, now) {
   const from = String(dish.availabilityFrom || "").slice(0, 5);
@@ -243,7 +261,7 @@ function place(state, data, key, now, simulated = false) {
   const id = state.nextOrderId++;
   const order = {
     id, counterId, merchantId: data.merchantId, userId: simulated ? 2 : 1,
-    status: "CREATED", createdAt: now, pickupWindow,
+    status: "CREATED", createdAt: now, placedAt: localDateTime(new Date(now)), pickupWindow,
     pickupCode: `${counterId.slice(1)}-${String(id).padStart(3, "0")}`,
     totalCents: selection.reduce((total, [dish, quantity]) => total + dish.priceCents * quantity, 0),
     prepSeconds: Math.max(...selection.map(([dish]) => dish.prepSeconds)),
@@ -402,9 +420,20 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
       if (!windows[merchantId - 1]) return failure("窗口不存在", 404);
       return success({ date: new Date(now).toISOString().slice(0, 10), slots: availablePickupSlots(state, merchantId, now) });
     }
-    if (id) return order ? success(order) : failure("订单不存在", 404);
-    return page(state.orders.filter(entry =>
-      (merchant || entry.userId === 1) && (!merchantId || entry.merchantId === merchantId)).reverse());
+    if (id) return order && canViewOrder(order, merchant, merchantId)
+      ? success(orderView(order)) : failure("订单不存在", 404);
+    const filtered = filterOrderHistory(state.orders
+      .filter(entry => canViewOrder(entry, merchant, merchantId))
+      .reverse()
+      .map(orderView), {
+      status: params.get("status") || "ALL",
+      startDate: params.get("startDate") || "",
+      endDate: params.get("endDate") || ""
+    });
+    const pageNumber = Math.max(1, Number.parseInt(params.get("page") || "1", 10) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number.parseInt(params.get("size") || "20", 10) || 20));
+    const offset = (pageNumber - 1) * pageSize;
+    return success({ total: filtered.length, records: filtered.slice(offset, offset + pageSize) });
   }
   if (service === "pickup" && resource === "queues") {
     if (!windows.includes(id)) return failure("窗口不存在", 404);

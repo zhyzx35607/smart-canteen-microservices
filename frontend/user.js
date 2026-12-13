@@ -23,7 +23,9 @@ const PREFERENCE_STORAGE_KEY = "canteen-diner-preferences-v1";
 const DEFAULT_PREFERENCES = { dietaryTags: [], excludedAllergens: [], includeUnknownAllergens: false };
 const COMMON_ALLERGENS = new Set(["花生", "牛奶", "鸡蛋", "麸质", "大豆", "甲壳类"]);
 let dinerPreferences = readDinerPreferences();
-let OF = "ACTIVE";
+let OF = "ALL";
+let orderPage = 1;
+const ORDER_PAGE_SIZE = 20;
 let submitting = false;
 let menuVersion = 0;
 let windowHoursVersion = 0;
@@ -31,6 +33,7 @@ let windowHoursStatus = null;
 let checkingOrderWindow = false;
 let pickupWindowVersion = 0;
 let ordersVersion = 0;
+let orderDetailVersion = 0;
 let activeOrders = [];
 let lastConfirmedOrderId = null;
 let detailReviewDishId = null;
@@ -1394,18 +1397,33 @@ async function placeOrder() {
 async function loadOrders() {
   if ((!session.user && !demoMode()) || CT !== "orders") return;
   const request = ++ordersVersion;
-  const result = await api("/api/order/orders?page=1&size=50");
-  if (request !== ordersVersion || result.code !== 0 || (!session.user && !demoMode()) || CT !== "orders") return;
-  const confirmedOrder = result.data.records.find(order => Number(order.id) === lastConfirmedOrderId);
+  const filters = document.getElementById("order-history-filters");
+  const startDate = filters.elements.startDate.value;
+  const endDate = filters.elements.endDate.value;
+  OF = filters.elements.status.value || "ALL";
+  const params = new URLSearchParams({ page: String(orderPage), size: String(ORDER_PAGE_SIZE), status: OF });
+  if (startDate) params.set("startDate", startDate);
+  if (endDate) params.set("endDate", endDate);
+  const result = await api(`/api/order/orders?${params}`);
+  if (request !== ordersVersion || (!session.user && !demoMode()) || CT !== "orders") return;
+  const loadStatus = document.getElementById("order-load-status");
+  if (result.code !== 0) {
+    loadStatus.textContent = result.message || "订单加载失败，请稍后重试";
+    loadStatus.hidden = false;
+    return;
+  }
+  loadStatus.hidden = true;
+  const records = result.data.records || [];
+  const total = Number(result.data.total) || 0;
+  const totalPages = Math.max(1, Math.ceil(total / ORDER_PAGE_SIZE));
+  if (orderPage > totalPages) {
+    orderPage = totalPages;
+    return loadOrders();
+  }
+  updateOrderPagination(total, totalPages);
+  const confirmedOrder = records.find(order => Number(order.id) === lastConfirmedOrderId);
   if (confirmedOrder) showOrderConfirmation(confirmedOrder);
-  const matchesFilter = order => {
-    if (OF === "ACTIVE") return ["CREATED", "PAID", "PREPARING", "READY_FOR_PICKUP", "WAITING_PICKUP"].includes(order.status);
-    if (OF === "CLOSED") return ["CANCELLED", "CANCELED", "TIMEOUT_CLOSED"].includes(order.status);
-    if (OF === "READY_FOR_PICKUP") return ["READY_FOR_PICKUP", "WAITING_PICKUP"].includes(order.status);
-    if (OF === "COMPLETED") return ["COMPLETED", "PICKED_UP"].includes(order.status);
-    return order.status === OF;
-  };
-  activeOrders = result.data.records.filter(matchesFilter);
+  activeOrders = records;
   renderOrders(activeOrders);
   const completedDishIds = [...new Set(activeOrders
     .filter(order => ["COMPLETED", "PICKED_UP"].includes(order.status))
@@ -1419,10 +1437,41 @@ async function loadOrders() {
   await loadEstimates();
 }
 
+function updateOrderPagination(total, totalPages) {
+  const pagination = document.getElementById("order-history-pagination");
+  pagination.hidden = totalPages <= 1;
+  document.getElementById("order-page-summary").textContent = `第 ${orderPage} / ${totalPages} 页，共 ${total} 条`;
+  document.getElementById("order-page-previous").disabled = orderPage <= 1;
+  document.getElementById("order-page-next").disabled = orderPage >= totalPages;
+}
+
+function changeOrderPage(offset) {
+  orderPage = Math.max(1, orderPage + offset);
+  loadOrders();
+}
+
+function clearOrderFilters() {
+  const form = document.getElementById("order-history-filters");
+  form.elements.startDate.value = "";
+  form.elements.endDate.value = "";
+  form.elements.status.value = "ALL";
+  OF = "ALL";
+  orderPage = 1;
+  updateOrderFilterButtons(OF);
+  loadOrders();
+}
+
+function updateOrderFilterButtons(status) {
+  document.querySelectorAll("#osf [data-order-status]").forEach(button => {
+    button.classList.toggle("ac", button.dataset.orderStatus === status);
+  });
+}
+
 function filterOrders(status) {
   OF = status;
-  const filters = ["ACTIVE", "READY_FOR_PICKUP", "COMPLETED", "CLOSED"];
-  document.querySelectorAll("#osf button").forEach((button, index) => button.classList.toggle("ac", filters[index] === status));
+  document.getElementById("order-status").value = status;
+  orderPage = 1;
+  updateOrderFilterButtons(status);
   loadOrders();
 }
 
@@ -1514,7 +1563,7 @@ function hideOrderConfirmation() {
 
 function renderOrders(os) {
   var div = document.getElementById("order-list");
-  if (os.length === 0) { div.innerHTML = '<div class="em"><div class="ic">📭</div><p>暂无此类订单</p></div>'; return; }
+  if (os.length === 0) { div.innerHTML = '<div class="em"><div class="ic">📭</div><p>暂无匹配的订单</p></div>'; return; }
   div.innerHTML = os.map(function (o) {
     var html = '<div class="oc"><div class="oh"><span><span class="oi">#' + Number(o.id) + '</span> <span class="os s-' + escapeHtml(o.status) + '">' + escapeHtml(studentStatusLabel(o.status, statusLabel)) + '</span></span><span style="font-weight:700;color:var(--p)">¥' + (o.totalCents / 100).toFixed(2) + '</span></div>';
     html += renderStudentOrderProgress(o.status);
@@ -1526,9 +1575,47 @@ function renderOrders(os) {
       html += `<p data-eta-order="${Number(o.id)}" data-counter="${escapeHtml(o.counterId)}"></p>`;
     }
     html += renderOrderItems(o);
-    html += `<div class="ab">${orderActions(o)}<button class="bt bt-o bt-sm" type="button" data-order-again="${Number(o.id)}" aria-label="订单 ${Number(o.id)} 再来一单">🔁 再来一单</button></div></div>`;
+    html += `<div class="ab"><button class="bt bt-o bt-sm" type="button" onclick="openOrderDetails(${Number(o.id)})">查看详情</button>${orderActions(o)}<button class="bt bt-o bt-sm" type="button" data-order-again="${Number(o.id)}" aria-label="订单 ${Number(o.id)} 再来一单">🔁 再来一单</button></div></div>`;
     return html;
   }).join("");
+}
+
+function renderOrderDetails(order) {
+  const content = document.getElementById("order-detail-content");
+  const placedAt = String(order.placedAt || "").replace("T", " ");
+  const items = (order.items || []).map(item => {
+    const name = escapeHtml(item.dishNameSnapshot || "菜品");
+    const quantity = Number(item.quantity) || 0;
+    const unitPrice = Number(item.unitPrice) || 0;
+    const note = String(item.note || "").trim();
+    return `<div class="order-detail-item"><strong>${name} × ${quantity}</strong><span>¥${(unitPrice * quantity / 100).toFixed(2)}</span>${note ? `<small>口味备注：${escapeHtml(note)}</small>` : ""}</div>`;
+  }).join("");
+  const pickupWindow = order.pickupWindow ? `<p>预约取餐时段：${escapeHtml(order.pickupWindow.replace("-", "–"))}</p>` : "";
+  const cancelReason = order.cancelReason ? `<p>关闭原因：${escapeHtml(order.cancelReason)}</p>` : "";
+  content.innerHTML = `<div class="order-detail-header"><div><h2 id="order-detail-title">订单 #${Number(order.id)}</h2><p class="order-detail-date">${escapeHtml(placedAt)}</p></div><button id="order-detail-close" class="bt bt-o bt-sm" type="button" onclick="closeOrderDetails()">关闭</button></div>
+    <p>订单状态：<strong>${escapeHtml(studentStatusLabel(order.status, statusLabel))}</strong></p>${renderStudentOrderProgress(order.status)}${pickupWindow}<p>取餐窗口：${escapeHtml(order.counterId || "—")}</p>${cancelReason}
+    <div class="order-detail-items">${items || "<p>订单中没有菜品明细</p>"}</div><p><strong>订单合计：¥${((Number(order.totalCents) || 0) / 100).toFixed(2)}</strong></p>`;
+}
+
+async function openOrderDetails(id) {
+  const orderId = Number(id);
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) return;
+  const request = ++orderDetailVersion;
+  const dialog = document.getElementById("order-detail");
+  document.getElementById("order-detail-content").innerHTML = '<p role="status">正在加载订单详情…</p>';
+  if (!dialog.open) dialog.showModal();
+  const result = await api(`/api/order/orders/${orderId}`);
+  if (request !== orderDetailVersion || !dialog.open) return;
+  if (result.code !== 0) {
+    document.getElementById("order-detail-content").innerHTML = `<p role="status">${escapeHtml(result.message || "无法加载订单详情")}</p><button id="order-detail-close" class="bt bt-o bt-sm" type="button" onclick="closeOrderDetails()">关闭</button>`;
+    return;
+  }
+  renderOrderDetails(result.data);
+}
+
+function closeOrderDetails() {
+  ++orderDetailVersion;
+  document.getElementById("order-detail").close();
 }
 
 async function refreshOrders(button) {
@@ -1603,6 +1690,7 @@ async function saveProfile() {
 
 Object.assign(window, {
   switchTab, onLoginSuccess, onMenuMerchantChange, onPickupWindowChange, addCart, updateCartNote, placeOrder, filterOrders, refreshOrders,
+  clearOrderFilters, changeOrderPage, openOrderDetails, closeOrderDetails,
   groupCartCreate, groupCartJoin, groupCartRefresh, copyGroupCartCode, groupCartAddItem, groupCartSaveItem,
   groupCartPickupWindowChanged, groupCartSubmit, groupCartLeave,
   orderOperation, openDishDetails, closeDishDetails, showProfileEdit, hideProfileEdit, saveProfile,
@@ -1637,6 +1725,14 @@ document.addEventListener("favorite-dishes:updated", () => {
 });
 document.getElementById("dish-search").addEventListener("input", renderDishes);
 document.getElementById("dish-available").addEventListener("change", renderDishes);
+document.getElementById("order-history-filters").addEventListener("submit", event => {
+  event.preventDefault();
+  orderPage = 1;
+  loadOrders();
+});
+document.getElementById("order-detail").addEventListener("click", event => {
+  if (event.target === event.currentTarget) closeOrderDetails();
+});
 document.querySelectorAll("[data-allergen-filter], [data-dietary-filter]").forEach(input => input.addEventListener("change", saveDinerPreferences));
 document.getElementById("custom-allergen-filter").addEventListener("change", saveDinerPreferences);
 document.getElementById("include-unknown-allergens").addEventListener("change", saveDinerPreferences);

@@ -75,7 +75,7 @@ class OrderServiceIntegrationTest {
         @Bean
         @Primary
         Clock fixedOrderClock() {
-            ZoneId zone = ZoneId.systemDefault();
+            ZoneId zone = ZoneId.of("Asia/Shanghai");
             return Clock.fixed(LocalDate.now(zone).atTime(9, 15).atZone(zone).toInstant(), zone);
         }
     }
@@ -151,6 +151,65 @@ class OrderServiceIntegrationTest {
         inventory.setAvailabilityFrom(LocalTime.of(8, 0));
         inventory.setAvailabilityUntil(LocalTime.of(22, 0));
         lenient().when(menuInventoryClient.getInventory(anyLong())).thenReturn(Result.success(inventory));
+    }
+
+    @Test
+    @DisplayName("集成: 订单列表在分页前按用户、商家、日期和状态筛选并稳定排序")
+    @Transactional
+    @Sql(statements = {
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'CREATED', 100, '2026-02-01 00:00:00')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'PLACED', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'PAID', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'PREPARING', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'WAITING_PICKUP', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'CANCELLED', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'CANCELED', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'TIMEOUT_CLOSED', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'PICKED_UP', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (56, 77, 'C77', 'CREATED', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 78, 'C78', 'CREATED', 100, '2026-02-01 23:59:59.999')",
+            "INSERT INTO orders (user_id, merchant_id, counter_id, status, total_cents, placed_at) VALUES (55, 77, 'C77', 'CREATED', 100, '2026-02-02 00:00:00')"
+    })
+    void listOrdersFiltersBeforePaginationAndIncludesDateBoundaries() {
+        LocalDate day = LocalDate.of(2026, 2, 1);
+
+        var firstActivePage = orderService.listOrders(55L, 77L, 1, 2, " active ", day, day);
+        assertThat(firstActivePage.getTotal()).isEqualTo(5);
+        assertThat(firstActivePage.getRecords()).extracting(OrderVO::getStatus)
+                .containsExactly("READY_FOR_PICKUP", "PREPARING");
+
+        var secondActivePage = orderService.listOrders(55L, 77L, 2, 2, "ACTIVE", day, day);
+        assertThat(secondActivePage.getRecords()).extracting(OrderVO::getStatus)
+                .containsExactly("PAID", "CREATED");
+        var thirdActivePage = orderService.listOrders(55L, 77L, 3, 2, "ACTIVE", day, day);
+        assertThat(thirdActivePage.getRecords()).extracting(OrderVO::getStatus).containsExactly("CREATED");
+
+        var closed = orderService.listOrders(55L, 77L, 1, 20, "CLOSED", day, day);
+        assertThat(closed.getTotal()).isEqualTo(3);
+        assertThat(closed.getRecords()).extracting(OrderVO::getStatus)
+                .containsExactly("TIMEOUT_CLOSED", "CANCELLED", "CANCELLED");
+
+        var completed = orderService.listOrders(55L, 77L, 1, 20, "COMPLETED", day, day);
+        assertThat(completed.getTotal()).isEqualTo(1);
+        assertThat(completed.getRecords()).extracting(OrderVO::getStatus).containsExactly("COMPLETED");
+    }
+
+    @Test
+    void listOrdersRejectsInvalidRangeAndStatus() {
+        LocalDate start = LocalDate.of(2026, 2, 2);
+        LocalDate end = LocalDate.of(2026, 2, 1);
+
+        var invalidRange = assertThrows(com.canteen.common.exception.BusinessException.class,
+                () -> orderService.listOrders(55L, null, 1, 20, null, start, end));
+        assertThat(invalidRange.getCode()).isEqualTo(-1);
+
+        var invalidStatus = assertThrows(com.canteen.common.exception.BusinessException.class,
+                () -> orderService.listOrders(55L, null, 1, 20, "UNKNOWN", null, null));
+        assertThat(invalidStatus.getCode()).isEqualTo(-1);
+
+        var blankStatus = assertThrows(com.canteen.common.exception.BusinessException.class,
+                () -> orderService.listOrders(55L, null, 1, 20, " ", null, null));
+        assertThat(blankStatus.getCode()).isEqualTo(-1);
     }
 
     private PlaceOrderRequest buildRequest() {
