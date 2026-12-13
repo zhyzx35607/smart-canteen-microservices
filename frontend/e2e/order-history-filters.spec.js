@@ -9,6 +9,16 @@ async function dataOf(pending) {
   return result.data;
 }
 
+function mysql(container, password, sql, database) {
+  const args = ["exec", "-i", "-e", "MYSQL_PWD", container, "mysql", "-uroot", "-N", "-B"];
+  if (database) args.push(database);
+  return execFileSync("docker", args, {
+    encoding: "utf8",
+    env: { ...process.env, MYSQL_PWD: password },
+    input: sql
+  }).trim();
+}
+
 test("真实服务验证订单历史日期与状态筛选、查看详情和清除条件", async ({ page, request }) => {
   const { E2E_API_BASE_URL: base, MYSQL_CONTAINER: container, MYSQL_PASSWORD } = process.env;
   if (!base || !container?.startsWith("dietary-menu-smoke-") || !MYSQL_PASSWORD) {
@@ -21,6 +31,30 @@ test("真实服务验证订单历史日期与状态筛选、查看详情和清�
   }));
   const headers = { Authorization: `Bearer ${account.accessToken}` };
   const orders = `${base}/api/order/orders`;
+  const merchantPhone = `137${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
+  const merchantPassword = `Merchant-${String(Date.now()).slice(-10)}`;
+  const merchant = await dataOf(request.post(`${base}/api/user/auth/register`, {
+    data: { phone: merchantPhone, password: merchantPassword, nickname: "订单筛选验收商家" }
+  }));
+  mysql(container, MYSQL_PASSWORD, `UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=1 WHERE id=${Number(merchant.userId)};`);
+  const merchantSession = await dataOf(request.post(`${base}/api/user/auth/login`, {
+    data: { phone: merchantPhone, password: merchantPassword, loginType: "password" }
+  }));
+  const merchantHeaders = { Authorization: `Bearer ${merchantSession.accessToken}` };
+  const windowHoursUrl = `${base}/api/menu/merchants/1/window-hours`;
+  const windowHours = await dataOf(request.get(windowHoursUrl, { headers: merchantHeaders }));
+  expect(windowHours).toBeTruthy();
+  await dataOf(request.put(windowHoursUrl, {
+    headers: merchantHeaders,
+    data: {
+      weeklyPeriods: Array.from({ length: 7 }, (_, index) => ({
+        dayOfWeek: index + 1, openTime: "00:00", closeTime: "23:59"
+      })),
+      paused: false,
+      resumeAt: null,
+      pauseReason: null
+    }
+  }));
   const menu = await dataOf(request.get(`${base}/api/menu/daily?merchantId=1`));
   const windows = await dataOf(request.get(`${orders}/pickup-windows?merchantId=1`));
   const dish = menu.items.find(item => item.available && Number(item.stockLeft) >= 3);
@@ -44,12 +78,7 @@ test("真实服务验证订单历史日期与状态筛选、查看详情和清�
     const order = await dataOf(request.put(`${orders}/${id}/cancel`, { headers }));
     expect(order.status).toBe("CANCELLED");
   }
-  const [yesterday, today] = execFileSync("docker", [
-    "exec", "-i", "-e", "MYSQL_PWD", container, "mysql", "-uroot", "-N", "-B", "canteen_order"
-  ], {
-    encoding: "utf8",
-    env: { ...process.env, MYSQL_PWD: MYSQL_PASSWORD },
-    input: `
+  const [yesterday, today] = mysql(container, MYSQL_PASSWORD, `
       SET @day = (SELECT DATE(placed_at) FROM orders WHERE id = ${pending});
       UPDATE orders SET placed_at = CASE id
         WHEN ${previous} THEN TIMESTAMP(DATE_SUB(@day, INTERVAL 1 DAY), '23:59:59')
@@ -57,8 +86,7 @@ test("真实服务验证订单历史日期与状态筛选、查看详情和清�
         ELSE placed_at END
         WHERE user_id = ${Number(account.userId)} AND id IN (${previous}, ${cancelled});
       SELECT DATE_SUB(@day, INTERVAL 1 DAY), @day;
-    `
-  }).trim().split("\t");
+    `, "canteen_order").split("\t");
 
   const errors = [];
   page.on("console", message => {

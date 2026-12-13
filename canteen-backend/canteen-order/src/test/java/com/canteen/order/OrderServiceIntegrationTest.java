@@ -75,7 +75,7 @@ class OrderServiceIntegrationTest {
         @Bean
         @Primary
         Clock fixedOrderClock() {
-            ZoneId zone = ZoneId.systemDefault();
+            ZoneId zone = ZoneId.of("Asia/Shanghai");
             return Clock.fixed(LocalDate.now(zone).atTime(9, 15).atZone(zone).toInstant(), zone);
         }
     }
