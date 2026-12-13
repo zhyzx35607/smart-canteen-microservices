@@ -904,6 +904,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证历史订单在价格变化或售罄时的预览、调整及原有购物车/下单流程 | `bash scripts/smoke-order-again.sh` |
+| API 下单真实服务冒烟 | 隔离启动真实服务，通过 API 注册顾客、选择可售菜品和可用时段、下单并核对订单明细及金额；需要 Docker Compose、JDK 17、Maven，无需 Node.js 或 Chromium | `bash scripts/smoke_order_flow.sh` |
 | 出餐进度与取餐码真实服务冒烟 | 验证创建并支付自取订单、商家更新进度、学生刷新查看取餐码、按码领取及跨商家/取消单拒绝 | `bash pickup-progress/smoke.sh` |
 | 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
 | 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |

@@ -236,7 +236,11 @@ stop_menu_service() {
   MENU_PID=""
 }
 
-echo "正在启动隔离的本地服务环境，执行真实浏览器冒烟验收。"
+if [[ "${SMOKE_API_ONLY:-0}" == 1 ]]; then
+  echo "正在启动隔离的本地服务环境，执行真实 API 下单冒烟验收。"
+else
+  echo "正在启动隔离的本地服务环境，执行真实浏览器冒烟验收。"
+fi
 if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d nacos
   wait_for_url "$NACOS_HTTP_BASE/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 360 "$PROJECT-nacos"
@@ -305,6 +309,11 @@ start_service canteen-order "$ORDER_PORT"
 start_service canteen-pickup "$PICKUP_PORT"
 start_service canteen-gateway "$GATEWAY_PORT"
 wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "网关菜单接口"
+
+if [[ "${SMOKE_API_ONLY:-0}" == 1 ]]; then
+  python3 "$ROOT/scripts/smoke_order_flow.py" "http://127.0.0.1:$GATEWAY_PORT"
+  exit 0
+fi
 
 export E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT"
 export E2E_WEB_PORT="$WEB_PORT"
