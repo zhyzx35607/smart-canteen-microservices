@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 
 async function dataOf(pending) {
   const response = await pending;
-  expect(response.ok(), `${response.status()} ${response.url()}`).toBe(true);
   const result = await response.json();
+  expect(response.ok(), `${response.status()} ${response.url()}: ${result.message}`).toBe(true);
   expect(result.code, result.message).toBe(0);
   return result.data;
 }
@@ -15,7 +15,7 @@ test("真实服务验证订单历史日期与状态筛选、查看详情和清�
     throw new Error("请通过 scripts/smoke-order-history-filters.sh 使用隔离的 MySQL 环境");
   }
   const phone = `138${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
-  const password = `History-${Date.now()}`;
+  const password = `History-${String(Date.now()).slice(-10)}`;
   const account = await dataOf(request.post(`${base}/api/user/auth/register`, {
     data: { phone, password, nickname: "订单筛选顾客" }
   }));
