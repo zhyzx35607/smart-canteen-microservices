@@ -3,9 +3,10 @@ name: smart-canteen
 services:
   mysql:
     image: mysql:8.0
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=256M
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+    mem_limit: 1g
     ports:
       - "127.0.0.1:13306:3306"
     volumes:
@@ -19,7 +20,8 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: redis-server --appendonly yes
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction
+    mem_limit: 256m
     ports:
       - "127.0.0.1:16379:6379"
     volumes:
@@ -36,6 +38,7 @@ services:
       MODE: standalone
       JVM_XMS: 256m
       JVM_XMX: 512m
+    mem_limit: 768m
     ports:
       - "127.0.0.1:18848:8848"
       - "127.0.0.1:19848:9848"
@@ -45,6 +48,9 @@ services:
   rocketmq-namesrv:
     image: apache/rocketmq:5.1.4
     command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx256m"
+    mem_limit: 384m
     ports:
       - "127.0.0.1:19876:9876"
 
@@ -56,6 +62,7 @@ services:
         condition: service_started
     environment:
       JAVA_OPT_EXT: "-Xms256m -Xmx512m -Xmn128m"
+    mem_limit: 768m
     ports:
       - "127.0.0.1:20909:20909"
       - "127.0.0.1:20911:20911"

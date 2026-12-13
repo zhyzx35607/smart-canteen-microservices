@@ -402,7 +402,17 @@ bash scripts/smoke-menu-allergens.sh
 - Maven 3.8+
 - Docker Desktop 或 Docker Engine + Compose
 - Node.js 22+（前端）
-- 建议 16 GB+ 内存（基础设施 + 5 个 Java 服务，至少留 8 GB 给应用）
+- 完整本地开发（基础设施 + 5 个 Java 服务）建议 16 GB+ 内存；仅运行下方隔离冒烟可使用更小的 Docker 内存配额
+
+内存有限时，优先运行单项真实服务冒烟，而不是同时启动完整本地栈。冒烟启动器逐个启动依赖容器和 Java 服务：Nacos 堆为 `-Xms256m -Xmx512m`，RocketMQ broker 为 `-Xms256m -Xmx512m`、namesrv 为 `-Xms128m -Xmx256m`，且 broker 禁用 `AlwaysPreTouch`；MySQL buffer pool 为 `192M`，Redis `maxmemory` 为 `96mb`。容器分别限制为 Nacos `768m`、MySQL `512m`、Redis `128m`、namesrv `384m` 和 broker `768m`。实际内存用量取决于主机和启动阶段；构建、Maven/npm 下载及 Playwright 浏览器还会占用本机内存。可从仓库根目录运行收藏冒烟：
+
+```bash
+bash scripts/smoke-favorite-dishes.sh
+```
+
+脚本使用独立的临时 Compose 项目、端口、数据库和配置，不会复用或改动手动启动的本地开发环境。正常结束、中断或失败退出时都会停止本次启动的 Java 进程，删除本次 Compose 容器、孤儿容器及卷，并移除临时运行目录；请一次只运行一个此类冒烟。
+
+手动启动本地基础设施时，`canteen-backend/scripts/docker-compose.yaml` 也使用相同的 RocketMQ/Nacos JVM 上限、MySQL buffer pool 和 Redis 内存限制；该完整基础设施栈适合联调，但与隔离冒烟不同，不会自动清理，停止前请按需使用 `docker compose down`，仅在确定要删除数据卷时使用 `docker compose down -v`。
 
 ### 1. 启动基础设施
 
@@ -433,6 +443,18 @@ docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 >
 > 各服务的 `application.yaml` 中默认值已对应上述端口，无需额外配置。
 
+手动停止基础设施但保留数据库数据：
+
+```bash
+docker compose -f scripts/docker-compose.yaml down
+```
+
+确认不再需要本地数据库和 Nacos 数据时，才加 `-v` 删除持久化卷：
+
+```bash
+docker compose -f scripts/docker-compose.yaml down -v
+```
+
 基础设施手动验证：
 
 ```bash
@@ -458,6 +480,8 @@ export MYSQL_PASSWORD="$(openssl rand -hex 24)"
 export GRAFANA_PASSWORD="$(openssl rand -hex 24)"
 docker compose -f deploy/docker-compose.yml up -d
 ```
+
+此完整可观测栈为 MySQL、Redis、Nacos、RocketMQ NameServer 和 Broker 分别设置 `1g`、`256m`、`768m`、`384m`、`768m` 的容器内存上限；Redis 数据上限为 `128mb`，MySQL InnoDB buffer pool 为 `256M`。Prometheus 和 Grafana 未在 Compose 中设置容器内存上限。以上配置仅适用于 `deploy/docker-compose.yml` 的完整可观测栈，不适用于上方的本地开发基础设施或隔离冒烟环境。
 
 Prometheus 指标目标列表位于 `http://localhost:9090/targets`。Grafana 会在 `http://localhost:3000` 提供智慧食堂仪表盘。为采集主机指标，Java 服务应监听 8080–8084 端口。
 

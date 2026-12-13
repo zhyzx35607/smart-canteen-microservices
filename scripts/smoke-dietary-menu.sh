@@ -10,7 +10,6 @@ mkdir -p "$TMPDIR"
 export TMPDIR
 COMPOSE_FILE="$RUN_DIR/compose.yaml"
 FRONTEND_DIR="$RUN_DIR/frontend"
-COMPOSE_STARTED=0
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
@@ -72,9 +71,7 @@ cleanup() {
   for pid in "${SERVICE_PIDS[@]}"; do
     wait "$pid" 2>/dev/null || true
   done
-  if [[ "$COMPOSE_STARTED" == 1 ]]; then
-    docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down --remove-orphans -v >/dev/null || status=1
-  fi
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null 2>&1 || status=1
   rm -rf "$RUN_DIR"
   exit "$status"
 }
@@ -101,6 +98,7 @@ services:
       MODE: standalone
       JVM_XMS: 256m
       JVM_XMX: 512m
+    mem_limit: 768m
     ports:
       - "127.0.0.1:${NACOS_HTTP_PORT}:8848"
       - "127.0.0.1:${NACOS_GRPC_PORT}:9848"
@@ -113,12 +111,13 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
       MYSQL_CHARSET: utf8mb4
       MYSQL_COLLATION: utf8mb4_unicode_ci
+    mem_limit: 512m
     ports:
       - "127.0.0.1:${MYSQL_PORT}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - "${ROOT}/canteen-backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro"
-    command: --default-time-zone=+08:00 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    command: --default-time-zone=+08:00 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=192M --performance-schema=OFF
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent"]
       interval: 3s
@@ -127,19 +126,26 @@ services:
   redis:
     image: ${REDIS_IMAGE}
     container_name: ${PROJECT}-redis
+    mem_limit: 128m
     ports:
       - "127.0.0.1:${REDIS_PORT}:6379"
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
   rocketmq-namesrv:
     image: ${ROCKETMQ_IMAGE}
     container_name: ${PROJECT}-rocketmq-namesrv
+    mem_limit: 384m
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx256m -Xmn64m -XX:MaxDirectMemorySize=64m"
     ports:
       - "127.0.0.1:${NAMESRV_PORT}:9876"
     command: sh mqnamesrv
   rocketmq-broker:
     image: ${ROCKETMQ_IMAGE}
     container_name: ${PROJECT}-rocketmq-broker
+    mem_limit: 768m
     environment:
       NAMESRV_ADDR: rocketmq-namesrv:9876
+      JAVA_OPT_EXT: "-Xms256m -Xmx512m -Xmn128m -XX:MaxDirectMemorySize=128m -XX:-AlwaysPreTouch"
     ports:
       - "127.0.0.1:${BROKER_PORT}:${BROKER_PORT}"
     volumes:
@@ -214,7 +220,6 @@ stop_menu_service() {
 }
 
 echo "正在启动隔离的本地服务环境，执行真实浏览器冒烟验收。"
-COMPOSE_STARTED=1
 if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d nacos
   wait_for_url "$NACOS_HTTP_BASE/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 360 "$PROJECT-nacos"
