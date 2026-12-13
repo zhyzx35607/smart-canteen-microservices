@@ -29,6 +29,15 @@ async function register(request, nickname) {
   return { phone, password, userId: Number(result.data.userId), accessToken: result.data.accessToken };
 }
 
+async function authHeaders(request, account) {
+  const response = await request.post(`${apiBase}/api/user/auth/login`, {
+    data: { phone: account.phone, password: account.password, loginType: "password" }
+  });
+  const result = await response.json();
+  expect(result.code).toBe(0);
+  return { Authorization: `Bearer ${result.data.accessToken}` };
+}
+
 async function login(page, account) {
   await page.locator("#btn-login-out").click();
   await page.locator("#l-phone").fill(account.phone);
@@ -69,9 +78,29 @@ test("商家标注经忌口筛选进入购物车并完成下单取餐", async ({
   let completed = false;
   let merchantContext;
   let dinerContext;
+  let merchantHeaders;
+  let originalWindowHours;
 
   try {
     mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=1 WHERE id=${merchant.userId}`);
+    merchantHeaders = await authHeaders(request, merchant);
+    const windowHours = await (await request.get(
+      `${apiBase}/api/menu/merchants/1/window-hours`, { headers: merchantHeaders }
+    )).json();
+    expect(windowHours.code).toBe(0);
+    originalWindowHours = windowHours.data;
+    const opened = await (await request.put(`${apiBase}/api/menu/merchants/1/window-hours`, {
+      headers: merchantHeaders,
+      data: {
+        weeklyPeriods: Array.from({ length: 7 }, (_, index) => ({
+          dayOfWeek: index + 1, openTime: "00:00", closeTime: "23:59"
+        })),
+        paused: false,
+        resumeAt: null,
+        pauseReason: null
+      }
+    })).json();
+    expect(opened.code).toBe(0);
     mysql(`UPDATE canteen_menu.daily_menu SET sell_start='00:00:00', sell_end='23:59:59'
       WHERE merchant_id=1 AND biz_date=CURDATE();
       UPDATE canteen_menu.daily_menu_item SET availability_from='00:00:00', availability_until='23:59:59'
@@ -278,6 +307,17 @@ test("商家标注经忌口筛选进入购物车并完成下单取餐", async ({
     }
     await merchantContext?.close().catch(() => {});
     await dinerContext?.close().catch(() => {});
+    if (originalWindowHours && merchantHeaders) {
+      await request.put(`${apiBase}/api/menu/merchants/1/window-hours`, {
+        headers: merchantHeaders,
+        data: {
+          weeklyPeriods: originalWindowHours.weeklyPeriods || [],
+          paused: originalWindowHours.paused === true || originalWindowHours.status === "PAUSED",
+          resumeAt: originalWindowHours.resumeAt || null,
+          pauseReason: originalWindowHours.pauseReason || null
+        }
+      }).catch(error => console.error(`恢复原营业时段失败：${error.message}`));
+    }
     mysql(`${process.env.DIETARY_KEEP_SAMPLE === "1" ? "" : `
       UPDATE canteen_menu.dish SET ingredients='豆腐,猪肉,豆瓣酱,花椒', allergens='大豆',
         allergen_info_provided=1, dietary_tags='高蛋白' WHERE id=1;
