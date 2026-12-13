@@ -24,7 +24,7 @@ if not any(needle in title for _, title in titles):
     raise SystemExit(1)
 PY
 
-if ! grep -Fq 'docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down --remove-orphans -v' "$LAUNCHER"; then
+if ! grep -Fq 'docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans' "$LAUNCHER"; then
   echo "隔离启动器未配置按项目清理 Compose 环境，拒绝启动过敏原筛选冒烟。" >&2
   exit 1
 fi
