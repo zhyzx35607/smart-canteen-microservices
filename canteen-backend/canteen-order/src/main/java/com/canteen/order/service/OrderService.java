@@ -32,6 +32,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
@@ -44,6 +46,12 @@ public class OrderService {
     private static final int PICKUP_WINDOW_MINUTES = 30;
     private static final int PICKUP_WINDOW_CAPACITY = 12;
     private static final DateTimeFormatter PICKUP_TIME = DateTimeFormatter.ofPattern("HH:mm");
+    private static final Map<String, String> LEGACY_STATUSES = Map.of(
+            "PLACED", Order.STATUS_CREATED,
+            "ACCEPTED", Order.STATUS_PAID,
+            "WAITING_PICKUP", Order.STATUS_READY_FOR_PICKUP,
+            "PICKED_UP", Order.STATUS_COMPLETED,
+            "CANCELED", Order.STATUS_CANCELLED);
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -609,14 +617,44 @@ public class OrderService {
     }
 
     public Page<OrderVO> listOrders(Long userId, Long merchantId, int page, int size) {
+        return listOrders(userId, merchantId, page, size, null, null, null);
+    }
+
+    public Page<OrderVO> listOrders(Long userId, Long merchantId, int page, int size,
+                                    String status, LocalDate startDate, LocalDate endDate) {
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new BusinessException(-1, "下单开始日期不能晚于结束日期");
+        }
+        var statuses = matchingStatuses(status);
         var filters = new LambdaQueryWrapper<Order>()
                 .eq(userId != null, Order::getUserId, userId)
                 .eq(merchantId != null, Order::getMerchantId, merchantId)
-                .orderByDesc(Order::getCreatedAt);
+                .in(!statuses.isEmpty(), Order::getStatus, statuses);
+        if (startDate != null) filters.ge(Order::getPlacedAt, startDate.atStartOfDay());
+        if (endDate != null) filters.lt(Order::getPlacedAt, endDate.plusDays(1).atStartOfDay());
+        filters.orderByDesc(Order::getPlacedAt).orderByDesc(Order::getId);
         Page<Order> result = orderMapper.selectPage(new Page<>(page, Math.min(size, 100)), filters);
         Page<OrderVO> response = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
         response.setRecords(result.getRecords().stream().map(order -> toVO(order, orderItems(order.getId()))).toList());
         return response;
+    }
+
+    private static List<String> matchingStatuses(String status) {
+        String selected = status == null ? "ALL" : status.strip().toUpperCase(Locale.ROOT);
+        List<String> canonical = switch (selected) {
+            case "ALL" -> List.of();
+            case "ACTIVE" -> List.of(Order.STATUS_CREATED, Order.STATUS_PAID, Order.STATUS_PREPARING,
+                    Order.STATUS_READY_FOR_PICKUP);
+            case "CLOSED" -> List.of(Order.STATUS_CANCELLED, Order.STATUS_TIMEOUT_CLOSED);
+            case Order.STATUS_CREATED, Order.STATUS_PAID, Order.STATUS_PREPARING, Order.STATUS_READY_FOR_PICKUP,
+                    Order.STATUS_COMPLETED, Order.STATUS_CANCELLED, Order.STATUS_TIMEOUT_CLOSED -> List.of(selected);
+            default -> throw new BusinessException(-1, "不支持的订单筛选状态");
+        };
+        var values = new ArrayList<>(canonical);
+        LEGACY_STATUSES.forEach((legacy, current) -> {
+            if (canonical.contains(current)) values.add(legacy);
+        });
+        return values;
     }
 
     public List<PickupBoardEntryVO> getPickupBoard(String counterId, String pickupWindow) {
@@ -644,14 +682,7 @@ public class OrderService {
     private OrderVO toVO(Order order, List<OrderItem> items) {
         var result = new OrderVO();
         BeanUtil.copyProperties(order, result);
-        result.setStatus(switch (order.getStatus()) {
-            case "PLACED" -> Order.STATUS_CREATED;
-            case "ACCEPTED" -> Order.STATUS_PAID;
-            case "WAITING_PICKUP" -> Order.STATUS_READY_FOR_PICKUP;
-            case "PICKED_UP" -> Order.STATUS_COMPLETED;
-            case "CANCELED" -> Order.STATUS_CANCELLED;
-            default -> order.getStatus();
-        });
+        result.setStatus(LEGACY_STATUSES.getOrDefault(order.getStatus(), order.getStatus()));
         if (items != null) {
             result.setItems(items.stream().map(item -> {
                 var itemVO = new OrderVO.OrderItemVO();

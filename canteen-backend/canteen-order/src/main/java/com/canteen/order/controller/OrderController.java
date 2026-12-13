@@ -1,6 +1,7 @@
 package com.canteen.order.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.Result;
 import com.canteen.order.dto.OrderVO;
 import com.canteen.order.dto.PickupBoardEntryVO;
@@ -15,6 +16,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 
 @RestController
 @RequestMapping("/orders")
@@ -102,7 +105,10 @@ public class OrderController {
                                             @RequestHeader(value = "X-Merchant-Id", required = false) Long authenticatedMerchantId,
                                             @RequestParam(defaultValue = "1") int page,
                                             @RequestParam(defaultValue = "20") int size,
-                                            @RequestParam(required = false) Long merchantId) {
+                                            @RequestParam(required = false) Long merchantId,
+                                            @RequestParam(required = false) String status,
+                                            @RequestParam(required = false) String startDate,
+                                            @RequestParam(required = false) String endDate) {
         boolean staff = role != null && (role.equalsIgnoreCase("merchant") || role.equalsIgnoreCase("admin"));
         if ("merchant".equalsIgnoreCase(role)) {
             if (authenticatedMerchantId == null) {
@@ -115,7 +121,21 @@ public class OrderController {
             throw new com.canteen.common.exception.BusinessException(
                     com.canteen.common.result.ResultCode.GATEWAY_AUTH_FAILED);
         }
-        return Result.success(orderService.listOrders(staff ? null : userId, merchantId, page, size));
+        return Result.success(orderService.listOrders(staff ? null : userId, merchantId, page, size,
+                status, parseOrderDate(startDate), parseOrderDate(endDate)));
+    }
+
+    private static LocalDate parseOrderDate(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            LocalDate date = LocalDate.parse(value);
+            if (date.getYear() < 1 || date.getYear() > 9999) {
+                throw new BusinessException(-1, "下单日期超出有效范围");
+            }
+            return date;
+        } catch (DateTimeParseException ex) {
+            throw new BusinessException(-1, "请输入有效的下单日期，格式为 YYYY-MM-DD");
+        }
     }
 
     @PutMapping("/{id}/accept")

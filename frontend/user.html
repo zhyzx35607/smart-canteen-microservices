@@ -16,6 +16,21 @@
 .preorder-confirmation p{margin:4px 0;font-size:.9em}
 .preorder-confirmation .confirmation-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .orders-title{justify-content:space-between}
+.order-history-filters{display:grid;gap:12px;margin:0 0 16px;padding:14px;border:1px solid var(--b);border-radius:var(--rs);background:#fffdfa}
+.order-history-fields{display:flex;align-items:end;gap:10px 14px;flex-wrap:wrap}
+.order-history-fields label{display:grid;gap:4px;color:var(--tl);font-size:.82em}
+.order-history-fields input,.order-history-fields select{min-height:38px;padding:6px 9px;border:1px solid var(--b);border-radius:6px;background:#fff;color:var(--t);font:inherit}
+.order-history-actions,.order-history-pagination{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.order-history-pagination{justify-content:center;margin-top:14px;color:var(--tl);font-size:.88em}
+.order-detail{width:min(640px,calc(100% - 24px));max-height:min(85vh,800px);margin:auto;padding:0;border:1px solid var(--b);border-radius:var(--r);box-shadow:0 12px 48px #0003;color:var(--t)}
+.order-detail::backdrop{background:#17212dcc}
+.order-detail-content{padding:22px;overflow:auto}
+.order-detail-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.order-detail-header h2{font-size:1.15em}
+.order-detail-date{color:var(--tl);font-size:.86em;margin:6px 0}
+.order-detail-items{display:grid;gap:9px;margin-top:14px}
+.order-detail-item{padding:10px;border:1px solid var(--b);border-radius:var(--rs)}
+.order-detail-item small{display:block;color:var(--tl);margin-top:3px}
 .s-CREATED{background:#eaf2f8;color:#2980b9}
 .s-PAID{background:#fef9e7;color:#f39c12}
 .s-READY_FOR_PICKUP{background:#e8f8f5;color:#1abc9c}
@@ -179,14 +194,31 @@
   <div id="tab-orders" class="hidden">
     <div class="cd"><h2 class="orders-title">📋 我的订单<button class="bt bt-o bt-sm" type="button" onclick="refreshOrders(this)">刷新订单</button></h2>
       <div class="sf" id="osf">
-        <button class="ac" onclick="filterOrders('ACTIVE')">进行中</button>
-        <button onclick="filterOrders('READY_FOR_PICKUP')">可取餐</button>
-        <button onclick="filterOrders('COMPLETED')">已领取</button>
-        <button onclick="filterOrders('CLOSED')">已关闭</button>
+        <button data-order-status="ACTIVE" onclick="filterOrders('ACTIVE')">进行中</button>
+        <button data-order-status="READY_FOR_PICKUP" onclick="filterOrders('READY_FOR_PICKUP')">可取餐</button>
+        <button data-order-status="COMPLETED" onclick="filterOrders('COMPLETED')">已领取</button>
+        <button data-order-status="CLOSED" onclick="filterOrders('CLOSED')">已关闭</button>
       </div>
+      <form id="order-history-filters" class="order-history-filters">
+        <div class="order-history-fields">
+          <label>开始日期<input id="order-start-date" name="startDate" type="date" aria-label="订单开始日期"></label>
+          <label>结束日期<input id="order-end-date" name="endDate" type="date" aria-label="订单结束日期"></label>
+          <label>订单状态<select id="order-status" name="status" aria-label="订单状态">
+            <option value="ALL">全部状态</option><option value="ACTIVE">进行中</option><option value="READY_FOR_PICKUP">可取餐</option><option value="COMPLETED">已领取</option><option value="CLOSED">已关闭</option>
+            <option value="CREATED">待支付</option><option value="PAID">已支付</option><option value="PREPARING">制作中</option><option value="CANCELLED">已取消</option><option value="TIMEOUT_CLOSED">超时关闭</option>
+          </select></label>
+          <div class="order-history-actions"><button id="order-filter-apply" class="bt bt-p bt-sm" type="submit">筛选订单</button><button id="order-filter-clear" class="bt bt-o bt-sm" type="button" onclick="clearOrderFilters()">清除条件</button></div>
+        </div>
+        <p id="order-load-status" role="status" aria-live="polite" hidden></p>
+      </form>
       <div id="order-confirmation" class="preorder-confirmation hidden" role="status" aria-live="polite"></div>
       <section id="order-again-review" class="order-again-review hidden" aria-live="polite"></section>
       <div id="order-list"></div>
+      <nav id="order-history-pagination" class="order-history-pagination" aria-label="订单分页" hidden>
+        <button id="order-page-previous" class="bt bt-o bt-sm" type="button" onclick="changeOrderPage(-1)">上一页</button>
+        <span id="order-page-summary" aria-live="polite"></span>
+        <button id="order-page-next" class="bt bt-o bt-sm" type="button" onclick="changeOrderPage(1)">下一页</button>
+      </nav>
     </div>
   </div>
 
@@ -303,6 +335,10 @@
     </div>
   </div>
 </div>
+
+<dialog id="order-detail" class="order-detail" aria-labelledby="order-detail-title">
+  <div id="order-detail-content" class="order-detail-content"></div>
+</dialog>
 
 <!-- ===== 登录弹窗 ===== -->
 <div id="login-modal" class="hidden">
