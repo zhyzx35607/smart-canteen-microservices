@@ -4,11 +4,12 @@ services:
     container_name: inventory-smoke-nacos
     environment:
       MODE: standalone
-      JVM_XMS: 1024m
-      JVM_XMX: 1024m
+      JVM_XMS: 256m
+      JVM_XMX: 512m
       JVM_XMN: 256m
       JVM_MS: 128m
       JVM_MMS: 320m
+    mem_limit: 768m
     ports:
       - "28848:8848"
       - "29848:9848"
@@ -21,22 +22,28 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
       MYSQL_CHARSET: utf8mb4
       MYSQL_COLLATION: utf8mb4_unicode_ci
+    mem_limit: 512m
     ports:
       - "23306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=192M --performance-schema=OFF
   redis:
     image: redis:7-alpine
     container_name: inventory-smoke-redis
+    mem_limit: 128m
     ports:
       - "26379:6379"
     volumes:
       - redis-data:/data
+    command: redis-server --maxmemory 96mb --maxmemory-policy allkeys-lru
   rocketmq-namesrv:
     image: apache/rocketmq:5.1.4
     container_name: inventory-smoke-namesrv
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx256m -Xmn64m -XX:MaxDirectMemorySize=64m"
+    mem_limit: 384m
     ports:
       - "29876:9876"
     command: sh mqnamesrv
@@ -45,6 +52,8 @@ services:
     container_name: inventory-smoke-broker
     environment:
       NAMESRV_ADDR: rocketmq-namesrv:9876
+      JAVA_OPT_EXT: "-Xms256m -Xmx512m -Xmn128m -XX:MaxDirectMemorySize=128m -XX:-AlwaysPreTouch"
+    mem_limit: 768m
     ports:
       - "10911:10911"
       - "10909:10909"

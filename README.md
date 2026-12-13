@@ -410,7 +410,7 @@ bash scripts/smoke-menu-allergens.sh
 bash scripts/smoke-favorite-dishes.sh
 ```
 
-脚本使用独立的临时 Compose 项目、端口、数据库和配置，不会复用或改动手动启动的本地开发环境。正常结束、中断或失败退出时都会停止本次启动的 Java 进程，删除本次 Compose 容器、孤儿容器及卷，并移除临时运行目录；请一次只运行一个此类冒烟。
+脚本使用独立的临时 Compose 项目、端口、数据库和配置，不会复用或改动手动启动的本地开发环境。正常结束、中断或失败退出时都会停止本次启动的 Java 进程，并执行 `docker compose down -v --remove-orphans` 删除本次容器、孤儿容器及卷；清理成功后移除临时运行目录。若 Compose 清理失败，脚本会保留临时配置并打印可重试的清理命令。请一次只运行一个此类冒烟。
 
 手动启动本地基础设施时，`canteen-backend/scripts/docker-compose.yaml` 也使用相同的 RocketMQ/Nacos JVM 上限、MySQL buffer pool 和 Redis 内存限制；该完整基础设施栈适合联调，但与隔离冒烟不同，不会自动清理，停止前请按需使用 `docker compose down`，仅在确定要删除数据卷时使用 `docker compose down -v`。
 

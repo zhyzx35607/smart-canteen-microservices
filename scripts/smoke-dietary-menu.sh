@@ -6,10 +6,42 @@ RUN_ID="$(date +%s)-$$"
 PROJECT="dietary-menu-smoke-${RUN_ID}"
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dietary-menu-smoke.XXXXXX")"
 TMPDIR="$RUN_DIR/tmp"
-mkdir -p "$TMPDIR"
-export TMPDIR
 COMPOSE_FILE="$RUN_DIR/compose.yaml"
 FRONTEND_DIR="$RUN_DIR/frontend"
+SERVICE_PIDS=()
+MENU_PID=""
+
+cat > "$COMPOSE_FILE" <<'EOF'
+services: {}
+EOF
+
+cleanup() {
+  local status=$? teardown_status=0
+  trap - EXIT INT TERM
+  for pid in "${SERVICE_PIDS[@]}"; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for pid in "${SERVICE_PIDS[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+  if docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null; then
+    rm -rf "$RUN_DIR"
+  else
+    teardown_status=$?
+    printf 'Compose 清理失败，临时配置已保留：%s\n' "$COMPOSE_FILE" >&2
+    printf '可重试：docker compose -p %q -f %q down -v --remove-orphans\n' "$PROJECT" "$COMPOSE_FILE" >&2
+    if [[ "$status" == 0 ]]; then
+      status="$teardown_status"
+    fi
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir -p "$TMPDIR"
+export TMPDIR
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
@@ -61,21 +93,6 @@ export MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(openssl rand -hex 24)}"
 export JWT_SECRET="${JWT_SECRET:-$(openssl rand -base64 48 | tr -d '\n')}"
 export INTERNAL_TOKEN="${INTERNAL_TOKEN:-$(openssl rand -hex 32)}"
 export ROOT
-
-cleanup() {
-  local status=$?
-  trap - EXIT INT TERM
-  for pid in "${SERVICE_PIDS[@]}"; do
-    kill "$pid" 2>/dev/null || true
-  done
-  for pid in "${SERVICE_PIDS[@]}"; do
-    wait "$pid" 2>/dev/null || true
-  done
-  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null 2>&1 || status=1
-  rm -rf "$RUN_DIR"
-  exit "$status"
-}
-trap cleanup EXIT INT TERM
 
 cat > "$RUN_DIR/broker.conf" <<EOF
 brokerClusterName = DefaultCluster
