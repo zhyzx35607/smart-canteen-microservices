@@ -16,7 +16,7 @@ services: {}
 EOF
 
 cleanup() {
-  local status=$? teardown_status=0
+  local status=$? teardown_status=0 remaining_containers remaining_networks remaining_volumes
   trap - EXIT INT TERM
   for pid in "${SERVICE_PIDS[@]}"; do
     kill "$pid" 2>/dev/null || true
@@ -25,7 +25,20 @@ cleanup() {
     wait "$pid" 2>/dev/null || true
   done
   if docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null; then
-    rm -rf "$RUN_DIR"
+    remaining_containers="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null || true)"
+    remaining_networks="$(docker network ls -q --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null || true)"
+    remaining_volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null || true)"
+    if [[ -z "$remaining_containers" && -z "$remaining_networks" && -z "$remaining_volumes" ]]; then
+      echo "清理验收通过：本次项目的容器、网络和数据卷均已删除。"
+      rm -rf "$RUN_DIR"
+    else
+      teardown_status=1
+      printf '清理验收失败，残留容器：%s；网络：%s；数据卷：%s\n' \
+        "${remaining_containers:-无}" "${remaining_networks:-无}" "${remaining_volumes:-无}" >&2
+      printf 'Compose 配置已保留：%s\n' "$COMPOSE_FILE" >&2
+      printf '可重试：docker compose -p %q -f %q down -v --remove-orphans\n' "$PROJECT" "$COMPOSE_FILE" >&2
+      [[ "$status" == 0 ]] && status="$teardown_status"
+    fi
   else
     teardown_status=$?
     printf 'Compose 清理失败，临时配置已保留：%s\n' "$COMPOSE_FILE" >&2
@@ -238,6 +251,7 @@ stop_menu_service() {
 
 if [[ "${SMOKE_API_ONLY:-0}" == 1 ]]; then
   echo "正在启动隔离的本地服务环境，执行真实 API 下单冒烟验收。"
+  echo "阶段 1/4：启动本次运行专属的数据库、缓存、注册中心与消息队列。"
 else
   echo "正在启动隔离的本地服务环境，执行真实浏览器冒烟验收。"
 fi
@@ -254,6 +268,9 @@ else
     echo "现有 Nacos 的 common.yaml 与仓库配置不同；为避免覆盖共享配置，已停止验收。" >&2
     exit 1
   fi
+fi
+if [[ "${SMOKE_API_ONLY:-0}" == 1 ]]; then
+  echo "阶段 2/4：初始化演示数据并打包 Java 服务。"
 fi
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d redis
@@ -311,7 +328,9 @@ start_service canteen-gateway "$GATEWAY_PORT"
 wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "网关菜单接口"
 
 if [[ "${SMOKE_API_ONLY:-0}" == 1 ]]; then
+  echo "阶段 3/4：启动各真实服务并执行 API 下单、复查订单详情。"
   python3 "$ROOT/scripts/smoke_order_flow.py" "http://127.0.0.1:$GATEWAY_PORT"
+  echo "阶段 4/4：真实 API 业务断言全部通过，开始核验演示资源清理。"
   exit 0
 fi
 

@@ -38,15 +38,16 @@ def run(base_url):
     base_url = base_url.rstrip("/")
     phone = f"139{secrets.randbelow(100_000_000):08d}"
     password = f"Order-{secrets.token_hex(5)}"
+    print("API 步骤 1/4：注册演示顾客并读取今日可售餐品。", flush=True)
     registration = api(
         base_url,
         "POST",
         "/api/user/auth/register",
-        payload={"phone": phone, "password": password, "nickname": "Order flow smoke"},
+        payload={"phone": phone, "password": password, "nickname": "下单演示顾客"},
     )
     token = registration.get("accessToken")
     if not token:
-        raise RuntimeError(f"Registration response did not include an access token: {registration}")
+        raise RuntimeError("注册接口未返回访问令牌。")
 
     menu = api(base_url, "GET", "/api/menu/daily?merchantId=1", token=token)
     dishes = (menu or {}).get("items") or []
@@ -66,7 +67,11 @@ def run(base_url):
         None,
     )
     if dish is None:
-        raise RuntimeError("Today's menu has no available dish with positive stock.")
+        raise RuntimeError("今日菜单没有库存大于零的可售餐品。")
+    print(
+        f"菜单结果：{dish['dishName']}（ID {dish['dishId']}，单价 {dish['priceCents']} 分，库存 {dish['stockLeft']}）。",
+        flush=True,
+    )
 
     windows = api(base_url, "GET", "/api/order/orders/pickup-windows?merchantId=1")
     slots = windows.get("slots") or []
@@ -81,9 +86,11 @@ def run(base_url):
         None,
     )
     if slot is None:
-        raise RuntimeError("No pickup window has remaining capacity.")
+        raise RuntimeError("没有剩余容量的可选取餐时段。")
+    print(f"取餐时段结果：{slot['value']}，剩余容量 {slot['remaining']}。", flush=True)
 
     quantity = 1
+    print("API 步骤 2/4：提交真实订单。", flush=True)
     order = api(
         base_url,
         "POST",
@@ -98,8 +105,10 @@ def run(base_url):
     )
     order_id = order.get("id")
     if not is_integer(order_id) or order_id <= 0:
-        raise RuntimeError(f"Order response did not include an order ID: {order}")
+        raise RuntimeError("下单接口未返回有效订单编号。")
+    print(f"下单结果：服务返回订单编号 {order_id}。", flush=True)
 
+    print("API 步骤 3/4：使用服务返回的订单编号再次查询详情。", flush=True)
     detail = api(base_url, "GET", f"/api/order/orders/{order_id}", token=token)
     expected_total = dish["priceCents"] * quantity
     matching_items = [
@@ -135,8 +144,7 @@ def run(base_url):
             f"item total={actual_total}."
         )
 
-    print(f"可售餐品：{dish['dishName']}（ID {dish['dishId']}，单价 {dish['priceCents']} 分，余量 {dish['stockLeft']}）")
-    print(f"下单成功：订单编号 {order_id}，下单数量 {quantity}，取餐时段 {slot['value']}")
+    print("API 步骤 4/4：核对真实订单状态、菜品快照、数量与金额。", flush=True)
     print(
         f"详情核对：餐品快照 {item_detail['dishNameSnapshot']}，数量 {item_detail['quantity']}，"
         f"单价 {item_detail['unitPrice']} 分，明细合计 {actual_total} 分，"
@@ -147,9 +155,9 @@ def run(base_url):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit(f"Usage: {sys.argv[0]} BASE_URL")
+        raise SystemExit(f"用法：{sys.argv[0]} BASE_URL（目标 API 服务须已启动）")
     try:
         run(sys.argv[1])
     except (RuntimeError, KeyError, TypeError, ValueError) as error:
-        print(f"API order smoke failed: {error}", file=sys.stderr)
+        print(f"真实 API 下单冒烟失败：{error}", file=sys.stderr)
         raise SystemExit(1) from error

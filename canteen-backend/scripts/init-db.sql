@@ -279,6 +279,16 @@ INSERT IGNORE INTO `merchant` (`id`, `name`, `counter_id`) VALUES
 (2, '星云粤味档口', 'C02'),
 (3, '星云面食档口', 'C03');
 
+-- 仅在没有既有配置时为演示商家设置全周营业时段，保留订单服务的营业校验。
+INSERT INTO `merchant_window_period` (`merchant_id`, `day_of_week`, `open_time`, `close_time`)
+SELECT 1, weekdays.`day_of_week`, '00:00:00', '23:59:59'
+FROM (
+    SELECT 1 AS `day_of_week` UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL
+    SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7
+) AS weekdays
+WHERE EXISTS (SELECT 1 FROM `merchant` WHERE `id` = 1)
+  AND NOT EXISTS (SELECT 1 FROM `merchant_window_period` WHERE `merchant_id` = 1);
+
 INSERT IGNORE INTO `dish` (`id`, `merchant_id`, `name`, `price_cents`, `threshold`, `calories_kcal`, `protein_grams`, `carbs_grams`, `fat_grams`, `fiber_grams`, `sodium_mg`, `sugar_grams`, `ingredients`, `allergens`, `dietary_tags`) VALUES
 (1, 1, '麻婆豆腐', 1200, 5, 340, 18, 22, 19, 4, 780, 3, '豆腐,猪肉,豆瓣酱,花椒', '大豆', '高蛋白'),
 (2, 1, '回锅肉', 1800, 5, 490, 25, 16, 34, 2, 920, 4, '猪肉,青椒,蒜苗,豆瓣酱', '大豆', '无麸质'),
