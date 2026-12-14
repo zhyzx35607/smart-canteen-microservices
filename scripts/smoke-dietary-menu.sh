@@ -8,8 +8,13 @@ RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dietary-menu-smoke.XXXXXX")"
 TMPDIR="$RUN_DIR/tmp"
 COMPOSE_FILE="$RUN_DIR/compose.yaml"
 FRONTEND_DIR="$RUN_DIR/frontend"
+SMOKE_API_RUNNER="${SMOKE_API_RUNNER:-}"
 SERVICE_PIDS=()
 MENU_PID=""
+
+if [[ -n "$SMOKE_API_RUNNER" ]]; then
+  unset DIETARY_NACOS_ADDR DIETARY_ROCKETMQ_NAMESRV
+fi
 
 cat > "$COMPOSE_FILE" <<'EOF'
 services: {}
@@ -305,6 +310,19 @@ start_service canteen-order "$ORDER_PORT"
 start_service canteen-pickup "$PICKUP_PORT"
 start_service canteen-gateway "$GATEWAY_PORT"
 wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "网关菜单接口"
+
+if [[ -n "$SMOKE_API_RUNNER" ]]; then
+  if [[ ! -f "$SMOKE_API_RUNNER" ]]; then
+    echo "找不到 API 冒烟 runner：$SMOKE_API_RUNNER" >&2
+    exit 1
+  fi
+  echo "正在运行窗口营业时间 API 冒烟验收。"
+  E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT" \
+    MYSQL_CONTAINER="${PROJECT}-mysql" \
+    python3 "$SMOKE_API_RUNNER"
+  echo "窗口营业时间 API 冒烟验收通过。"
+  exit 0
+fi
 
 export E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT"
 export E2E_WEB_PORT="$WEB_PORT"

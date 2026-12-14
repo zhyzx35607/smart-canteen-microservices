@@ -56,6 +56,14 @@ bash scripts/smoke-window-hours.sh
 
 验收步骤应通过商家端设置工作日午餐 11:00–14:00 与晚餐 17:00–20:00，在学生端菜单及窗口详情核对今日时段、状态和下一次营业时间；再通过商家端暂停当前营业窗口，确认学生端提示恢复时间和说明、购物车商品仍保留且提交被拒。暂停前成立的订单保持原状态并可由商家继续处理。随后通过商家端恢复接单并确认新订单可提交。窗口服务的可控时钟测试覆盖开门、关门、时段间隙、下一营业时间和暂停恢复时间。
 
+若只需验证服务端状态与暂停期间拒单，不需要浏览器，可从仓库根目录运行 API 冒烟：
+
+```bash
+bash scripts/smoke-window-hours-api.sh
+```
+
+脚本会启动隔离的数据库和 Java 服务，验证商家保存的营业配置、暂停状态及学生下单被拒，并在结束时恢复原营业配置、清理临时账号和本次启动的容器及卷。冷环境需要 Docker Compose、JDK 17、Maven、Python 3.9+（含 `zoneinfo`）、curl、openssl 和 Bash；不需要 Node.js、npm 或 Playwright Chromium。
+
 脚本默认将 Playwright 轨迹保存在 `frontend/test-results/window-hours-smoke/`。查看记录：
 
 ```bash

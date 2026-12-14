@@ -271,6 +271,14 @@ npx playwright show-trace "$TRACE"
 
 需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。该脚本启动隔离的本地数据库、五个 Java 服务及前端，验收后清理本次启动的 Compose 容器和卷。持续集成执行的后端与前端检查命令见 [`ci.yml`](.github/workflows/ci.yml)：`cd canteen-backend && mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`、`cd frontend && npm ci && npm test && npm run build`。
 
+若只需验证营业时间 API、暂停状态与暂停期间拒绝下单，可运行不启动浏览器的 API 冒烟：
+
+```bash
+bash scripts/smoke-window-hours-api.sh
+```
+
+该命令也会启动隔离的数据库和 Java 服务；验收后恢复原营业配置、清理临时账号及本次启动的容器和卷。冷环境需安装 Docker Compose、JDK 17、Maven、Python 3.9+、curl、openssl 和 Bash；不需要 Node.js、npm 或 Playwright Chromium。详细步骤见 [`window-hours/`](window-hours/README.md)。
+
 ### 预约午餐
 
 启动现有 Java 服务和前端的本地步骤见[本地快速开始](#快速开始--本地开发)。顾客下单到窗口核销的浏览器操作，以及本地厨房账号准备方式，见[预约点餐与取餐码演示](meal-preorder/README.md)。
@@ -904,6 +912,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证历史订单在价格变化或售罄时的预览、调整及原有购物车/下单流程 | `bash scripts/smoke-order-again.sh` |
+| 窗口营业时间 API 冒烟 | 验证营业配置、暂停状态及暂停期间服务端拒绝新订单；恢复原配置并清理临时账号 | `bash scripts/smoke-window-hours-api.sh` |
 | 出餐进度与取餐码真实服务冒烟 | 验证创建并支付自取订单、商家更新进度、学生刷新查看取餐码、按码领取及跨商家/取消单拒绝 | `bash pickup-progress/smoke.sh` |
 | 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
 | 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |
