@@ -380,9 +380,17 @@ MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://loca
 
 顾客可在「今日菜单」勾选饮食偏好：素食、纯素、无麸质或无乳制品；也可勾选需要避开的常见过敏原，并在「其他过敏原」中填写与商家自定义标注一致的标签（多个标签用逗号分隔）。选择多项饮食偏好时，菜品需匹配每一项；过敏原筛选会排除命中标签的菜品。选中过敏原时，默认也隐藏过敏原信息未提供的菜品；如需查看这些菜品，可勾选「也显示过敏原信息未提供的菜品」。这些选择保存在当前设备，可在「个人中心」调整。
 
+未选择任何过敏原时，菜单沿用原有当日菜单结果，不会仅因过敏原信息未知而隐藏菜品；清除过敏原选择后会恢复默认结果。选中一项或多项过敏原后，系统按商家已声明的标签排除命中菜品，并默认排除未提供过敏原信息的菜品；如同时选择饮食标签，菜品还须符合所有所选饮食标签。
+
 今日菜单卡片会显示饮食标签与过敏原提示；打开菜品详情，可查看商家填写的食材和声明。加入购物车后，结算前仍可复核菜品配料及过敏原状态，再按原有流程选择取餐时段并下单。筛选只读取商家提交的信息，不会根据菜名推断过敏原；商家标注不保证没有未列出的过敏原或厨房交叉接触，筛选结果也不是医疗保证。
 
-真实前后端链路由 `frontend/merchant.html`、`frontend/merchant.js` 的菜品表单开始，经 `/api/menu/dishes` 保存到 `canteen-menu`；学生页 `frontend/user.html`、`frontend/user.js` 请求 `/api/menu/daily` 并按所选过敏原及饮食偏好筛选今日菜品。订单记录展示服务端保存的下单时声明快照。接口和实现位置见 [`menu-allergens/README.md`](menu-allergens/README.md)；三道烟测示例菜见 [`dietary-menu/示例菜单.json`](dietary-menu/示例菜单.json)。真实服务冒烟脚本会启动隔离的本地基础设施、Java 服务及 Playwright 浏览器，验证不同标签菜品的筛选、详情提示、加入购物车和下单，并在退出时移除它启动的 Compose 容器和卷：
+真实前后端链路由 `frontend/merchant.html`、`frontend/merchant.js` 的菜品表单开始，经 `/api/menu/dishes` 保存到 `canteen-menu`；学生页 `frontend/user.html`、`frontend/user.js` 请求 `/api/menu/daily` 并按所选过敏原及饮食偏好筛选今日菜品。订单记录展示服务端保存的下单时声明快照。接口和实现位置见 [`menu-allergens/README.md`](menu-allergens/README.md)；三道烟测示例菜见 [`dietary-menu/示例菜单.json`](dietary-menu/示例菜单.json)。短烟测会从商家页面实际保存过敏原声明，再从学生菜单查询入口验证持久化、命中排除、卡片信息和清除筛选后默认结果恢复：
+
+```bash
+bash scripts/smoke-allergen-menu.sh
+```
+
+完整验收脚本还会覆盖多种过敏原、饮食标签、详情、购物车、下单和订单声明快照，并在退出时移除它启动的 Compose 容器和卷：
 
 ```bash
 bash scripts/smoke-menu-allergens.sh
@@ -899,6 +907,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
+| 过敏原菜单筛选短烟测 | 商家页面保存过敏原，学生菜单入口验证持久化、命中排除、卡片展示及无筛选时默认结果恢复 | `bash scripts/smoke-allergen-menu.sh` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
