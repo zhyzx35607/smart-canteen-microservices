@@ -908,6 +908,30 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
 | 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 
+### 后端测试与菜单查询冒烟
+
+后端测试使用 Maven Wrapper，可在没有设置 `HOME` 的 CI 或临时环境中直接运行；包装器会将 Maven 本地仓库回退到 `MAVEN_USER_HOME`、`USERPROFILE` 或 `TMPDIR`：
+
+```bash
+# 从仓库根目录运行，故意模拟 CI 中缺失 HOME 的场景
+env -u HOME -u MAVEN_USER_HOME ./canteen-backend/mvnw test
+```
+
+这条命令会保留并执行全部既有后端测试，不删除、跳过或弱化任何断言。若只需复现菜单服务测试，可运行：
+
+```bash
+cd canteen-backend
+./mvnw -pl canteen-menu -Dtest=DailyMenuServiceTest test
+```
+
+启动本地基础设施、菜单服务和网关后，可通过真实的 `/api/menu/daily` 入口验证未筛选菜单及过敏原筛选：
+
+```bash
+bash scripts/smoke_allergen_menu_filter.sh
+```
+
+运行前请确认网关监听 `http://127.0.0.1:8080`，菜单服务及其数据库已启动，`SMOKE_MERCHANT_ID` 对应的当天已有可售菜单，并且菜单同时包含至少一道安全菜品和一道声明目标过敏原的菜品。脚本会请求原菜单与 `excludedAllergens=花生&includeUnknownAllergens=false` 的筛选菜单，检查响应成功、筛选结果是原菜单子集、未知过敏原被排除，并确认至少移除了一道实际声明目标过敏原的菜品。可用 `SMOKE_API_BASE_URL`、`SMOKE_MERCHANT_ID`、`SMOKE_EXCLUDED_ALLERGENS` 和 `SMOKE_CURL_TIMEOUT` 覆盖默认值。
+
 ### 测试文件明细
 
 | 模块 | 测试类 | 用例数 | 类型 | 覆盖内容 |
