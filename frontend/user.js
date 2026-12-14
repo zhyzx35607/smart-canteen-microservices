@@ -21,7 +21,7 @@ var SELECTED_PICKUP_WINDOW = "";
 const MAX_ITEM_QUANTITY = 100;
 const PREFERENCE_STORAGE_KEY = "canteen-diner-preferences-v1";
 const DEFAULT_PREFERENCES = { dietaryTags: [], excludedAllergens: [], includeUnknownAllergens: false };
-const COMMON_ALLERGENS = new Set(["花生", "牛奶", "鸡蛋", "麸质", "大豆", "甲壳类"]);
+const COMMON_ALLERGENS = new Set(["花生", "牛奶", "鸡蛋", "麸质", "大豆", "甲壳类", "芝麻", "芒果"]);
 let dinerPreferences = readDinerPreferences();
 let OF = "ALL";
 let orderPage = 1;
@@ -133,13 +133,20 @@ function dishAvailabilityLabel(dish) {
 const ALLERGEN_ALIASES = {
   花生: ["花生", "peanut"], 牛奶: ["牛奶", "乳制品", "milk", "dairy"],
   鸡蛋: ["鸡蛋", "蛋类", "egg"], 麸质: ["麸质", "含麸质", "小麦", "gluten", "wheat"],
-  大豆: ["大豆", "黄豆", "soy", "soya"], 甲壳类: ["甲壳类", "虾", "蟹", "shellfish", "crustacean"]
+  大豆: ["大豆", "黄豆", "soy", "soya"], 甲壳类: ["甲壳类", "虾", "蟹", "shellfish", "crustacean"],
+  芝麻: ["芝麻", "sesame"], 芒果: ["芒果", "mango"]
 };
 const DIETARY_ALIASES = {
   vegetarian: ["素食", "vegetarian", "纯素", "vegan"],
   vegan: ["纯素", "vegan"],
   "gluten-free": ["无麸质", "gluten-free"],
   "dairy-free": ["无乳", "无乳制品", "dairy-free"]
+};
+const DIETARY_LABELS = {
+  vegetarian: "素食",
+  vegan: "纯素",
+  "gluten-free": "无麸质",
+  "dairy-free": "无乳制品"
 };
 
 function splitValues(value) {
@@ -313,7 +320,7 @@ function allergenBadges(dish) {
 function dietaryBadges(dish) {
   const tags = preferenceLabels(dish);
   return tags.length
-    ? tags.map(value => `<span class="diet-badge safe">${escapeHtml(value)}</span>`).join("")
+    ? tags.map(value => `<span class="diet-badge safe">${escapeHtml(DIETARY_LABELS[value.trim().toLocaleLowerCase()] || value)}</span>`).join("")
     : '<span class="diet-badge unknown">饮食标签未提供</span>';
 }
 

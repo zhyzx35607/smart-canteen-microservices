@@ -18,10 +18,13 @@ public class OrderItem {
 
     private String dishNameSnapshot;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String ingredientsSnapshot;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String allergensSnapshot;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String dietaryTagsSnapshot;
 
     private Boolean allergenInfoProvidedSnapshot;

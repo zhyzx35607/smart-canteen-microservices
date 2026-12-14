@@ -30,19 +30,77 @@ import java.util.*;
 @RequiredArgsConstructor
 public class DailyMenuService {
 
-    private static final Map<String, Set<String>> DIETARY_ALIASES = Map.of(
-            "vegetarian", Set.of("vegetarian", "素食", "纯素", "vegan"),
-            "vegan", Set.of("vegan", "纯素"),
-            "gluten-free", Set.of("gluten-free", "无麸质"),
-            "dairy-free", Set.of("dairy-free", "无乳", "无乳制品")
+    private static final Set<String> VEGETARIAN_ALIASES = Set.of("vegetarian", "素食", "vegan", "纯素");
+    private static final Set<String> VEGAN_ALIASES = Set.of("vegan", "纯素");
+    private static final Set<String> GLUTEN_FREE_ALIASES = Set.of("gluten-free", "无麸质");
+    private static final Set<String> DAIRY_FREE_ALIASES = Set.of("dairy-free", "无乳", "无乳制品");
+    private static final Map<String, Set<String>> DIETARY_ALIASES = Map.ofEntries(
+            Map.entry("vegetarian", VEGETARIAN_ALIASES),
+            Map.entry("素食", VEGETARIAN_ALIASES),
+            Map.entry("vegan", VEGAN_ALIASES),
+            Map.entry("纯素", VEGAN_ALIASES),
+            Map.entry("gluten-free", GLUTEN_FREE_ALIASES),
+            Map.entry("无麸质", GLUTEN_FREE_ALIASES),
+            Map.entry("dairy-free", DAIRY_FREE_ALIASES),
+            Map.entry("无乳", DAIRY_FREE_ALIASES),
+            Map.entry("无乳制品", DAIRY_FREE_ALIASES)
     );
-    private static final Map<String, Set<String>> ALLERGEN_ALIASES = Map.of(
-            "花生", Set.of("花生", "peanut"),
-            "牛奶", Set.of("牛奶", "乳制品", "奶制品", "milk", "dairy"),
-            "鸡蛋", Set.of("鸡蛋", "蛋类", "egg"),
-            "麸质", Set.of("麸质", "含麸质", "小麦", "gluten", "wheat"),
-            "大豆", Set.of("大豆", "黄豆", "soy", "soya", "soybean"),
-            "甲壳类", Set.of("甲壳类", "虾", "蟹", "shellfish", "crustacean", "shrimp", "prawn", "crab")
+    private static final Set<String> PEANUT_ALIASES = Set.of("花生", "含花生", "peanut", "peanuts");
+    private static final Set<String> MILK_ALIASES = Set.of(
+            "牛奶", "含牛奶", "乳制品", "含乳制品", "奶制品", "含奶制品", "milk", "dairy");
+    private static final Set<String> EGG_ALIASES = Set.of("鸡蛋", "含鸡蛋", "蛋类", "egg", "eggs");
+    private static final Set<String> GLUTEN_ALIASES = Set.of("麸质", "含麸质", "小麦", "gluten", "wheat");
+    private static final Set<String> SOY_ALIASES = Set.of(
+            "大豆", "含大豆", "黄豆", "含黄豆", "soy", "soya", "soybean", "soybeans");
+    private static final Set<String> SHELLFISH_ALIASES = Set.of(
+            "甲壳类", "含甲壳类", "虾", "含虾", "蟹", "含蟹", "shellfish", "crustacean", "crustaceans",
+            "shrimp", "shrimps", "prawn", "prawns", "crab", "crabs");
+    private static final Map<String, Set<String>> ALLERGEN_ALIASES = Map.ofEntries(
+            Map.entry("花生", PEANUT_ALIASES),
+            Map.entry("含花生", PEANUT_ALIASES),
+            Map.entry("peanut", PEANUT_ALIASES),
+            Map.entry("peanuts", PEANUT_ALIASES),
+            Map.entry("牛奶", MILK_ALIASES),
+            Map.entry("含牛奶", MILK_ALIASES),
+            Map.entry("乳制品", MILK_ALIASES),
+            Map.entry("含乳制品", MILK_ALIASES),
+            Map.entry("奶制品", MILK_ALIASES),
+            Map.entry("含奶制品", MILK_ALIASES),
+            Map.entry("milk", MILK_ALIASES),
+            Map.entry("dairy", MILK_ALIASES),
+            Map.entry("鸡蛋", EGG_ALIASES),
+            Map.entry("含鸡蛋", EGG_ALIASES),
+            Map.entry("蛋类", EGG_ALIASES),
+            Map.entry("egg", EGG_ALIASES),
+            Map.entry("eggs", EGG_ALIASES),
+            Map.entry("麸质", GLUTEN_ALIASES),
+            Map.entry("含麸质", GLUTEN_ALIASES),
+            Map.entry("小麦", GLUTEN_ALIASES),
+            Map.entry("gluten", GLUTEN_ALIASES),
+            Map.entry("wheat", GLUTEN_ALIASES),
+            Map.entry("大豆", SOY_ALIASES),
+            Map.entry("含大豆", SOY_ALIASES),
+            Map.entry("黄豆", SOY_ALIASES),
+            Map.entry("含黄豆", SOY_ALIASES),
+            Map.entry("soy", SOY_ALIASES),
+            Map.entry("soya", SOY_ALIASES),
+            Map.entry("soybean", SOY_ALIASES),
+            Map.entry("soybeans", SOY_ALIASES),
+            Map.entry("甲壳类", SHELLFISH_ALIASES),
+            Map.entry("含甲壳类", SHELLFISH_ALIASES),
+            Map.entry("虾", SHELLFISH_ALIASES),
+            Map.entry("含虾", SHELLFISH_ALIASES),
+            Map.entry("蟹", SHELLFISH_ALIASES),
+            Map.entry("含蟹", SHELLFISH_ALIASES),
+            Map.entry("shellfish", SHELLFISH_ALIASES),
+            Map.entry("crustacean", SHELLFISH_ALIASES),
+            Map.entry("crustaceans", SHELLFISH_ALIASES),
+            Map.entry("shrimp", SHELLFISH_ALIASES),
+            Map.entry("shrimps", SHELLFISH_ALIASES),
+            Map.entry("prawn", SHELLFISH_ALIASES),
+            Map.entry("prawns", SHELLFISH_ALIASES),
+            Map.entry("crab", SHELLFISH_ALIASES),
+            Map.entry("crabs", SHELLFISH_ALIASES)
     );
 
     private final DailyMenuMapper dailyMenuMapper;
@@ -205,7 +263,7 @@ public class DailyMenuService {
     private boolean matchesAny(Set<String> declared, Set<String> requested, Map<String, Set<String>> aliases) {
         return requested.stream().anyMatch(value -> {
             Set<String> values = aliases.getOrDefault(value, Set.of(value));
-            return declared.stream().anyMatch(label -> values.stream().anyMatch(label::contains));
+            return declared.stream().anyMatch(values::contains);
         });
     }
 }

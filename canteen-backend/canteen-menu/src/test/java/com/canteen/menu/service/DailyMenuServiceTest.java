@@ -158,13 +158,13 @@ class DailyMenuServiceTest {
         var safeOnly = service.getTodayMenu(1L, "vegetarian", "peanuts", false);
         var includingUnknown = service.getTodayMenu(1L, "vegetarian", "peanuts", true);
 
-        assertEquals(List.of("Vegetarian bowl"), safeOnly.getItems().stream().map(i -> i.getDishName()).toList());
+        assertTrue(safeOnly.getItems().isEmpty());
         assertFalse(safeOnly.getItems().stream().anyMatch(i -> i.getDishName().equals("Non-vegetarian bowl")));
-        assertEquals(2, includingUnknown.getItems().size());
+        assertEquals(1, includingUnknown.getItems().size());
         assertFalse(includingUnknown.getItems().stream()
-                .anyMatch(i -> i.getDishName().equals("Unavailable bowl") || i.getDishName().equals("Sold out bowl")));
-        assertFalse(includingUnknown.getItems().get(1).getAllergenInfoProvided());
-        assertTrue(includingUnknown.getItems().get(0).getAllergenInfoProvided());
+                .anyMatch(i -> i.getDishName().equals("Vegetarian bowl") || i.getDishName().equals("Unavailable bowl")
+                        || i.getDishName().equals("Sold out bowl")));
+        assertFalse(includingUnknown.getItems().get(0).getAllergenInfoProvided());
     }
 
     @Test

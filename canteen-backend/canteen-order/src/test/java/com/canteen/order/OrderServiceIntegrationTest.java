@@ -573,6 +573,59 @@ class OrderServiceIntegrationTest {
     }
 
     @Test
+    @Transactional
+    @DisplayName("集成: 换菜时替代菜缺少过敏原信息会清除旧快照")
+    void substitutionClearsPreviousDietarySnapshotsWhenReplacementOmitsThem() {
+        MenuDishClient.DishInfo original = new MenuDishClient.DishInfo();
+        original.setId(1L);
+        original.setName("麻婆豆腐");
+        original.setPriceCents(1200);
+        original.setMerchantId(1L);
+        original.setOnShelf(1);
+        original.setIngredients("豆腐,牛肉");
+        original.setAllergens("大豆");
+        original.setDietaryTags("高蛋白");
+        original.setAllergenInfoProvided(true);
+        MenuDishClient.DishInfo substitute = new MenuDishClient.DishInfo();
+        substitute.setId(2L);
+        substitute.setName("清炒时蔬");
+        substitute.setPriceCents(1800);
+        substitute.setMerchantId(1L);
+        substitute.setOnShelf(1);
+        when(menuDishClient.getDish(1L)).thenReturn(Result.success(original));
+        when(menuDishClient.getDish(2L)).thenReturn(Result.success(substitute));
+        when(menuMerchantClient.getMerchant(1L)).thenReturn(Result.success(buildMerchant()));
+        when(menuServiceClient.deduct(any())).thenReturn(Result.success(true));
+        when(menuServiceClient.replace(any())).thenReturn(Result.success(true));
+        when(streamBridge.send(any(), any())).thenReturn(true);
+
+        OrderVO placed = orderService.placeOrder(1L, buildRequest(), "itg-substitute-clear-001");
+        orderService.payOrder(placed.getId(), 1L);
+        orderService.startPreparing(placed.getId());
+        var request = new com.canteen.order.dto.SubstituteOrderItemRequest();
+        request.setDishId(1L);
+        request.setSubstituteDishId(2L);
+
+        OrderVO updated = orderService.substituteOrderItem(placed.getId(), 1L, request);
+
+        assertThat(updated.getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getDishId()).isEqualTo(2L);
+            assertThat(item.getDishNameSnapshot()).isEqualTo("清炒时蔬");
+            assertThat(item.getIngredientsSnapshot()).isNull();
+            assertThat(item.getAllergensSnapshot()).isNull();
+            assertThat(item.getDietaryTagsSnapshot()).isNull();
+            assertThat(item.getAllergenInfoProvidedSnapshot()).isFalse();
+        });
+        assertThat(orderService.getOrderDetail(placed.getId()).getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getDishId()).isEqualTo(2L);
+            assertThat(item.getIngredientsSnapshot()).isNull();
+            assertThat(item.getAllergensSnapshot()).isNull();
+            assertThat(item.getDietaryTagsSnapshot()).isNull();
+            assertThat(item.getAllergenInfoProvidedSnapshot()).isFalse();
+        });
+    }
+
+    @Test
     @DisplayName("集成: 商家缺货取消释放窗口预约")
     void merchantCancellationReleasesPickupWindowReservation() {
         MenuDishClient.DishInfo dish = new MenuDishClient.DishInfo();
