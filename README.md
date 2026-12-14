@@ -279,6 +279,18 @@ bash scripts/smoke-window-hours-api.sh
 
 该命令也会启动隔离的数据库和 Java 服务；验收后恢复原营业配置、清理临时账号及本次启动的容器和卷。冷环境需安装 Docker Compose、JDK 17、Maven、Python 3.9+、curl、openssl 和 Bash；不需要 Node.js、npm 或 Playwright Chromium。详细步骤见 [`window-hours/`](window-hours/README.md)。
 
+要验证临时暂停到期后的时钟恢复及下单边界，可在仓库根目录运行：
+
+```bash
+bash scripts/smoke_canteen_hours_recovery.sh
+```
+
+冷环境需要 Docker Engine、Docker Compose v2（`docker compose`）、JDK 17、Maven、Python 3.9+、curl、openssl、Bash 和常用 Unix 工具，并能拉取 Docker 镜像及下载 Maven 依赖。脚本在隔离环境中启动 MySQL、Redis、Nacos 和 RocketMQ，打包并启动真实 Java 服务，不需要 Node.js、npm 或浏览器。
+
+冒烟会验证窗口营业时允许下单且学生可以回查订单详情、未来的 `resumeAt` 前保持暂停、时间到期后恢复为 `CLOSED`，以及恢复后拒绝新订单且商家订单总数不变。运行输出、脱敏后的 API 请求与响应、Java 服务日志和退出码保存在脚本打印的证据目录中，默认位于系统临时目录下的 `canteen-hours-recovery.*`。验收结束后脚本会恢复原营业配置、删除本次创建的临时订单和账号，并清理隔离 Compose 容器及卷。
+
+当前持续集成检查见 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)。`backend` job 在 `canteen-backend` 目录执行 `mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`；`frontend` job 在 `frontend` 目录依次执行 `npm ci`、`npm test` 和 `npm run build`。后端测试步骤名称为“执行后端测试（含窗口营业时段可控时钟测试）”，前端测试与构建步骤名称分别为“执行前端测试”和“构建前端”。
+
 ### 预约午餐
 
 启动现有 Java 服务和前端的本地步骤见[本地快速开始](#快速开始--本地开发)。顾客下单到窗口核销的浏览器操作，以及本地厨房账号准备方式，见[预约点餐与取餐码演示](meal-preorder/README.md)。
