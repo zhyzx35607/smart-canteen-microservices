@@ -12,6 +12,7 @@ usage() {
   SMOKE_MERCHANT_ID        商户 ID，默认 1
   SMOKE_EXCLUDED_ALLERGENS 要排除的过敏原，默认 花生
   SMOKE_CURL_TIMEOUT       单次 curl 超时秒数，默认 15
+  SMOKE_OUTPUT_DIR         可选证据目录；保存 original.json、filtered.json 和 assertions.log
 EOF
 }
 
@@ -35,14 +36,28 @@ MERCHANT_ID="${SMOKE_MERCHANT_ID:-1}"
 EXCLUDED_ALLERGENS="${SMOKE_EXCLUDED_ALLERGENS:-${SMOKE_EXCLUDED_ALLERGEN:-花生}}"
 CURL_TIMEOUT="${SMOKE_CURL_TIMEOUT:-15}"
 ENDPOINT="$API_BASE_URL/api/menu/daily"
-RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/allergen-menu-filter-smoke.XXXXXX")"
+KEEP_OUTPUT=0
+if [[ -n "${SMOKE_OUTPUT_DIR:-}" ]]; then
+  RUN_DIR="$SMOKE_OUTPUT_DIR"
+  mkdir -p "$RUN_DIR"
+  KEEP_OUTPUT=1
+else
+  RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/allergen-menu-filter-smoke.XXXXXX")"
+fi
 ORIGINAL_JSON="$RUN_DIR/original.json"
 FILTERED_JSON="$RUN_DIR/filtered.json"
+ASSERTIONS_LOG="$RUN_DIR/assertions.log"
 
 cleanup() {
-  rm -rf "$RUN_DIR"
+  if [[ "$KEEP_OUTPUT" -eq 0 ]]; then
+    rm -rf "$RUN_DIR"
+  fi
 }
 trap cleanup EXIT
+
+if [[ "$KEEP_OUTPUT" -eq 1 ]]; then
+  exec > >(tee "$ASSERTIONS_LOG") 2>&1
+fi
 
 if [[ -z "$EXCLUDED_ALLERGENS" ]]; then
   echo "SMOKE_EXCLUDED_ALLERGENS 不能为空。" >&2
@@ -183,3 +198,9 @@ print(
     f"排除项={excluded_text}，merchantId={merchant_id}。"
 )
 PY
+
+if [[ "$KEEP_OUTPUT" -eq 1 ]]; then
+  echo "未筛选菜单 JSON 已保存：$ORIGINAL_JSON"
+  echo "过敏原筛选菜单 JSON 已保存：$FILTERED_JSON"
+  echo "完整断言输出已保存：$ASSERTIONS_LOG"
+fi
