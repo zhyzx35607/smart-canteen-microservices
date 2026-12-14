@@ -9,6 +9,8 @@ TMPDIR="$RUN_DIR/tmp"
 COMPOSE_FILE="$RUN_DIR/compose.yaml"
 FRONTEND_DIR="$RUN_DIR/frontend"
 SMOKE_API_RUNNER="${SMOKE_API_RUNNER:-}"
+SMOKE_EVIDENCE_DIR="${SMOKE_EVIDENCE_DIR:-}"
+JAVA_BIN="${SMOKE_JAVA_BIN:-java}"
 SERVICE_PIDS=()
 MENU_PID=""
 
@@ -21,7 +23,7 @@ services: {}
 EOF
 
 cleanup() {
-  local status=$? teardown_status=0
+  local status=$? teardown_status=0 evidence_status=0 run_dir_removed=false
   trap - EXIT INT TERM
   for pid in "${SERVICE_PIDS[@]}"; do
     kill "$pid" 2>/dev/null || true
@@ -29,15 +31,57 @@ cleanup() {
   for pid in "${SERVICE_PIDS[@]}"; do
     wait "$pid" 2>/dev/null || true
   done
-  if docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null; then
-    rm -rf "$RUN_DIR"
+
+  if [[ -n "$SMOKE_EVIDENCE_DIR" ]]; then
+    mkdir -p "$SMOKE_EVIDENCE_DIR/startup-logs"
+    for source in "$RUN_DIR"/canteen-*.log; do
+      [[ -f "$source" ]] || continue
+      destination="$SMOKE_EVIDENCE_DIR/startup-logs/$(basename "$source")"
+      if ! python3 - "$source" "$destination" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+content = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+for name in ("MYSQL_PASSWORD", "JWT_SECRET", "INTERNAL_TOKEN"):
+    secret = os.environ.get(name)
+    if secret:
+        content = content.replace(secret, "[REDACTED]")
+Path(sys.argv[2]).write_text(content, encoding="utf-8")
+PY
+      then
+        evidence_status=1
+        printf '无法保存启动日志：%s\n' "$source" >&2
+      fi
+    done
+  fi
+
+  if ! command -v docker >/dev/null 2>&1; then
+    teardown_status=127
+  elif docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null; then
+    run_dir_removed=true
   else
     teardown_status=$?
+  fi
+
+  if [[ "$teardown_status" == 0 ]]; then
+    rm -rf "$RUN_DIR"
+  else
     printf 'Compose 清理失败，临时配置已保留：%s\n' "$COMPOSE_FILE" >&2
     printf '可重试：docker compose -p %q -f %q down -v --remove-orphans\n' "$PROJECT" "$COMPOSE_FILE" >&2
     if [[ "$status" == 0 ]]; then
       status="$teardown_status"
     fi
+  fi
+
+  if [[ "$evidence_status" != 0 && "$status" == 0 ]]; then
+    status="$evidence_status"
+  fi
+  if [[ -n "$SMOKE_EVIDENCE_DIR" ]]; then
+    mkdir -p "$SMOKE_EVIDENCE_DIR"
+    printf 'exit_status=%s\ncompose_cleanup=%s\nrun_dir_removed=%s\n' \
+      "$status" "$([[ "$teardown_status" == 0 ]] && echo success || echo failed)" \
+      "$run_dir_removed" >"$SMOKE_EVIDENCE_DIR/cleanup-result.txt"
   fi
   exit "$status"
 }
@@ -47,6 +91,16 @@ trap 'exit 143' TERM
 
 mkdir -p "$TMPDIR"
 export TMPDIR
+for command_name in docker mvn python3 curl openssl; do
+  if ! command -v "$command_name" >/dev/null 2>&1; then
+    echo "缺少运行依赖：$command_name" >&2
+    exit 127
+  fi
+done
+if ! command -v "$JAVA_BIN" >/dev/null 2>&1; then
+  echo "缺少 Java 启动命令：$JAVA_BIN" >&2
+  exit 127
+fi
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
@@ -181,11 +235,18 @@ volumes:
 EOF
 
 wait_for_url() {
-  local url="$1" label="$2" logfile="${3:-}" max_attempts="${4:-120}" container="${5:-}" attempt
+  local url="$1" label="$2" logfile="${3:-}" max_attempts="${4:-120}" container="${5:-}" pid="${6:-}" attempt child_status
   for attempt in $(seq 1 "$max_attempts"); do
     if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
       echo "$label 已就绪"
       return 0
+    fi
+    if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
+      child_status=0
+      wait "$pid" || child_status=$?
+      [[ -n "$logfile" ]] && tail -80 "$logfile" >&2 || true
+      echo "$label 进程已提前退出，退出码：$child_status。" >&2
+      return 1
     fi
     if [[ -n "$container" && "$(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null || true)" != true ]]; then
       docker logs --tail 30 "$container" >&2 || true
@@ -222,11 +283,12 @@ start_service() {
     REDIS_HOST=127.0.0.1 REDIS_PORT="$REDIS_PORT" \
     ROCKETMQ_NAMESRV="$ROCKETMQ_NAMESRV" \
     JWT_SECRET="$JWT_SECRET" INTERNAL_TOKEN="$INTERNAL_TOKEN" \
-    java -Xms64m -Xmx256m -Djava.io.tmpdir="$RUN_DIR/java-tmp" \
+    "$JAVA_BIN" -Xms64m -Xmx256m -Djava.io.tmpdir="$RUN_DIR/java-tmp" \
       -Dcsp.sentinel.log.dir="$RUN_DIR/sentinel-logs" -jar "$jar" >"$RUN_DIR/$module.log" 2>&1 &
-  SERVICE_PIDS+=("$!")
+  local service_pid=$!
+  SERVICE_PIDS+=("$service_pid")
   if [[ "$module" == "canteen-menu" ]]; then MENU_PID="${SERVICE_PIDS[${#SERVICE_PIDS[@]}-1]}"; fi
-  wait_for_url "http://127.0.0.1:$port/actuator/health" "$label" "$RUN_DIR/$module.log" 360
+  wait_for_url "http://127.0.0.1:$port/actuator/health" "$label" "$RUN_DIR/$module.log" 360 "" "$service_pid"
 }
 
 stop_menu_service() {
