@@ -47,6 +47,45 @@ async function login(page, account) {
   await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
 }
 
+async function stateSnapshot(request, account) {
+  const ordersResponse = await request.get(`${apiBase}/api/order/orders?page=1&size=20`, {
+    headers: auth(account.accessToken)
+  });
+  expect(ordersResponse.status()).toBe(200);
+  const orders = await ordersResponse.json();
+  expect(orders.code).toBe(0);
+
+  const inventory = [];
+  for (const dishId of dishIds) {
+    const response = await request.get(`${apiBase}/api/menu/inventory/${dishId}`);
+    expect(response.status()).toBe(200);
+    const result = await response.json();
+    expect(result.code).toBe(0);
+    inventory.push({
+      dishId,
+      stockLeft: Number(result.data.stockLeft),
+      soldOut: Boolean(result.data.soldOut),
+      available: Boolean(result.data.available),
+      onTodayMenu: Boolean(result.data.onTodayMenu)
+    });
+  }
+
+  return {
+    orders: {
+      accountTotal: Number(orders.data.total),
+      accountRecordCount: orders.data.records.length,
+      globalCount: Number(mysql("SELECT COUNT(*) FROM canteen_order.orders"))
+    },
+    inventory
+  };
+}
+
+async function expectUnchangedState(request, account, expected, stage) {
+  const actual = await stateSnapshot(request, account);
+  expect(actual, `${stage}不得创建订单或扣减库存`).toEqual(expected);
+  console.log(`[只读核验] ${stage} ${JSON.stringify(actual)}`);
+}
+
 test("真实服务完成历史订单复购，提示涨价与售罄并进入原购物车结算流程", async ({ browser, request }) => {
   test.setTimeout(120_000);
   const originalDishes = {};
@@ -85,10 +124,12 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
   let userContext;
   let page;
   let diner;
+  let otherDiner;
   let merchant;
 
   try {
     diner = await register(request, "复购冒烟顾客");
+    otherDiner = await register(request, "复购隔离顾客");
     merchant = await register(request, "复购冒烟窗口");
     mysql(`UPDATE canteen_user.\`user\` SET role='merchant', merchant_id=${merchantId} WHERE id=${merchant.userId}`);
     const merchantLogin = await request.post(`${apiBase}/api/user/auth/login`, {
@@ -161,6 +202,43 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     });
     expect(paidSourceResult.data.paidAt).toBeTruthy();
 
+    const today = mysql("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d')");
+    const beforeReleasePreview = await stateSnapshot(request, diner);
+    const previewUrl = `${apiBase}/api/order/orders/${sourceOrderId}/again?date=${today}&pickupWindow=${encodeURIComponent(pickupSlot.value)}`;
+    const ownerPreviewResponse = await request.get(previewUrl, {
+      headers: auth(diner.accessToken)
+    });
+    const ownerPreview = await ownerPreviewResponse.json();
+    expect(ownerPreviewResponse.status()).toBe(200);
+    expect(ownerPreview.code).toBe(0);
+    expect(ownerPreview.data.sourceOrderId).toBe(sourceOrderId);
+    expect(ownerPreview.data.items).toHaveLength(dishIds.length);
+
+    const otherPreviewResponse = await request.get(previewUrl, {
+      headers: auth(otherDiner.accessToken)
+    });
+    const otherPreview = await otherPreviewResponse.json();
+    expect(otherPreviewResponse.status()).toBe(400);
+    expect(otherPreview.code).toBe(30003);
+    expect(otherPreview.data).toBeUndefined();
+    expect(otherPreview.items).toBeUndefined();
+    console.log(`[前置双单放行] ${JSON.stringify({
+      本人订单: {
+        sourceOrderId,
+        httpStatus: ownerPreviewResponse.status(),
+        businessCode: ownerPreview.code,
+        sourceStatus: paidSourceResult.data.status,
+        previewItemCount: ownerPreview.data.items.length
+      },
+      他人访问同一订单: {
+        sourceOrderId,
+        httpStatus: otherPreviewResponse.status(),
+        businessCode: otherPreview.code,
+        orderDetailsReturned: Boolean(otherPreview.data || otherPreview.items)
+      }
+    })}`);
+    await expectUnchangedState(request, diner, beforeReleasePreview, "双单预览放行后");
+
     mysql(`DELETE FROM canteen_menu.daily_menu_item WHERE id=${Number(originalMenuItem[0])}`);
 
     const updatedDish = { ...originalDishes[changedPriceDishId], priceCents: changedPriceCents };
@@ -186,11 +264,16 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await dishCard(normalDishId).locator(".qa button").last().click();
     await expect(page.locator("#cart-count")).toHaveText(String(existingNormalQuantity));
     await expect(page.locator("#cart-items")).toContainText(`麻婆豆腐 × ${existingNormalQuantity}`);
+    const beforeBrowserPreview = await stateSnapshot(request, diner);
+    console.log(`[只读核验] 浏览器预览前 ${JSON.stringify(beforeBrowserPreview)}`);
     await page.locator(`[aria-label="订单 ${sourceOrderId} 明细再次购买"]`).click();
     await expect(normalLine).toBeVisible();
+    await expectUnchangedState(request, diner, beforeBrowserPreview, "订单详情预览加载后");
     await page.locator("[data-again-close]").click();
     await expect(normalLine).toBeHidden();
     await page.locator(`[aria-label="订单 ${sourceOrderId} 再来一单"]`).click();
+    await expect(normalLine).toBeVisible();
+    await expectUnchangedState(request, diner, beforeBrowserPreview, "再次购买预览加载后");
     await expect(normalLine).toContainText(`当前价 ¥${(originalDishes[normalDishId].priceCents / 100).toFixed(2)} / 份`);
     const normalQuantity = normalLine.locator("[data-again-qty]");
     await expect(normalQuantity).toHaveValue("2");
@@ -232,6 +315,13 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await expect(page.locator("#cart-items")).not.toContainText("回锅肉");
     await expect(page.locator("#cart-total")).toHaveText((normalDishPrice * existingNormalQuantity / 100).toFixed(2));
     await expect(confirm).toBeEnabled();
+    console.log(`[价格刷新] ${JSON.stringify({
+      预览价格分: changedPriceCents,
+      刷新价格分: confirmedPriceCents,
+      本人订单数: ordersBeforeConfirm.data.total,
+      处理: "仅刷新预览，未加购"
+    })}`);
+    await expectUnchangedState(request, diner, beforeBrowserPreview, "价格刷新预览后");
 
     const expectedTotal = normalDishPrice * mergedNormalQuantity + confirmedPriceCents;
     await confirm.click();
@@ -247,6 +337,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       headers: auth(diner.accessToken)
     })).json();
     expect(ordersAfterAddingToCart.data.records).toHaveLength(1);
+    await expectUnchangedState(request, diner, beforeBrowserPreview, "确认加入购物车后");
     await page.locator("#pickup-window").selectOption(pickupSlot.value);
 
     const checkoutResponse = page.waitForResponse(response =>
@@ -286,6 +377,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       headers: auth(diner.accessToken)
     })).json();
     expect(ordersAfterCheckout.data.records).toHaveLength(2);
+    console.log(`[结算后记录] ${JSON.stringify(await stateSnapshot(request, diner))}`);
     expect(pageErrors, "用户页不应出现控制台错误、未捕获异常或 HTTP 5xx 响应").toEqual([]);
   } finally {
     for (const orderId of [reorderOrderId, sourceOrderId]) {
@@ -326,7 +418,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       }
     }
     const orderIds = [sourceOrderId, reorderOrderId].filter(Boolean).join(",") || "0";
-    const userIds = [diner?.userId, merchant?.userId].filter(Boolean).join(",") || "0";
+    const userIds = [diner?.userId, otherDiner?.userId, merchant?.userId].filter(Boolean).join(",") || "0";
     mysql(`
       DELETE FROM canteen_order.order_item WHERE order_id IN (${orderIds});
       DELETE FROM canteen_menu.stock_reservation WHERE order_id IN (${orderIds});
