@@ -177,6 +177,8 @@ class OrderControllerTest {
     @Test
     @DisplayName("GET /orders/{id}/again - 返回复购确认所需的价格和库存状态")
     void orderAgainPreviewReceivesAuthenticatedUser() throws Exception {
+        LocalDate targetDate = LocalDate.of(2026, 12, 20);
+        String pickupWindow = "11:30-12:00";
         OrderAgainVO.Item item = new OrderAgainVO.Item();
         item.setDishId(7L);
         item.setDishName("白切鸡");
@@ -189,19 +191,41 @@ class OrderControllerTest {
         OrderAgainVO preview = new OrderAgainVO();
         preview.setSourceOrderId(91L);
         preview.setMerchantId(2L);
+        preview.setDate(targetDate);
+        preview.setPickupWindow(pickupWindow);
         preview.setItems(List.of(item));
-        when(orderAgainService.previewOrderAgain(42L, 91L)).thenReturn(preview);
+        when(orderAgainService.previewOrderAgain(42L, 91L, targetDate, pickupWindow)).thenReturn(preview);
 
-        mockMvc.perform(get("/orders/91/again").header("X-User-Id", "42"))
+        mockMvc.perform(get("/orders/91/again")
+                        .header("X-User-Id", "42")
+                        .param("date", targetDate.toString())
+                        .param("pickupWindow", pickupWindow))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.sourceOrderId").value(91))
                 .andExpect(jsonPath("$.data.merchantId").value(2))
+                .andExpect(jsonPath("$.data.date").value("2026-12-20"))
+                .andExpect(jsonPath("$.data.pickupWindow").value(pickupWindow))
                 .andExpect(jsonPath("$.data.items[0].originalPriceCents").value(1800))
                 .andExpect(jsonPath("$.data.items[0].currentPriceCents").value(2200))
                 .andExpect(jsonPath("$.data.items[0].priceChanged").value(true))
                 .andExpect(jsonPath("$.data.items[0].availabilityStatus").value("AVAILABLE"));
 
-        verify(orderAgainService).previewOrderAgain(42L, 91L);
+        verify(orderAgainService).previewOrderAgain(42L, 91L, targetDate, pickupWindow);
+    }
+
+    @Test
+    void orderAgainPreviewRequiresTargetDateAndPickupWindow() throws Exception {
+        mockMvc.perform(get("/orders/91/again")
+                        .header("X-User-Id", "42")
+                        .param("date", "2026-12-20"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/orders/91/again")
+                        .header("X-User-Id", "42")
+                        .param("pickupWindow", "11:30-12:00"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(orderAgainService);
     }
 
     @Test

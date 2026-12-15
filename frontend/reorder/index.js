@@ -1,9 +1,15 @@
 const MAX_ITEM_QUANTITY = 100;
 
 export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, isDishAvailable, addCart, onCartAdded }) {
-  const state = { review: null, added: [], failed: [] };
+  const state = { selection: null, review: null, added: [], failed: [] };
+  let previewRequestId = 0;
   const itemKey = item => item.sourceOrderItemId ?? item.dishId;
-  const money = cents => `¥${(Number(cents || 0) / 100).toFixed(2)}`;
+  const money = cents => `¥${(Number(cents) / 100).toFixed(2)}`;
+  const moneyLabel = cents => cents != null && Number.isFinite(Number(cents)) ? money(cents) : "暂不可用";
+  const localDate = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  };
 
   async function openReview(orderId) {
     if (!hasUser()) {
@@ -11,61 +17,133 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       toast("登录后可从历史订单再次选购", "er");
       return;
     }
-    const result = await api(`/api/order/orders/${Number(orderId)}/again`);
-    if (result.code !== 0) {
-      toast(result.message || "无法读取当前菜单", "er");
-      return;
-    }
-    state.review = { ...result.data, adding: false, reviewNotice: "" };
-    const remainingByDish = new Map();
-    state.review.items = (state.review.items || []).map(item => {
-      const stock = Math.max(0, Math.min(MAX_ITEM_QUANTITY, Number(item.stockLeft) || 0));
-      const available = item.available === true && stock > 0;
-      const dishId = Number(item.dishId);
-      const cartQuantity = Math.max(0, Number(getCart()[dishId]) || 0);
-      const capacity = available ? Math.max(0, stock - cartQuantity) : 0;
-      const remaining = remainingByDish.has(dishId) ? remainingByDish.get(dishId) : capacity;
-      const selectedQuantity = Math.min(remaining, Math.max(0, Number(item.originalQuantity) || 0));
-      remainingByDish.set(dishId, Math.max(0, remaining - selectedQuantity));
-      return { ...item, stockLeft: stock, selectedQuantity, removed: selectedQuantity === 0, cartQuantity };
-    });
+    previewRequestId++;
+    state.selection = { orderId: Number(orderId), date: localDate(), from: "", until: "", loading: false, message: "" };
+    state.review = null;
     state.added = [];
     state.failed = [];
     renderReview();
     document.getElementById("order-again-review").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  async function requestPreview(date, from, until) {
+    const selection = state.selection;
+    if (!selection) return;
+    if (!date || !/^\d{2}:\d{2}$/.test(from) || !/^\d{2}:\d{2}$/.test(until)) {
+      selection.message = "请选择日期、开始时间和结束时间";
+      renderReview();
+      return;
+    }
+    if (from >= until) {
+      selection.message = "取餐开始时间必须早于结束时间";
+      renderReview();
+      return;
+    }
+
+    selection.date = date;
+    selection.from = from;
+    selection.until = until;
+    selection.loading = true;
+    selection.message = "";
+    state.review = null;
+    state.added = [];
+    state.failed = [];
+    const requestId = ++previewRequestId;
+    renderReview();
+    try {
+      const query = new URLSearchParams({ date, pickupWindow: `${from}-${until}` });
+      const result = await api(`/api/order/orders/${selection.orderId}/again?${query.toString()}`);
+      if (requestId !== previewRequestId || state.selection !== selection) return;
+      if (result.code !== 0) {
+        selection.message = result.message || "无法读取所选日期和时段的菜单";
+        toast(selection.message, "er");
+        return;
+      }
+      state.review = { ...result.data, adding: false, reviewNotice: "" };
+      const remainingByDish = new Map();
+      state.review.items = (state.review.items || []).map(item => {
+        const stock = Math.max(0, Math.min(MAX_ITEM_QUANTITY, Number(item.stockLeft) || 0));
+        const available = item.available === true && stock > 0;
+        const dishId = Number(item.dishId);
+        const cartQuantity = Math.max(0, Number(getCart()[dishId]) || 0);
+        const capacity = available ? Math.max(0, stock - cartQuantity) : 0;
+        const remaining = remainingByDish.has(dishId) ? remainingByDish.get(dishId) : capacity;
+        const requestedQuantity = item.selectedQuantity ?? item.originalQuantity ?? item.orderedQuantity;
+        const selectedQuantity = Math.min(remaining, Math.max(0, Number(requestedQuantity) || 0));
+        remainingByDish.set(dishId, Math.max(0, remaining - selectedQuantity));
+        return { ...item, stockLeft: stock, selectedQuantity, removed: selectedQuantity === 0, cartQuantity };
+      });
+    } catch {
+      if (requestId === previewRequestId && state.selection === selection) {
+        selection.message = "暂时无法读取所选日期和时段的菜单，请稍后重试";
+        toast(selection.message, "er");
+      }
+    } finally {
+      if (requestId === previewRequestId && state.selection === selection) {
+        selection.loading = false;
+        renderReview();
+      }
+    }
+  }
+
   function renderReview() {
     const root = document.getElementById("order-again-review");
     if (!root) return;
-    if (!state.review) {
+    if (!state.selection) {
       root.classList.add("hidden");
       root.innerHTML = "";
       return;
     }
-    const { adding } = state.review;
+    const selection = state.selection;
+    const { adding } = state.review || {};
+    const heading = `<div class="order-again-heading"><div><h3>再来一单 · 订单 #${selection.orderId}</h3><p>选择目标取餐日期和时段核对菜单。确认后只加入购物车，不会创建订单或支付。</p></div>
+      <button class="bt bt-o bt-sm" type="button" data-again-close>关闭</button></div>`;
+    const schedule = `<form class="order-again-schedule" data-again-form>
+      <label>取餐日期<input type="date" name="date" min="${localDate()}" value="${escapeText(selection.date)}" required ${selection.loading ? "disabled" : ""}></label>
+      <label>开始时间<input type="time" name="from" value="${escapeText(selection.from)}" required ${selection.loading ? "disabled" : ""}></label>
+      <label>结束时间<input type="time" name="until" value="${escapeText(selection.until)}" required ${selection.loading ? "disabled" : ""}></label>
+      <button class="bt bt-p bt-sm" type="submit" data-again-preview ${selection.loading ? "disabled" : ""}>${selection.loading ? "正在查询…" : state.review ? "重新查询菜单" : "查询可购菜品"}</button>
+    </form>`;
+    const selectionMessage = selection.message ? `<p class="order-again-selection-message" role="status">${escapeText(selection.message)}</p>` : "";
+    if (!state.review) {
+      root.innerHTML = `${heading}${schedule}${selectionMessage}`;
+      root.classList.remove("hidden");
+      return;
+    }
     const lines = state.review.items.map(item => {
       const blocked = item.available !== true || item.stockLeft <= 0;
       const max = blocked ? 0 : maxQuantity(item);
-      const reason = item.reason || (blocked ? "当前缺货或停售，暂不能加入" : "仍在售");
       const originalPrice = Number(item.originalPriceCents);
       const currentPrice = Number(item.currentPriceCents);
-      const hasOriginalPrice = Number.isFinite(originalPrice) && originalPrice > 0;
-      const hasCurrentPrice = Number.isFinite(currentPrice) && currentPrice > 0;
+      const hasOriginalPrice = item.originalPriceCents != null && Number.isFinite(originalPrice);
+      const hasCurrentPrice = item.currentPriceCents != null && Number.isFinite(currentPrice);
       const priceChanged = item.priceChanged === true
         || (hasOriginalPrice && hasCurrentPrice && originalPrice !== currentPrice);
       const priceLabel = hasCurrentPrice ? `当前价 ${money(currentPrice)} / 份` : "当前价格暂不可用";
       const priceChangeLabel = priceChanged && hasOriginalPrice && hasCurrentPrice
         ? `<small class="order-again-price-change">原价 ${money(originalPrice)} · ${priceLabel} · ${currentPrice > originalPrice ? "涨价" : "降价"} ${money(Math.abs(currentPrice - originalPrice))}</small>`
         : `<span>${priceLabel}</span>`;
+      const availabilityLabels = {
+        AVAILABLE: "当前在售",
+        LOW_STOCK: "库存较少",
+        SOLD_OUT: "已售罄",
+        NOT_ON_SALE: "已停售",
+        NOT_IN_TARGET_MENU: "不在目标菜单",
+        OUT_OF_SUPPLY_WINDOW: "所选时段不可供应"
+      };
+      const statusLabel = availabilityLabels[String(item.availabilityStatus || "").toUpperCase()]
+        || (item.available === true && !blocked ? "当前在售" : "当前缺货或停售，暂不能加入");
+      const statusText = item.reason && item.reason !== statusLabel ? `${statusLabel} · ${item.reason}` : statusLabel;
       const key = Number(itemKey(item));
       const specification = item.specification || item.specificationName || item.originalSpecification;
       const specificationLabel = specification ? `<small class="order-again-specification">规格：${escapeText(specification)}</small>` : "";
       const removedLabel = item.removed ? '<small class="order-again-removed">已从本次复购移除</small>' : "";
       const reviewMessage = item.reviewMessage ? `<small class="order-again-review-notice">${escapeText(item.reviewMessage)}</small>` : "";
+      const originalQuantity = Math.max(0, Number(item.originalQuantity ?? item.orderedQuantity) || 0);
+      const originalQuantityLabel = `<small class="order-again-original-quantity">原订单购买 ${originalQuantity} 份</small>`;
       return `<div class="order-again-line ${blocked ? "unavailable" : ""}" data-again-item="${key}" data-again-dish="${Number(item.dishId)}">
-        <div class="order-again-item-info"><strong>${escapeText(item.dishName || "菜品")}</strong>${priceChangeLabel}${specificationLabel}
-          <small>${escapeText(reason)}${item.available === true && item.selectedQuantity < Number(item.originalQuantity) ? ` · 原订单 ${Number(item.originalQuantity)} 份，当前最多还能加 ${max} 份${Number(getCart()[item.dishId] || 0) ? `（购物车已有 ${Number(getCart()[item.dishId])} 份）` : ""}` : ""}</small>${reviewMessage}${removedLabel}
+        <div class="order-again-item-info"><strong>${escapeText(item.dishName || "菜品")}</strong>${priceChangeLabel}${specificationLabel}${originalQuantityLabel}
+          <small>${escapeText(statusText)}${item.available === true && item.selectedQuantity < originalQuantity ? ` · 当前最多还能加 ${max} 份${Number(getCart()[item.dishId] || 0) ? `（购物车已有 ${Number(getCart()[item.dishId])} 份）` : ""}` : ""}</small>${reviewMessage}${removedLabel}
         </div>
         <div class="order-again-quantity"><button type="button" data-again-step="-1" data-again-line="${key}" aria-label="减少${escapeText(item.dishName || "菜品")}数量" ${blocked || item.selectedQuantity <= 0 ? "disabled" : ""}>−</button>
           <input type="number" min="0" max="${max}" value="${item.selectedQuantity}" data-again-qty="${key}" aria-label="${escapeText(item.dishName || "菜品")}加入数量" ${blocked ? "disabled" : ""}>
@@ -73,15 +151,18 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
         <button class="bt bt-o bt-sm order-again-remove" type="button" data-again-remove="${key}" aria-label="从本次复购移除${escapeText(item.dishName || "菜品")}" ${item.removed ? "disabled" : ""}>${item.removed ? "已移除" : "移除"}</button>
       </div>`;
     }).join("");
-    const total = state.review.items.reduce((sum, item) => sum + Number(item.currentPriceCents || 0) * (item.removed ? 0 : item.selectedQuantity), 0);
+    const total = estimateTotal(state.review.items);
+    const originalTotal = moneyLabel(state.review.originalTotalCents);
     const added = state.added.length ? `<div class="order-again-result success" id="order-again-added" role="status"><strong>已成功加入购物车</strong>${state.added.map(item => `<span>${escapeText(item.dishName)} × ${item.quantity}</span>`).join("")}</div>` : "";
     const failed = state.failed.length ? `<div class="order-again-result warning" role="status"><strong>未能加入的菜品</strong>${state.failed.map(item => `<span>${escapeText(item.dishName)}：${escapeText(item.reason)}</span>`).join("")}</div>` : "";
     const reviewNotice = state.review.reviewNotice ? `<p class="order-again-review-notice" role="status">${escapeText(state.review.reviewNotice)}</p>` : "";
-    root.innerHTML = `<div class="order-again-heading"><div><h3>再来一单 · 订单 #${Number(state.review.sourceOrderId)}</h3><p>按今天菜单价格核对。确认后只加入购物车，不会创建订单或支付。</p></div>
-      <button class="bt bt-o bt-sm" type="button" data-again-close>关闭</button></div>
+    const previewDate = escapeText(state.review.date || selection.date);
+    const previewWindow = escapeText(state.review.pickupWindow || `${selection.from}-${selection.until}`);
+    root.innerHTML = `${heading}${schedule}${selectionMessage}
+      <p class="order-again-target">预览时段：${previewDate} · ${previewWindow.replace("-", "–")}</p>
       ${reviewNotice}
       <div class="order-again-lines" ${adding ? "inert" : ""}>${lines || '<p>这笔订单没有可复购的菜品。</p>'}</div>
-      <div class="order-again-total">按当前数量估算：<strong id="order-again-total-value">${money(total)}</strong></div>
+      <div class="order-again-total"><span>原订单总额：<strong>${originalTotal}</strong></span><span>当前复购预估：<strong id="order-again-total-value">${moneyLabel(total)}</strong></span></div>
       ${added}${failed}
       <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || !state.review.items.some(item => !item.removed && item.selectedQuantity > 0) ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
     root.classList.remove("hidden");
@@ -95,8 +176,8 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
     if (rerender) renderReview();
     else {
       const root = document.getElementById("order-again-review");
-      const total = state.review.items.reduce((sum, entry) => sum + Number(entry.currentPriceCents || 0) * (entry.removed ? 0 : entry.selectedQuantity), 0);
-      root.querySelector("#order-again-total-value").textContent = money(total);
+      const total = estimateTotal(state.review.items);
+      root.querySelector("#order-again-total-value").textContent = moneyLabel(total);
       const confirm = root.querySelector("[data-again-confirm]");
       confirm.disabled = state.added.length > 0 || !state.review.items.some(entry => !entry.removed && entry.selectedQuantity > 0);
       const line = root.querySelector(`[data-again-item="${Number(lineId)}"]`);
@@ -124,6 +205,17 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
     const reservedByOtherLines = state.review.items.reduce((sum, other) =>
       Number(other.dishId) === Number(item.dishId) && other !== item ? sum + Number(other.selectedQuantity || 0) : sum, 0);
     return Math.max(0, capacity - reservedByOtherLines);
+  }
+
+  function estimateTotal(items) {
+    let total = 0;
+    for (const item of items) {
+      const quantity = item.removed ? 0 : Number(item.selectedQuantity) || 0;
+      if (!quantity) continue;
+      if (item.currentPriceCents == null || !Number.isFinite(Number(item.currentPriceCents))) return null;
+      total += Number(item.currentPriceCents) * quantity;
+    }
+    return total;
   }
 
   function refreshReview(review, dishes) {
@@ -228,6 +320,8 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
   }
 
   function closeReview() {
+    previewRequestId++;
+    state.selection = null;
     state.review = null;
     state.added = [];
     state.failed = [];
@@ -259,6 +353,15 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       }
       return;
     }
+  });
+  document.addEventListener("submit", event => {
+    const form = event.target.closest("[data-again-form]");
+    if (!form) return;
+    event.preventDefault();
+    const date = form.querySelector('[name="date"]')?.value;
+    const from = form.querySelector('[name="from"]')?.value;
+    const until = form.querySelector('[name="until"]')?.value;
+    return requestPreview(date, from, until);
   });
   document.addEventListener("input", event => {
     const input = event.target.closest("[data-again-qty]");

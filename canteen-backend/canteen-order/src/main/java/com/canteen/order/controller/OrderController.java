@@ -15,6 +15,7 @@ import com.canteen.order.service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -29,8 +30,10 @@ public class OrderController {
 
     @GetMapping("/{id}/again")
     public Result<OrderAgainVO> previewOrderAgain(@RequestHeader(value = "X-User-Id", required = false) Long userId,
-                                                  @PathVariable Long id) {
-        return Result.success(orderAgainService.previewOrderAgain(userId, id));
+                                                  @PathVariable Long id,
+                                                  @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                                  @RequestParam String pickupWindow) {
+        return Result.success(orderAgainService.previewOrderAgain(userId, id, date, pickupWindow));
     }
 
     @GetMapping("/pickup-windows")
