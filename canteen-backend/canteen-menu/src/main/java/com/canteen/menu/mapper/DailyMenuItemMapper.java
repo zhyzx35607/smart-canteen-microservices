@@ -41,23 +41,23 @@ public interface DailyMenuItemMapper extends BaseMapper<DailyMenuItem> {
     List<DailyMenuItem> findDailyStocks(LocalDate date);
 
     @Update("""
-            UPDATE daily_menu_item SET stock_left = stock_left + #{delta}
+            UPDATE daily_menu_item SET stock_left = stock_left + #{delta}, updated_at = CURRENT_TIMESTAMP
             WHERE id = #{id} AND stock_left + #{delta} >= 0
             """)
     int adjustStock(@Param("id") long id, @Param("delta") int delta);
 
     @Update("""
             UPDATE daily_menu_item SET stock_left = #{stockLeft},
-                stock_adjustment = #{adjustment}
+                stock_adjustment = #{adjustment}, updated_at = CURRENT_TIMESTAMP
             WHERE id = #{id}
             """)
     int recordEstimate(@Param("id") long id, @Param("stockLeft") int stockLeft,
                        @Param("adjustment") int adjustment);
 
-    @Update("UPDATE daily_menu_item SET sold_out = #{soldOut} WHERE id = #{id}")
+    @Update("UPDATE daily_menu_item SET sold_out = #{soldOut}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}")
     int updateSoldOut(@Param("id") long id, @Param("soldOut") boolean soldOut);
 
-    @Update("UPDATE daily_menu_item SET availability_from = #{from}, availability_until = #{until} WHERE id = #{id}")
+    @Update("UPDATE daily_menu_item SET availability_from = #{from}, availability_until = #{until}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}")
     int updateAvailability(@Param("id") long id, @Param("from") java.time.LocalTime from,
                            @Param("until") java.time.LocalTime until);
 }

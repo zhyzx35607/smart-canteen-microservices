@@ -5,6 +5,7 @@ import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.ResultCode;
 import com.canteen.menu.dto.DailyMenuPublishRequest;
 import com.canteen.menu.dto.DailyMenuVO;
+import com.canteen.menu.dto.DailyAvailabilityVO;
 import com.canteen.menu.dto.StockDeductRequest;
 import com.canteen.menu.entity.DailyMenu;
 import com.canteen.menu.entity.DailyMenuItem;
@@ -127,6 +128,61 @@ public class DailyMenuService {
             }).toList());
         }
         return result;
+    }
+
+    public DailyAvailabilityVO getAvailability(Long merchantId, LocalDate date,
+                                                LocalTime from, LocalTime until) {
+        Merchant merchant = merchantMapper.selectById(merchantId);
+        if (merchant == null) {
+            throw new BusinessException(ResultCode.MENU_MERCHANT_NOT_FOUND);
+        }
+
+        DailyMenu menu = dailyMenuMapper.selectOne(
+                new LambdaQueryWrapper<DailyMenu>()
+                        .eq(DailyMenu::getMerchantId, merchantId)
+                        .eq(DailyMenu::getBizDate, date));
+        if (menu == null) {
+            return new DailyAvailabilityVO(merchantId, merchant.getName(), date, from, until, List.of());
+        }
+
+        List<DailyMenuItem> menuItems = dailyMenuItemMapper.findMerchantStocks(merchantId, date);
+        Map<Long, Dish> dishesById = menuItems.isEmpty()
+                ? Map.of()
+                : dishMapper.selectBatchIds(menuItems.stream().map(DailyMenuItem::getDishId).distinct().toList())
+                        .stream().collect(java.util.stream.Collectors.toMap(Dish::getId, dish -> dish));
+
+        List<DailyAvailabilityVO.Item> items = new ArrayList<>();
+        for (DailyMenuItem menuItem : menuItems) {
+            LocalTime availabilityFrom = menuItem.getAvailabilityFrom() == null
+                    ? menu.getSellStart() : menuItem.getAvailabilityFrom();
+            LocalTime availabilityUntil = menuItem.getAvailabilityUntil() == null
+                    ? menu.getSellEnd() : menuItem.getAvailabilityUntil();
+            if (from.isBefore(availabilityFrom) || until.isAfter(availabilityUntil)) {
+                continue;
+            }
+
+            Dish dish = dishesById.get(menuItem.getDishId());
+            int stockLeft = menuItem.getStockLeft() == null ? 0 : menuItem.getStockLeft();
+            int threshold = dish == null || dish.getThreshold() == null ? 5 : dish.getThreshold();
+            boolean soldOut = stockLeft <= 0 || Boolean.TRUE.equals(menuItem.getSoldOut());
+            String status;
+            if (soldOut) {
+                status = "SOLD_OUT";
+            } else if (dish == null || !Integer.valueOf(1).equals(dish.getOnShelf())) {
+                status = "UNAVAILABLE";
+            } else if (stockLeft <= threshold) {
+                status = "LOW_STOCK";
+            } else {
+                status = "AVAILABLE";
+            }
+            boolean available = "AVAILABLE".equals(status) || "LOW_STOCK".equals(status);
+            items.add(new DailyAvailabilityVO.Item(
+                    menuItem.getDishId(), dish == null ? "" : dish.getName(),
+                    dish == null || dish.getPriceCents() == null ? 0 : dish.getPriceCents(),
+                    stockLeft, status, available, menuItem.getUpdatedAt()));
+        }
+
+        return new DailyAvailabilityVO(merchantId, merchant.getName(), date, from, until, items);
     }
 
     public DailyMenuVO getMenuDetail(Long menuId) {
