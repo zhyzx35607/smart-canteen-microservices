@@ -10,7 +10,14 @@ export default defineConfig({
   expect: { timeout: 8_000 },
   workers: 1,
   reporter: "list",
-  use: { baseURL: webBase, browserName: "chromium", headless: true },
+  use: {
+    baseURL: webBase,
+    browserName: "chromium",
+    headless: true,
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
+      : {})
+  },
   webServer: {
     command: `npm run dev -- --host 127.0.0.1 --port ${webPort} --strictPort`,
     url: webBase,

@@ -324,11 +324,32 @@ shutil.copytree(sys.argv[1] + "/../dietary-menu", fixture_dir)
 PY
 echo "正在安装前端依赖。"
 (cd "$FRONTEND_DIR" && npm ci --no-audit --no-fund)
-PLAYWRIGHT_CHROMIUM_PATH="$(cd "$FRONTEND_DIR" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
-if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
-  echo "未找到 Playwright Chromium：$PLAYWRIGHT_CHROMIUM_PATH。请先安装 Chromium，或设置 PLAYWRIGHT_BROWSERS_PATH 指向已有浏览器。" >&2
-  exit 1
+if [[ -n "${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-}" && -x "$PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH" ]]; then
+  : # 外层验收脚本已定位到机器上预装的 Chromium。
+else
+  PLAYWRIGHT_CHROMIUM_PATH="$(cd "$FRONTEND_DIR" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
+  if [[ -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
+    export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$PLAYWRIGHT_CHROMIUM_PATH"
+  else
+    PLAYWRIGHT_BROWSER_CACHE="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/ms-playwright}"
+    if [[ "$PLAYWRIGHT_BROWSER_CACHE" == 0 ]]; then
+      PLAYWRIGHT_BROWSER_CACHE="$FRONTEND_DIR/node_modules/playwright-core/.local-browsers"
+    fi
+    PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=''
+    while IFS= read -r candidate; do
+      if [[ -x "$candidate" ]]; then
+        PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$candidate"
+        break
+      fi
+    done < <(find "$PLAYWRIGHT_BROWSER_CACHE" -type f \( -name chrome -o -name chrome-headless-shell \) -print 2>/dev/null)
+    if [[ -z "$PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH" ]]; then
+      echo "未找到 Playwright Chromium：默认路径为 $PLAYWRIGHT_CHROMIUM_PATH，缓存目录为 $PLAYWRIGHT_BROWSER_CACHE。请设置 PLAYWRIGHT_BROWSERS_PATH 指向已有浏览器。" >&2
+      exit 1
+    fi
+    export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+  fi
 fi
+echo "使用 Playwright Chromium：$PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"
 echo "正在运行真实服务浏览器流程：$SMOKE_E2E_GREP。"
 PLAYWRIGHT_TRACE_ARGS=()
 if [[ -n "${SMOKE_TRACE:-}" ]]; then

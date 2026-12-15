@@ -61,6 +61,7 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
   let dinerHeaders;
   let originalConfig;
   let orderId;
+  let recoveryOrderId;
   let merchantContext;
   let dinerContext;
 
@@ -184,7 +185,25 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     await expect(dinerPage.locator("#window-hours-cart-notice")).toBeHidden();
     await expect(dinerPage.locator("#cart-items")).toContainText(dishName);
     await expect(dinerPage.locator("#checkout")).toBeEnabled();
-    console.log("商家恢复接单后，学生端轮询已更新状态并允许提交");
+    const recoveryCheckout = dinerPage.waitForResponse(response =>
+      response.url().endsWith("/api/order/orders") && response.request().method() === "POST"
+    );
+    await dinerPage.locator("#checkout").click();
+    const recoveryResult = await (await recoveryCheckout).json();
+    expect(recoveryResult.code).toBe(0);
+    recoveryOrderId = Number(recoveryResult.data.id);
+    expect(recoveryResult.data.status).toBe("CREATED");
+    const recoveryOrder = await (await request.get(`${apiBase}/api/order/orders/${recoveryOrderId}`, {
+      headers: dinerHeaders
+    })).json();
+    expect(recoveryOrder.code).toBe(0);
+    expect(recoveryOrder.data).toMatchObject({
+      id: recoveryOrderId,
+      status: "CREATED",
+      pickupWindow: slot.value
+    });
+    await expect(dinerPage.locator("#order-confirmation")).toContainText(`预约已确认 · 订单 #${recoveryOrderId}`);
+    console.log(`商家恢复接单后，学生端从保留购物车成功结算并创建订单：${recoveryOrderId}`);
 
     for (const day of await merchantPage.locator("#window-hours-weekly .wh-day").all()) {
       const row = day.locator(".wh-period").first();
@@ -208,8 +227,10 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     expect(closedRejected.message).toContain("窗口当前未营业，暂不能下单");
     console.log("关闭每周时段后学生端显示未营业、禁用结算且服务端拒绝下单");
   } finally {
-    if (orderId && dinerHeaders) {
-      await request.put(`${apiBase}/api/order/orders/${orderId}/cancel`, { headers: dinerHeaders }).catch(() => {});
+    if (dinerHeaders) {
+      for (const createdOrderId of [orderId, recoveryOrderId].filter(Boolean)) {
+        await request.put(`${apiBase}/api/order/orders/${createdOrderId}/cancel`, { headers: dinerHeaders }).catch(() => {});
+      }
     }
     if (originalConfig && merchantHeaders) {
       await request.put(`${apiBase}/api/menu/merchants/1/window-hours`, {
@@ -224,9 +245,11 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     }
     await merchantContext?.close().catch(() => {});
     await dinerContext?.close().catch(() => {});
-    mysql(`DELETE FROM canteen_order.order_item WHERE order_id=${orderId || 0};
-      DELETE FROM canteen_menu.stock_reservation WHERE order_id=${orderId || 0};
-      DELETE FROM canteen_order.orders WHERE id=${orderId || 0};`);
+    const createdOrderIds = [orderId, recoveryOrderId].filter(Boolean);
+    const orderIdsSql = createdOrderIds.length ? createdOrderIds.join(",") : "0";
+    mysql(`DELETE FROM canteen_order.order_item WHERE order_id IN (${orderIdsSql});
+      DELETE FROM canteen_menu.stock_reservation WHERE order_id IN (${orderIdsSql});
+      DELETE FROM canteen_order.orders WHERE id IN (${orderIdsSql});`);
     mysql(`DELETE FROM canteen_user.refresh_token WHERE user_id IN (${merchant.userId},${diner.userId});
       DELETE FROM canteen_user.\`user\` WHERE id IN (${merchant.userId},${diner.userId});`);
   }

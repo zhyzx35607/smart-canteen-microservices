@@ -277,6 +277,71 @@ TRACE="$(find "$TRACE_DIR" -name trace.zip -print -quit)"
 
 若异常退出后仍有资源残留，先核对脚本输出中的本次 Compose 项目名和临时配置路径，再仅清理该项目；不要对其他开发环境运行不带项目名的 `docker compose down -v`，以免删除无关数据。
 
+#### 冒烟失败后的资源恢复
+
+正常结束、测试失败或按 `Ctrl-C` 中断时，脚本都会尝试停止 Java 进程并清理 Compose 容器、孤儿容器和卷。若清理失败，脚本会保留临时目录，并在错误输出中打印一行以 `可重试：` 开头的完整命令。直接从失败日志复制这整行并执行；其中 `-p` 后的项目名和 `-f` 后的 `compose.yaml` 路径必须使用该次运行的实际值：
+
+```bash
+# 也可以分别粘贴失败输出中 -p 和 -f 后面的真实值，再执行定向清理。
+set -euo pipefail
+read -r -p '本次失败输出中的 Compose 项目名（-p 后的值）：' PROJECT
+read -r -p '本次失败输出中的 Compose 文件完整路径（-f 后的值）：' COMPOSE_FILE
+if [[ -z "$PROJECT" || ! -f "$COMPOSE_FILE" || "$(basename -- "$COMPOSE_FILE")" != compose.yaml ]]; then
+  echo '项目名为空，或 Compose 文件不存在/文件名不是 compose.yaml，已停止。' >&2
+  exit 1
+fi
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans
+```
+
+如果失败日志已经丢失，可先查找仍保留的 Compose 临时文件，再确认候选文件确实属于这次失败的运行：
+
+```bash
+find "${TMPDIR:-/tmp}" -type f -path '*/dietary-menu-smoke.*/compose.yaml' -print
+```
+
+`opening-hours-recovery/` 只保存本次包装脚本的 npm 缓存和 Playwright 轨迹；Compose 临时文件位于同一临时根目录下的 `dietary-menu-smoke.*` 目录中。确认候选文件后，可让下面的命令从其 `container_name` 读取项目名并执行定向清理：
+
+```bash
+read -r -p '已确认属于本次失败的 compose.yaml 完整路径：' COMPOSE_FILE
+if [[ -z "$COMPOSE_FILE" ]]; then
+  echo '未提供 Compose 文件路径，已停止。' >&2
+  exit 1
+fi
+if [[ ! -f "$COMPOSE_FILE" || "$(basename -- "$COMPOSE_FILE")" != compose.yaml ]]; then
+  echo 'Compose 文件不存在或文件名不是 compose.yaml，已停止。' >&2
+  exit 1
+else
+  PROJECT="$(awk '$1 == "container_name:" && $2 ~ /^dietary-menu-smoke-[0-9-]+-nacos$/ { sub(/-nacos$/, "", $2); print $2; exit }' "$COMPOSE_FILE")"
+  if [[ -z "$PROJECT" ]]; then
+    echo '无法从 Compose 文件确认 dietary-menu-smoke 项目名；请改用失败输出中的项目名。' >&2
+    exit 1
+  else
+    if ! docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans; then
+      echo 'Compose 清理失败；请检查 Docker daemon 和该项目状态后重试。' >&2
+      exit 1
+    fi
+  fi
+fi
+```
+
+定向清理成功后，只有在再次确认 `COMPOSE_FILE` 确实来自本次冒烟的 `dietary-menu-smoke.*` 目录时，才删除该临时目录：
+
+```bash
+set -euo pipefail
+if [[ ! -f "$COMPOSE_FILE" || "$(basename -- "$COMPOSE_FILE")" != compose.yaml ]]; then
+  echo 'Compose 文件不存在或文件名不是 compose.yaml，已停止。' >&2
+  exit 1
+fi
+RUN_DIR="$(dirname -- "$COMPOSE_FILE")"
+RUN_DIR="$(cd -- "$RUN_DIR" && pwd -P)"
+TMP_ROOT="$(cd -- "${TMPDIR:-/tmp}" && pwd -P)"
+if [[ "$(dirname -- "$RUN_DIR")" != "$TMP_ROOT" || "$(basename -- "$RUN_DIR")" != dietary-menu-smoke.* ]]; then
+  echo "拒绝删除未确认的临时目录：$RUN_DIR" >&2
+  exit 1
+fi
+rm -rf -- "$RUN_DIR"
+```
+
 后端完整测试（与 CI 一致，集成测试需要可用的 Docker daemon）：
 
 ```bash

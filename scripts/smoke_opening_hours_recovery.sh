@@ -70,25 +70,28 @@ curl --version >/dev/null 2>&1 || fail '无法运行 curl。'
 python3 -c 'import socket' >/dev/null 2>&1 || fail 'Python 3 缺少标准库 socket。'
 openssl rand -hex 1 >/dev/null 2>&1 || fail '无法使用 OpenSSL 生成本次冒烟的临时密钥。'
 
+browser_cache="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/ms-playwright}"
+if [[ "$browser_cache" == 0 ]]; then
+  browser_cache="$ROOT/frontend/node_modules/playwright-core/.local-browsers"
+fi
+chromium_path=''
 if [[ -d "$ROOT/frontend/node_modules/@playwright/test" ]]; then
   chromium_path="$(cd "$ROOT/frontend" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())' 2>/dev/null)" \
     || fail '无法从已安装的 Playwright 依赖定位 Chromium。'
-  [[ -x "$chromium_path" ]] || fail "Playwright Chromium 不可执行：$chromium_path；请运行 cd frontend && npx playwright install chromium。"
-else
-  browser_cache="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/ms-playwright}"
-  if [[ "$browser_cache" == 0 ]]; then
-    browser_cache="$ROOT/frontend/node_modules/playwright-core/.local-browsers"
+  if [[ ! -x "$chromium_path" ]]; then
+    chromium_path=''
   fi
-  [[ -d "$browser_cache" ]] || fail "未找到 Playwright 浏览器缓存：$browser_cache；请运行 cd frontend && npx playwright install chromium。"
-  chromium_path=''
+fi
+if [[ -z "$chromium_path" && -d "$browser_cache" ]]; then
   while IFS= read -r candidate; do
     if [[ -x "$candidate" ]]; then
       chromium_path="$candidate"
       break
     fi
   done < <(find "$browser_cache" -type f \( -name chrome -o -name chrome-headless-shell \) -print 2>/dev/null)
-  [[ -n "$chromium_path" ]] || fail "未在 Playwright 浏览器缓存中找到 Chromium：$browser_cache；请运行 cd frontend && npx playwright install chromium。"
 fi
+[[ -n "$chromium_path" ]] || fail "未找到可执行的 Playwright Chromium（缓存目录：$browser_cache）；请先准备兼容版本的浏览器。"
+export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$chromium_path"
 
 printf '预检通过：Docker Compose daemon、Java/JDK 17+、Maven、Node.js 22+/npm、curl、Python 3、OpenSSL 和 Playwright Chromium。\n'
 
