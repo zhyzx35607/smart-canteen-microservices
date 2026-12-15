@@ -21,6 +21,7 @@
 - [仓库结构](#仓库结构)
 - [菜品营养信息与一餐搭配对比](#菜品营养信息与一餐搭配对比)
 - [菜品配料、过敏原与忌口筛选](#菜品配料过敏原与忌口筛选)
+- [菜单时段可用性查询](#菜单时段可用性查询)
 - [窗口营业时间与临时暂停](#窗口营业时间与临时暂停)
 - [收藏常吃的菜](#收藏常吃的菜)
 - [创建和复用快捷套餐](#创建和复用快捷套餐)
@@ -61,6 +62,7 @@ bash scripts/smoke-favorite-dishes.sh
   - Redis List FIFO 取餐队列，STOMP WebSocket 实时推送大屏，轮询作为刷新补充
   - 商家维护菜品配料、过敏原声明和饮食标签；顾客按需避开的过敏原及素食、纯素、无麸质、无乳制品偏好筛选今日菜单，并在卡片和详情查看提示后沿用原购物车加购
   - 商家可按每份录入菜品热量、蛋白质、脂肪和碳水等营养参考值；顾客在菜品详情查看单品数据，并在购物车对照各菜贡献与整餐合计
+  - 可按商户、营业日期和时间区间查询菜单；仅返回完整覆盖查询区间的菜品，并标明实时库存、低库存、售罄或下架状态
   - 商家按星期维护多个当日营业时段，也可临时暂停接单；学生菜单与窗口详情展示今日状态和下一次营业时间，暂停期间保留购物车并拦截新订单，已成立订单照常处理
   - 顾客可从菜单卡片或菜品详情按账号收藏常吃的菜，进入「我的常点」查看当前价格、窗口和供应状态，并将正在供应的菜加入现有购物车
   - 顾客可将购物车中的多道菜保存为具名套餐，在「我的套餐」查看组合；复用时核对停售状态和最新价格，再将可售菜品加入现有购物车
@@ -220,6 +222,18 @@ bash scripts/smoke-nutrition-view.sh
 ```
 
 完整验收步骤和环境要求见 [`nutrition-view/`](menu-service/nutrition-view/README.md)。项目的 Maven、前端测试和构建命令见[测试](#测试)，持续集成执行相同的后端与前端检查。
+
+### 菜单时段可用性查询
+
+通过菜单服务查询某商户在指定日期和时间区间内可供应的菜品及库存状态。菜品的供应时段必须完整覆盖查询区间才会出现在结果中；库存状态按 `SOLD_OUT`、`UNAVAILABLE`、`LOW_STOCK`、`AVAILABLE` 判定，低库存和可售状态的 `available` 均为 `true`。未设置低库存阈值时默认使用 5 份。该查询只反映菜单、菜品上下架和库存，不代表窗口当前是否营业或是否临时暂停接单。
+
+请求的开始时间必须早于结束时间；日期使用 ISO 日期（`YYYY-MM-DD`），时间使用 ISO 时间（例如 `11:00`）。网关地址为 `GET /api/menu/daily/availability`，本地直连菜单服务（端口 `8082`）的地址为 `GET http://localhost:8082/daily/availability`。菜单服务依赖本地 Nacos、MySQL 和 Redis，启动方式见[本地快速开始](#快速开始--本地开发)。网关中的 `/api/menu/**` 路径无需 Bearer Token。
+
+```bash
+curl "http://localhost:8082/daily/availability?merchantId=1&date=$(date +%F)&from=11:00&until=13:00"
+```
+
+响应的 `data` 包含 `merchantId`、`merchantName`、`date`、`from`、`until` 和 `items`。每个菜品项包含 `dishId`、`name`、`priceCents`（分）、`stockLeft`、`status`、`available` 和 `updatedAt`。没有该日期菜单时返回菜单信息及空 `items`；商户不存在时返回错误码 `20005`（“商户不存在”）。
 
 ### 窗口营业时间与临时暂停
 
@@ -792,7 +806,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 
 ## API 速查
 
-所有接口均通过网关 `http://localhost:8080` 访问（K3S 中为 `http://<node>:30080`）。除登录/注册/WebSocket/大屏队列外，均需 `Authorization: Bearer <token>`。
+所有接口均通过网关 `http://localhost:8080` 访问（K3S 中为 `http://<node>:30080`）。除网关白名单路径外，接口均需 `Authorization: Bearer <token>`；白名单包括登录/注册、公开菜单 `/api/menu/**`、WebSocket 和大屏队列等。
 
 ### 用户服务
 
@@ -821,8 +835,11 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | POST | `/api/menu/daily` | 发布今日菜单（设置库存） |
 | GET | `/api/menu/daily` | 查询今日菜单 |
 | GET | `/api/menu/daily?date=YYYY-MM-DD` | 查询指定日期菜单 |
+| GET | `/api/menu/daily/availability?merchantId=1&date=YYYY-MM-DD&from=11:00&until=13:00` | 查询指定日期、完整覆盖时段的菜品及库存状态（无需 Token） |
 
 `POST /api/menu/dishes` 和 `PUT /api/menu/dishes/{id}` 可选接收每份营养字段：`caloriesKcal`（千卡）、`proteinGrams`、`carbsGrams`、`fatGrams`、`fiberGrams`、`sugarGrams`（克）及 `sodiumMg`（毫克）。菜品详情和每日菜单响应会返回这些字段，未录入的值为 `null`。
+
+可用性接口要求 `merchantId`、ISO 日期 `date` 和 `from`/`until` 时间参数，且 `from < until`。响应 `data` 包含查询条件和 `items`；菜品项包含 `dishId`、`name`、`priceCents`、`stockLeft`、`status`、`available`、`updatedAt`。仅纳入供应时段完整覆盖所查区间的菜品；状态为 `SOLD_OUT`（库存为零或已售罄）、`UNAVAILABLE`（下架或菜品缺失）、`LOW_STOCK`（库存不高于阈值，未设置阈值时为 5）或 `AVAILABLE`。`LOW_STOCK` 与 `AVAILABLE` 的 `available` 为 `true`。没有当日菜单时返回空 `items`；商户不存在时返回错误码 `20005`。网关 `/api/menu/**` 已在白名单中，此接口无需 Bearer Token。直连示例见[菜单时段可用性查询](#菜单时段可用性查询)。
 
 ### 订单服务
 
@@ -897,6 +914,8 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 |------|------|------|
 | 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `mvn test` |
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
+| 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
+| 菜单时段可用性真实服务冒烟 | 隔离启动 MySQL、Redis、Nacos 和菜单服务，验证商户/日期筛选、完整时段覆盖、库存状态、无菜单日期及未知商户；需 Docker、Docker Compose、Maven、Java 和本地镜像/网络可用 | `bash scripts/smoke_menu_availability.sh` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |

@@ -1,6 +1,10 @@
 package com.canteen.menu.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.canteen.common.exception.BusinessException;
+import com.canteen.common.result.ResultCode;
 import com.canteen.menu.entity.DailyMenu;
 import com.canteen.menu.entity.DailyMenuItem;
 import com.canteen.menu.entity.Dish;
@@ -9,26 +13,44 @@ import com.canteen.menu.mapper.DailyMenuItemMapper;
 import com.canteen.menu.mapper.DailyMenuMapper;
 import com.canteen.menu.mapper.DishMapper;
 import com.canteen.menu.mapper.MerchantMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.Map;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class DailyMenuServiceTest {
+
+    @BeforeAll
+    static void initializeDailyMenuLambdaMetadata() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), "test"), DailyMenu.class);
+    }
 
     private DailyMenuService service;
 
@@ -193,5 +215,123 @@ class DailyMenuServiceTest {
         var filtered = service.getTodayMenu(1L, null, "麸质", false);
 
         assertTrue(filtered.getItems().isEmpty());
+    }
+
+    @Test
+    void availabilityFiltersByMerchantDateAndRequestedTimeRangeAndReportsStockStatuses() {
+        long merchantId = 7L;
+        LocalDate date = LocalDate.of(2026, 12, 15);
+        LocalTime from = LocalTime.of(10, 0);
+        LocalTime until = LocalTime.of(11, 0);
+        LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 15, 9, 58);
+
+        Merchant merchant = new Merchant();
+        merchant.setName("North counter");
+        when(merchantMapper.selectById(merchantId)).thenReturn(merchant);
+
+        DailyMenu menu = new DailyMenu();
+        menu.setId(71L);
+        menu.setMerchantId(merchantId);
+        menu.setBizDate(date);
+        menu.setSellStart(LocalTime.of(8, 0));
+        menu.setSellEnd(LocalTime.of(16, 0));
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+
+        DailyMenuItem soldOut = availabilityItem(1L, 0, LocalTime.of(8, 0), LocalTime.of(16, 0), updatedAt);
+        DailyMenuItem lowStock = availabilityItem(2L, 4, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        DailyMenuItem available = availabilityItem(3L, 12, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        DailyMenuItem unavailable = availabilityItem(4L, 12, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        DailyMenuItem outsideRange = availabilityItem(5L, 12, LocalTime.of(11, 0), LocalTime.of(15, 0), updatedAt);
+        when(itemMapper.findMerchantStocks(merchantId, date))
+                .thenReturn(List.of(soldOut, lowStock, available, unavailable, outsideRange));
+
+        Dish soldOutDish = availabilityDish(1L, "Sold out bowl", 800, 5, 1);
+        Dish lowStockDish = availabilityDish(2L, "Low-stock soup", 650, 5, 1);
+        Dish availableDish = availabilityDish(3L, "Rice plate", 1100, 5, 1);
+        Dish unavailableDish = availabilityDish(4L, "Delisted noodle", 900, 5, 0);
+        Dish outsideRangeDish = availabilityDish(5L, "Later snack", 500, 5, 1);
+        when(dishMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                soldOutDish, lowStockDish, availableDish, unavailableDish, outsideRangeDish));
+
+        var result = service.getAvailability(merchantId, date, from, until);
+
+        assertEquals(merchantId, result.merchantId());
+        assertEquals("North counter", result.merchantName());
+        assertEquals(date, result.date());
+        assertEquals(from, result.from());
+        assertEquals(until, result.until());
+        assertEquals(4, result.items().size(), "items outside the requested time range must be excluded");
+        Map<Long, ?> itemsByDishId = result.items().stream()
+                .collect(Collectors.toMap(item -> item.dishId(), item -> item));
+        assertEquals("SOLD_OUT", result.items().get(0).status());
+        assertEquals(false, result.items().get(0).available());
+        assertEquals("Sold out bowl", result.items().get(0).name());
+        assertEquals(800, result.items().get(0).priceCents());
+        assertEquals(0, result.items().get(0).stockLeft());
+        assertEquals(updatedAt, result.items().get(0).updatedAt());
+        assertEquals("LOW_STOCK", result.items().get(1).status());
+        assertEquals(true, result.items().get(1).available());
+        assertEquals("AVAILABLE", result.items().get(2).status());
+        assertEquals("UNAVAILABLE", result.items().get(3).status());
+        assertEquals(false, result.items().get(3).available());
+        assertFalse(itemsByDishId.containsKey(5L));
+
+        ArgumentCaptor<LambdaQueryWrapper<DailyMenu>> menuQuery = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(menuMapper).selectOne(menuQuery.capture());
+        menuQuery.getValue().getSqlSegment();
+        assertTrue(menuQuery.getValue().getParamNameValuePairs().containsValue(merchantId));
+        assertTrue(menuQuery.getValue().getParamNameValuePairs().containsValue(date));
+        verify(itemMapper).findMerchantStocks(merchantId, date);
+    }
+
+    @Test
+    void availabilityForExistingMerchantWithoutMenuReturnsEmptyItems() {
+        long merchantId = 7L;
+        LocalDate date = LocalDate.of(2026, 12, 16);
+        Merchant merchant = new Merchant();
+        merchant.setName("North counter");
+        when(merchantMapper.selectById(merchantId)).thenReturn(merchant);
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
+
+        var result = service.getAvailability(merchantId, date, LocalTime.of(10, 0), LocalTime.of(11, 0));
+
+        assertNotNull(result);
+        assertEquals(List.of(), result.items());
+        assertEquals(date, result.date());
+        verifyNoInteractions(itemMapper, dishMapper);
+    }
+
+    @Test
+    void availabilityRejectsUnknownMerchantBeforeQueryingMenus() {
+        long unknownMerchantId = 404L;
+        when(merchantMapper.selectById(unknownMerchantId)).thenReturn(null);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.getAvailability(unknownMerchantId, LocalDate.of(2026, 12, 15),
+                        LocalTime.of(10, 0), LocalTime.of(11, 0)));
+
+        assertEquals(ResultCode.MENU_MERCHANT_NOT_FOUND.getCode(), exception.getCode());
+        verifyNoInteractions(menuMapper, itemMapper, dishMapper);
+    }
+
+    private DailyMenuItem availabilityItem(long dishId, int stockLeft, LocalTime from,
+                                           LocalTime until, LocalDateTime updatedAt) {
+        DailyMenuItem item = new DailyMenuItem();
+        item.setDishId(dishId);
+        item.setStockLeft(stockLeft);
+        item.setAvailabilityFrom(from);
+        item.setAvailabilityUntil(until);
+        item.setUpdatedAt(updatedAt);
+        return item;
+    }
+
+    private Dish availabilityDish(long id, String name, int priceCents, int threshold, int onShelf) {
+        Dish dish = new Dish();
+        dish.setId(id);
+        dish.setName(name);
+        dish.setPriceCents(priceCents);
+        dish.setThreshold(threshold);
+        dish.setOnShelf(onShelf);
+        return dish;
     }
 }
