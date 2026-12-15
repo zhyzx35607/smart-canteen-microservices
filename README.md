@@ -932,6 +932,26 @@ bash scripts/smoke_allergen_menu_filter.sh
 
 运行前请确认网关监听 `http://127.0.0.1:8080`，菜单服务及其数据库已启动，`SMOKE_MERCHANT_ID` 对应的当天已有可售菜单，并且菜单同时包含至少一道安全菜品和一道声明目标过敏原的菜品。脚本会请求原菜单与 `excludedAllergens=花生&includeUnknownAllergens=false` 的筛选菜单，检查响应成功、筛选结果是原菜单子集、未知过敏原被排除，并确认至少移除了一道实际声明目标过敏原的菜品。可用 `SMOKE_API_BASE_URL`、`SMOKE_MERCHANT_ID`、`SMOKE_EXCLUDED_ALLERGENS` 和 `SMOKE_CURL_TIMEOUT` 覆盖默认值。
 
+#### 本轮 CI 红灯根因与复现记录
+
+此前后端红灯日志表现为 Surefire booter JAR 偶发缺失，以及 forked JVM 被外部终止（退出码 143）；失败堆栈没有对应的 Java 断言失败。结合多个 Maven 进程同时复用同一工作树的 `target/surefire` 目录，根因判断为并发运行造成测试报告和 Surefire 临时文件互相覆盖，随后触发 forked JVM 异常退出。修复后必须让每个工作树只运行一个 Maven 测试进程，不能并发复用同一 `target` 目录，也不能通过删除、跳过或弱化测试规避失败。
+
+CI 与本地复核使用完全相同的后端命令（重试参数用于降低依赖下载瞬时失败）：
+
+```bash
+cd canteen-backend
+mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test
+```
+
+本轮串行复核通过 200 个后端测试（`Failures: 0, Errors: 0, Skipped: 0`）。菜单查询冒烟可将真实响应和断言日志保存到指定目录，便于按提交复核：
+
+```bash
+SMOKE_OUTPUT_DIR=artifacts/allergen-menu-filter \
+  bash scripts/smoke_allergen_menu_filter.sh
+```
+
+该命令会保存 `original.json`、`filtered.json` 和 `assertions.log`；只有在真实网关、菜单服务及当天菜单已启动并包含安全菜品与目标过敏原菜品时才应执行，不能用静态 fixture 代替真实接口验证。
+
 ### 测试文件明细
 
 | 模块 | 测试类 | 用例数 | 类型 | 覆盖内容 |
