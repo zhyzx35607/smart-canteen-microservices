@@ -74,8 +74,8 @@ public class OrderAgainService {
                     ? dailyItem.getName() : orderItem.getDishNameSnapshot() == null
                     ? "已下架菜品" : orderItem.getDishNameSnapshot();
             var availability = preview.availability;
-            Integer currentPrice = dish != null && dish.getPriceCents() != null
-                    ? dish.getPriceCents() : dailyItem == null ? null : dailyItem.getPriceCents();
+            Integer currentPrice = dailyItem != null && dailyItem.getPriceCents() != null
+                    ? dailyItem.getPriceCents() : dish == null ? null : dish.getPriceCents();
             Integer originalPrice = orderItem.getUnitPrice();
             int originalQuantity = orderItem.getQuantity() == null ? 0 : orderItem.getQuantity();
 

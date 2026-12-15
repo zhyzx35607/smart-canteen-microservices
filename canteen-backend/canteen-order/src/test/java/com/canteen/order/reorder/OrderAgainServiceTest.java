@@ -91,6 +91,22 @@ class OrderAgainServiceTest {
     }
 
     @Test
+    @DisplayName("目标日期价格缺失时回退到菜品当前价格")
+    void previewFallsBackToDishPriceWhenTargetPriceIsMissing() {
+        when(orderMapper.selectOne(any())).thenReturn(order(91L, 42L, 2L));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(5L, 7L, "白切鸡", 1800, 1)));
+        when(menuDishClient.getDish(7L)).thenReturn(Result.success(dish(7L, 2L, "白切鸡", 2200, 1)));
+        when(menuDailyClient.getAvailability(2L, TARGET_DATE, LocalTime.of(11, 30), LocalTime.NOON))
+                .thenReturn(Result.success(availability(dailyItemWithoutPrice(7L, "白切鸡", 2, "AVAILABLE", true))));
+
+        var item = service().previewOrderAgain(42L, 91L, TARGET_DATE, PICKUP_WINDOW).getItems().get(0);
+
+        assertEquals(2200, item.getCurrentPriceCents());
+        assertEquals(2200L, item.getPreviewAmountCents());
+        verifyNoOrderWrites();
+    }
+
+    @Test
     @DisplayName("复购预览将所选日期/时段菜单之外的菜品标记为不可用")
     void previewMarksDishMissingFromTargetAvailability() {
         Order order = order(91L, 42L, 2L);
@@ -153,6 +169,17 @@ class OrderAgainServiceTest {
         item.setDishId(dishId);
         item.setName(name);
         item.setPriceCents(priceCents);
+        item.setStockLeft(stockLeft);
+        item.setStatus(status);
+        item.setAvailable(available);
+        return item;
+    }
+
+    private static MenuDailyClient.DailyAvailabilityItem dailyItemWithoutPrice(
+            long dishId, String name, int stockLeft, String status, boolean available) {
+        MenuDailyClient.DailyAvailabilityItem item = new MenuDailyClient.DailyAvailabilityItem();
+        item.setDishId(dishId);
+        item.setName(name);
         item.setStockLeft(stockLeft);
         item.setStatus(status);
         item.setAvailable(available);
