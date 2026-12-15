@@ -259,17 +259,28 @@ bash scripts/smoke-nutrition-view.sh
 }
 ```
 
-首版仅支持当天内的时段，不支持跨午夜排班。运行商家端到学生端的隔离环境浏览器冒烟后，操作轨迹保存在 `frontend/test-results/window-hours-smoke/`；列出 trace 文件并在 Playwright 查看器中打开：
+首版仅支持当天内的时段，不支持跨午夜排班。运行真实商家端到学生端演示前，需要 Docker Compose v2、JDK 17、Maven、Node.js 22/npm 和已预装的 Playwright Chromium；准备前端依赖后，从仓库根目录运行隔离验收脚本。通过 `PLAYWRIGHT_BROWSERS_PATH` 指向预装浏览器，避免重新下载：
 
 ```bash
-bash scripts/smoke-window-hours.sh
-find frontend/test-results/window-hours-smoke -name trace.zip -print
-cd frontend
-TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
-npx playwright show-trace "$TRACE"
+export PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright
+bash scripts/smoke_opening_hours_recovery.sh
 ```
 
-需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。该脚本启动隔离的本地数据库、五个 Java 服务及前端，验收后清理本次启动的 Compose 容器和卷。持续集成执行的后端与前端检查命令见 [`ci.yml`](.github/workflows/ci.yml)：`cd canteen-backend && mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`、`cd frontend && npm ci && npm test && npm run build`。
+脚本会在 `$TMPDIR` 内准备 npm 缓存和浏览器轨迹，自动安装隔离前端依赖，启动独立的本地数据库、五个 Java 服务及前端，并验证开店前未营业及拒绝下单、营业中成功下单、临时暂停与恢复、闭店及拒绝下单；退出时清理本次运行的容器和卷。若异常退出后仍有资源残留，先核对脚本输出中的本次 Compose 项目名和临时配置路径，再仅清理该项目；不要对其他开发环境运行不带项目名的 `docker compose down -v`，以免删除无关数据。
+
+后端完整测试（与 CI 一致，集成测试需要可用的 Docker daemon）：
+
+```bash
+cd canteen-backend
+mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test
+```
+
+只运行窗口营业时间服务的可控时钟单元测试：
+
+```bash
+cd canteen-backend
+mvn -pl canteen-menu -am -Dtest=WindowHoursServiceTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
 
 ### 预约午餐
 
