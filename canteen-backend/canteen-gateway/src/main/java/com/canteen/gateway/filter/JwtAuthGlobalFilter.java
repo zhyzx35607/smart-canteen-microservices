@@ -130,7 +130,7 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
                     && !path.equals("/api/menu/auth/register"))
                 || path.matches("/api/pickup/queues/[^/]+/call/?")
                 || (path.equals("/api/pickup/pickups/verify"))
-                || (path.equals("/api/order/orders/pickup-windows"))
+                || (HttpMethod.PUT.equals(method) && path.equals("/api/order/orders/pickup-windows"))
                 || (path.startsWith("/api/order/orders/") && path.matches(".+/(accept|start|ready|substitute)/?"));
     }
 

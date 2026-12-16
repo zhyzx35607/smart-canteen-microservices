@@ -438,11 +438,21 @@ bash scripts/smoke-favorite-dishes.sh
 
 ```bash
 cd canteen-backend
-export MYSQL_PASSWORD="$(openssl rand -hex 24)"
-export JWT_SECRET="$(openssl rand -base64 48)"
-export INTERNAL_TOKEN="$(openssl rand -hex 32)"
+# 首次设置时生成仅本机可读的开发凭据；已有文件会保留
+if [ ! -f "$HOME/.canteen-local.env" ]; then
+  (umask 077
+    {
+      printf 'export MYSQL_PASSWORD=%q\n' "$(openssl rand -hex 24)"
+      printf 'export JWT_SECRET=%q\n' "$(openssl rand -base64 48)"
+      printf 'export INTERNAL_TOKEN=%q\n' "$(openssl rand -hex 32)"
+    } > "$HOME/.canteen-local.env"
+  )
+fi
+source "$HOME/.canteen-local.env"
 docker compose -f scripts/docker-compose.yaml up -d
 ```
+
+该凭据文件保存在仓库外，不要提交或分享。后续在新终端启动 Java 服务、运行 E2E 或执行需要数据库密码的命令时，先从仓库根目录运行 `cd canteen-backend && source "$HOME/.canteen-local.env"`；每个终端的环境变量互不共享。
 
 等待所有容器就绪（约 30 秒），验证：
 
@@ -546,7 +556,7 @@ internal:
   token: ${INTERNAL_TOKEN}
 
 rocketmq:
-  name-server: ${NAMESRV_ADDR:localhost:19876}
+  name-server: ${ROCKETMQ_NAMESRV:localhost:19876}
   producer:
     group: canteen-producer-group
     send-message-timeout: 3000
@@ -570,6 +580,7 @@ management:
 ```
 
 > 各服务通过环境变量或 Nacos 读取 JWT 签名密钥与服务间认证令牌。启动应用前请设置 `JWT_SECRET` 与 `INTERNAL_TOKEN`。
+> 也可直接在 Nacos 发布 `scripts/common.yaml` 的完整内容；所有 Java 服务从 `DEFAULT_GROUP` 共享读取 `common.yaml`。
 
 ### 3. 编译
 
@@ -612,6 +623,7 @@ docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" canteen-mysql mysql -uroot canteen
 ### 4. 启动服务
 
 严格按顺序启动——先 4 个业务服务，最后网关（网关启动时从 Nacos 发现下游）：
+在仓库根目录打开 5 个终端；每个终端都先执行 `cd canteen-backend && source "$HOME/.canteen-local.env"`，再运行对应命令：
 
 ```bash
 # 终端 1：用户服务 (8081)
@@ -650,13 +662,57 @@ npm run dev -- --host 0.0.0.0
 
 登录后，在「今日菜单」选择窗口并将菜品加入购物车，选择仍有余量的取餐时段后提交订单。订单创建后会自动进入「我的订单」，点击该订单的「确认支付」完成支付；订单列表可点击「刷新订单」手动更新，页面也会每 8 秒自动刷新。若只想浏览或体验 UI、没有启动 Java 服务，可开启离线演示；离线演示中的菜单和订单均为本地模拟数据，不代表真实后端联调结果。
 
+### HTTP API 快速验证
+
+也可从仓库根目录通过网关直接验证菜单、下单和订单查询。注册手机号须为未使用的有效手机号，密码为 6–20 个字符；注册响应中的 `data.accessToken` 可用于后续请求：
+
+```bash
+API=http://localhost:8080
+curl -sS -X POST "$API/api/user/auth/register" \
+  -H 'Content-Type: application/json' \
+  -d '{"phone":"13800138000","password":"local-demo-123","nickname":"本地演示"}'
+```
+
+如果手机号已注册，请换一个未使用的手机号。将响应里的访问令牌和下方查询返回的值填入变量；菜单查询与取餐时段查询是网关白名单接口，无需令牌。下单需要令牌：
+
+```bash
+TOKEN='<注册响应中的 data.accessToken>'
+
+# 查看商户 1 的今日菜单；从 data.items 选择有库存的 dishId
+curl -sS "$API/api/menu/daily?merchantId=1"
+
+# 查看可预约时段；从 data.slots 选择仍有余量的 value
+curl -sS "$API/api/order/orders/pickup-windows?merchantId=1"
+
+PICKUP_WINDOW='<取餐时段查询结果中的 slots[].value>'
+DISH_ID='<今日菜单中有库存的 dishId>'
+curl -sS -X POST "$API/api/order/orders" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: local-demo-$(date +%s%N)" \
+  -H 'Content-Type: application/json' \
+  -d "{\"merchantId\":1,\"pickupWindow\":\"$PICKUP_WINDOW\",\"items\":[{\"dishId\":$DISH_ID,\"quantity\":1}]}"
+```
+
+从创建订单响应的 `data.id` 取得订单编号后，可查询当前账号的订单列表和订单详情。`GET /api/order/orders` 与详情接口都需要同一个顾客令牌；服务端只返回该顾客自己的订单。重试下单时请为新的下单意图生成新的 `Idempotency-Key`：
+
+```bash
+curl -sS "$API/api/order/orders?page=1&size=20" \
+  -H "Authorization: Bearer $TOKEN"
+
+ORDER_ID='<创建订单响应中的 data.id>'
+curl -sS "$API/api/order/orders/$ORDER_ID" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
 ### 6. 运行 E2E 测试
 
 ```bash
-MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://localhost:8080
+cd canteen-backend
+source "$HOME/.canteen-local.env"
+bash scripts/e2e.sh http://localhost:8080
 ```
 
-脚本使用本地数据库里的 C01 演示菜单，验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、备餐完成后的取餐码、商家取消和核销；最后卖空一道菜并确认此前的订单仍保留。已取餐的成功订单保留在本地演示数据库中，因此只对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
+脚本还需要 `python3`，并使用本地 `canteen-mysql` 数据库里的 C01 演示菜单；它验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、备餐完成后的取餐码、商家取消和核销，并会留下已取餐的成功订单及两个测试账号。只对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
 
 ### 7. 运行收藏与订单复购冒烟脚本
 
