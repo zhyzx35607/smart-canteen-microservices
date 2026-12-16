@@ -40,12 +40,12 @@ async function login(page, account) {
   await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
 }
 
-function menuResponse(page, allergen) {
+function menuResponse(page, allergen, includeUnknownAllergens = false) {
   return page.waitForResponse(response => {
     if (!response.url().includes("/api/menu/daily?")) return false;
     const query = new URL(response.url()).searchParams;
     return query.get("excludedAllergens") === allergen
-      && query.get("includeUnknownAllergens") === "false";
+      && query.get("includeUnknownAllergens") === String(includeUnknownAllergens);
   });
 }
 
@@ -66,7 +66,8 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
     { label: "花生菜", name: `过敏原烟测花生菜 ${run}`, ingredients: "鸡肉、花生、辣椒、酱油（过敏原筛选烟测）", allergens: "花生", dietaryTags: "", commonAllergen: "花生" },
     { label: "芝麻菜", name: `过敏原烟测芝麻菜 ${run}`, ingredients: "牛肉、芝麻、芒果、米饭（过敏原筛选烟测）", allergens: "芝麻,芒果", dietaryTags: "", customAllergen: "芝麻、芒果" },
     { label: "安全菜", name: `过敏原烟测安全菜 ${run}`, ingredients: "米饭、鸡肉、西兰花（过敏原筛选烟测）", allergens: "", dietaryTags: "" },
-    { label: "素食菜", name: `过敏原烟测素食菜 ${run}`, ingredients: "菌菇、豆腐、米饭（饮食偏好筛选烟测）", allergens: "大豆", dietaryTags: "vegetarian", commonAllergen: "大豆" }
+    { label: "素食菜", name: `过敏原烟测素食菜 ${run}`, ingredients: "菌菇、豆腐、米饭（饮食偏好筛选烟测）", allergens: "大豆", dietaryTags: "vegetarian", commonAllergen: "大豆" },
+    { label: "声明未知菜", name: `过敏原烟测声明未知菜 ${run}`, ingredients: "鸡肉、米饭（过敏原声明未知筛选烟测）", allergens: "", dietaryTags: "", allergenInfoProvided: false }
   ];
   let merchant;
   let diner;
@@ -138,7 +139,7 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
       await merchantPage.locator("#df-dietary-tags").fill(dish.dietaryTags);
       if (dish.commonAllergen) await merchantPage.locator(`[data-common-allergen="${dish.commonAllergen}"]`).check();
       if (dish.customAllergen) await merchantPage.locator("#df-allergens").fill(dish.customAllergen);
-      await merchantPage.locator("#df-allergen-info-provided").setChecked(true);
+      await merchantPage.locator("#df-allergen-info-provided").setChecked(dish.allergenInfoProvided !== false);
 
       const createResponse = merchantPage.waitForResponse(response =>
         response.url().endsWith("/api/menu/dishes") && response.request().method() === "POST"
@@ -158,7 +159,7 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
       expect(persisted.code).toBe(0);
       expect(persisted.data).toMatchObject({
         name: dish.name, ingredients: dish.ingredients, allergens: dish.allergens,
-        dietaryTags: dish.dietaryTags, allergenInfoProvided: true
+        dietaryTags: dish.dietaryTags, allergenInfoProvided: dish.allergenInfoProvided !== false
       });
     }
 
@@ -232,8 +233,30 @@ test("商家维护多种过敏原后，学生可按过敏原筛选、查看成�
     expect(peanutResultIds).not.toContain(dishes[0].id);
     expect(peanutResultIds).toContain(dishes[1].id);
     expect(peanutResultIds).toContain(dishes[2].id);
+    expect(peanutResultIds).not.toContain(dishes[4].id);
     await expect(cardFor(dishes[0])).toHaveCount(0);
     await expect(cardFor(dishes[1])).toBeVisible();
+    const unknownDeclarationCard = cardFor(dishes[4]);
+    await expect(unknownDeclarationCard).toHaveCount(0);
+
+    const unknownIncludedResponse = menuResponse(dinerPage, "花生", true);
+    await dinerPage.locator("#include-unknown-allergens").check();
+    const unknownIncluded = await (await unknownIncludedResponse).json();
+    expect(unknownIncluded.code).toBe(0);
+    const unknownIncludedIds = unknownIncluded.data.items.map(item => Number(item.dishId));
+    expect(unknownIncludedIds).not.toContain(dishes[0].id);
+    expect(unknownIncludedIds).toContain(dishes[4].id);
+    await expect(unknownDeclarationCard).toBeVisible();
+    await expect(unknownDeclarationCard).toContainText("过敏原信息未提供");
+    await expect(cardFor(dishes[0])).toHaveCount(0);
+
+    const unknownExcludedResponse = menuResponse(dinerPage, "花生");
+    await dinerPage.locator("#include-unknown-allergens").uncheck();
+    const unknownExcluded = await (await unknownExcludedResponse).json();
+    expect(unknownExcluded.code).toBe(0);
+    expect(unknownExcluded.data.items.map(item => Number(item.dishId))).not.toContain(dishes[4].id);
+    await expect(unknownDeclarationCard).toHaveCount(0);
+
     const safeCard = cardFor(dishes[2]);
     await expect(safeCard).toBeVisible();
     await safeCard.getByRole("button", { name: "营养与食材详情" }).click();

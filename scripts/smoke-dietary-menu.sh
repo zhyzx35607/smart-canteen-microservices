@@ -315,14 +315,25 @@ start_service canteen-pickup "$PICKUP_PORT"
 start_service canteen-gateway "$GATEWAY_PORT"
 wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "网关菜单接口"
 
-export E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT"
-export E2E_WEB_PORT="$WEB_PORT"
-export MYSQL_CONTAINER="${PROJECT}-mysql"
-export npm_config_cache="${NPM_CONFIG_CACHE:-$RUN_DIR/npm-cache}"
-export VITE_API_BASE="$E2E_API_BASE_URL"
+if [[ -n "${SMOKE_API_CHECK_SCRIPT:-}" ]]; then
+  if [[ ! -f "$SMOKE_API_CHECK_SCRIPT" ]]; then
+    echo "找不到 API smoke 检查脚本：$SMOKE_API_CHECK_SCRIPT" >&2
+    exit 1
+  fi
+  echo "正在对隔离网关执行真实 API 检查。"
+  SMOKE_ALLERGEN_API_ONLY=1 MENU_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT" \
+    bash "$SMOKE_API_CHECK_SCRIPT"
+fi
 
-echo "正在准备隔离的前端测试目录。"
-python3 - "$ROOT/frontend" "$FRONTEND_DIR" <<'PY'
+if [[ "${SMOKE_SKIP_FRONTEND:-0}" != 1 ]]; then
+  export E2E_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT"
+  export E2E_WEB_PORT="$WEB_PORT"
+  export MYSQL_CONTAINER="${PROJECT}-mysql"
+  export npm_config_cache="${NPM_CONFIG_CACHE:-$RUN_DIR/npm-cache}"
+  export VITE_API_BASE="$E2E_API_BASE_URL"
+
+  echo "正在准备隔离的前端测试目录。"
+  python3 - "$ROOT/frontend" "$FRONTEND_DIR" <<'PY'
 import shutil
 import sys
 
@@ -331,25 +342,26 @@ shutil.copytree(sys.argv[1], sys.argv[2], ignore=lambda _path, names: ignored.in
 fixture_dir = sys.argv[2] + "/../dietary-menu"
 shutil.copytree(sys.argv[1] + "/../dietary-menu", fixture_dir)
 PY
-echo "正在安装前端依赖。"
-(cd "$FRONTEND_DIR" && npm ci --no-audit --no-fund)
-PLAYWRIGHT_CHROMIUM_PATH="$(cd "$FRONTEND_DIR" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
-if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
-  echo "未找到 Playwright Chromium：$PLAYWRIGHT_CHROMIUM_PATH。请先安装 Chromium，或设置 PLAYWRIGHT_BROWSERS_PATH 指向已有浏览器。" >&2
-  exit 1
-fi
-echo "正在运行真实服务浏览器流程：$SMOKE_E2E_GREP。"
-PLAYWRIGHT_TRACE_ARGS=()
-if [[ -n "${SMOKE_TRACE:-}" ]]; then
-  PLAYWRIGHT_TRACE_ARGS=(--trace "$SMOKE_TRACE")
-fi
-PLAYWRIGHT_OUTPUT_ARGS=()
-if [[ -n "${SMOKE_OUTPUT_DIR:-}" ]]; then
-  PLAYWRIGHT_OUTPUT_ARGS=(--output "$SMOKE_OUTPUT_DIR")
-fi
-(cd "$FRONTEND_DIR" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "$SMOKE_E2E_GREP" "${PLAYWRIGHT_TRACE_ARGS[@]}" "${PLAYWRIGHT_OUTPUT_ARGS[@]}")
-if [[ -n "${SMOKE_TRACE:-}" ]]; then
-  echo "浏览器操作记录已保存在：${SMOKE_OUTPUT_DIR:-frontend/test-results/}"
+  echo "正在安装前端依赖。"
+  (cd "$FRONTEND_DIR" && npm ci --no-audit --no-fund)
+  PLAYWRIGHT_CHROMIUM_PATH="$(cd "$FRONTEND_DIR" && node --input-type=module -e 'import { chromium } from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
+  if [[ ! -x "$PLAYWRIGHT_CHROMIUM_PATH" ]]; then
+    echo "未找到 Playwright Chromium：$PLAYWRIGHT_CHROMIUM_PATH。请先安装 Chromium，或设置 PLAYWRIGHT_BROWSERS_PATH 指向已有浏览器。" >&2
+    exit 1
+  fi
+  echo "正在运行真实服务浏览器流程：$SMOKE_E2E_GREP。"
+  PLAYWRIGHT_TRACE_ARGS=()
+  if [[ -n "${SMOKE_TRACE:-}" ]]; then
+    PLAYWRIGHT_TRACE_ARGS=(--trace "$SMOKE_TRACE")
+  fi
+  PLAYWRIGHT_OUTPUT_ARGS=()
+  if [[ -n "${SMOKE_OUTPUT_DIR:-}" ]]; then
+    PLAYWRIGHT_OUTPUT_ARGS=(--output "$SMOKE_OUTPUT_DIR")
+  fi
+  (cd "$FRONTEND_DIR" && DIETARY_KEEP_SAMPLE=1 npm run test:e2e -- --grep "$SMOKE_E2E_GREP" "${PLAYWRIGHT_TRACE_ARGS[@]}" "${PLAYWRIGHT_OUTPUT_ARGS[@]}")
+  if [[ -n "${SMOKE_TRACE:-}" ]]; then
+    echo "浏览器操作记录已保存在：${SMOKE_OUTPUT_DIR:-frontend/test-results/}"
+  fi
 fi
 
 if [[ "$SMOKE_VERIFY_DIETARY" == 1 ]]; then

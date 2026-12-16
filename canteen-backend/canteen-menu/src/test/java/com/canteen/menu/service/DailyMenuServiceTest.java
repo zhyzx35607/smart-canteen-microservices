@@ -134,8 +134,12 @@ class DailyMenuServiceTest {
         DailyMenuItem nonVegetarianItem = new DailyMenuItem();
         nonVegetarianItem.setDishId(5L);
         nonVegetarianItem.setStockLeft(5);
+        DailyMenuItem englishAllergenItem = new DailyMenuItem();
+        englishAllergenItem.setDishId(6L);
+        englishAllergenItem.setStockLeft(5);
         when(itemMapper.selectList(any(LambdaQueryWrapper.class)))
-                .thenReturn(List.of(declaredItem, unknownItem, offShelfItem, soldOutItem, nonVegetarianItem));
+                .thenReturn(List.of(declaredItem, unknownItem, offShelfItem, soldOutItem, nonVegetarianItem,
+                        englishAllergenItem));
 
         Dish declaredDish = new Dish();
         declaredDish.setName("Vegetarian bowl");
@@ -171,22 +175,33 @@ class DailyMenuServiceTest {
         nonVegetarianDish.setAllergens("");
         nonVegetarianDish.setAllergenInfoProvided(true);
         nonVegetarianDish.setOnShelf(1);
+        Dish englishAllergenDish = new Dish();
+        englishAllergenDish.setName("Peanut bowl");
+        englishAllergenDish.setPriceCents(800);
+        englishAllergenDish.setDietaryTags("vegetarian");
+        englishAllergenDish.setAllergens("peanuts");
+        englishAllergenDish.setAllergenInfoProvided(true);
+        englishAllergenDish.setOnShelf(1);
         when(dishMapper.selectById(1L)).thenReturn(declaredDish);
         when(dishMapper.selectById(2L)).thenReturn(unknownDish);
         when(dishMapper.selectById(3L)).thenReturn(offShelfDish);
         when(dishMapper.selectById(4L)).thenReturn(soldOutDish);
         when(dishMapper.selectById(5L)).thenReturn(nonVegetarianDish);
+        when(dishMapper.selectById(6L)).thenReturn(englishAllergenDish);
 
         var safeOnly = service.getTodayMenu(1L, "vegetarian", "peanuts", false);
         var includingUnknown = service.getTodayMenu(1L, "vegetarian", "peanuts", true);
+        var chineseRequest = service.getTodayMenu(1L, "vegetarian", "花生", false);
 
-        assertEquals(List.of("Vegetarian bowl"), safeOnly.getItems().stream().map(i -> i.getDishName()).toList());
+        assertTrue(safeOnly.getItems().isEmpty());
         assertFalse(safeOnly.getItems().stream().anyMatch(i -> i.getDishName().equals("Non-vegetarian bowl")));
-        assertEquals(2, includingUnknown.getItems().size());
+        assertEquals(List.of("Vegetarian soup"), includingUnknown.getItems().stream()
+                .map(i -> i.getDishName()).toList());
         assertFalse(includingUnknown.getItems().stream()
-                .anyMatch(i -> i.getDishName().equals("Unavailable bowl") || i.getDishName().equals("Sold out bowl")));
-        assertFalse(includingUnknown.getItems().get(1).getAllergenInfoProvided());
-        assertTrue(includingUnknown.getItems().get(0).getAllergenInfoProvided());
+                .anyMatch(i -> i.getDishName().equals("Unavailable bowl") || i.getDishName().equals("Sold out bowl")
+                        || i.getDishName().equals("Peanut bowl")));
+        assertFalse(includingUnknown.getItems().get(0).getAllergenInfoProvided());
+        assertTrue(chineseRequest.getItems().isEmpty());
     }
 
     @Test
