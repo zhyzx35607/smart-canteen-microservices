@@ -780,8 +780,10 @@ canteen-gateway/src/main/java/com/canteen/gateway/GatewayApplication.java
 
 ```bash
 cd canteen-backend
-mvn test                               # 全部测试
-mvn test -pl canteen-order             # 单模块
+# 全部测试（与 CI 一致）
+mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test
+# 单模块
+mvn test -pl canteen-order
 mvn test -pl canteen-order -Dtest=OrderStateMachineTest                      # 单类
 mvn test -pl canteen-order -Dtest=OrderStateMachineTest#testAcceptTransition # 单方法
 ```
