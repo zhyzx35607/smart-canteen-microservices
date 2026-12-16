@@ -280,7 +280,7 @@ for attempt in $(seq 1 120); do
   sleep 2
 done
 SEED_ROW="$(mysql_query -uroot -N -B -e \
-  "SELECT CONCAT(DATE_FORMAT(biz_date, '%Y-%m-%d'), CHAR(9), TIME_FORMAT(sell_start, '%H:%i:%s'), CHAR(9), TIME_FORMAT(sell_end, '%H:%i:%s')) FROM canteen_menu.daily_menu WHERE merchant_id=1 ORDER BY biz_date DESC LIMIT 1;")"
+  "SELECT DATE_FORMAT(biz_date, '%Y-%m-%d'), TIME_FORMAT(sell_start, '%H:%i:%s'), TIME_FORMAT(sell_end, '%H:%i:%s') FROM canteen_menu.daily_menu WHERE merchant_id=1 ORDER BY biz_date DESC LIMIT 1;")"
 if [[ -z "$SEED_ROW" ]]; then
   echo "等待 MySQL 初始化演示菜单失败。" >&2
   docker logs --tail 80 "$MYSQL_CONTAINER" >&2 || true
@@ -352,5 +352,5 @@ echo "from/until 完整包含筛选通过。"
 put_inventory 1 quantity '{"stockLeft":3,"reason":"低库存状态冒烟验收"}'
 assert_availability item 1 "$MENU_DATE" "$INNER_FROM" "$INNER_UNTIL" 1 '{"priceCents":1200,"stockLeft":3,"status":"LOW_STOCK","available":true}'
 put_inventory 1 sold-out '{"soldOut":true,"reason":"售罄状态冒烟验收"}'
-assert_availability item 1 "$MENU_DATE" "$INNER_FROM" "$INNER_UNTIL" 1 '{"stockLeft":3,"status":"SOLD_OUT","available":false}'
+assert_availability item 1 "$MENU_DATE" "$INNER_FROM" "$INNER_UNTIL" 1 '{"stockLeft":0,"status":"SOLD_OUT","available":false}'
 echo "真实库存接口的低库存与售罄状态通过。"
