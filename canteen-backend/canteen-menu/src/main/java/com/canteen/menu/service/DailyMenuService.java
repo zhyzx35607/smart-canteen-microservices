@@ -38,7 +38,7 @@ public class DailyMenuService {
             "dairy-free", Set.of("dairy-free", "无乳", "无乳制品")
     );
     private static final Map<String, Set<String>> ALLERGEN_ALIASES = Map.of(
-            "花生", Set.of("花生", "peanut"),
+            "花生", Set.of("花生", "peanut", "peanuts"),
             "牛奶", Set.of("牛奶", "乳制品", "奶制品", "milk", "dairy"),
             "鸡蛋", Set.of("鸡蛋", "蛋类", "egg"),
             "麸质", Set.of("麸质", "含麸质", "小麦", "gluten", "wheat"),
@@ -260,7 +260,10 @@ public class DailyMenuService {
 
     private boolean matchesAny(Set<String> declared, Set<String> requested, Map<String, Set<String>> aliases) {
         return requested.stream().anyMatch(value -> {
-            Set<String> values = aliases.getOrDefault(value, Set.of(value));
+            Set<String> values = aliases.getOrDefault(value, aliases.values().stream()
+                    .filter(aliasValues -> aliasValues.contains(value))
+                    .findFirst()
+                    .orElse(Set.of(value)));
             return declared.stream().anyMatch(label -> values.stream().anyMatch(label::contains));
         });
     }
