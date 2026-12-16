@@ -45,6 +45,14 @@ export TMPDIR
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
+MAVEN_SETTINGS_ARGS=()
+if [[ -n "${SMOKE_MAVEN_SETTINGS:-}" ]]; then
+  if [[ ! -f "$SMOKE_MAVEN_SETTINGS" ]]; then
+    printf '找不到 Maven settings 文件：%s\n' "$SMOKE_MAVEN_SETTINGS" >&2
+    exit 1
+  fi
+  MAVEN_SETTINGS_ARGS=(-s "$SMOKE_MAVEN_SETTINGS")
+fi
 NACOS_IMAGE="${DIETARY_NACOS_IMAGE:-nacos/nacos-server:v2.3.2-slim}"
 MYSQL_IMAGE="${DIETARY_MYSQL_IMAGE:-mysql:8.0}"
 REDIS_IMAGE="${DIETARY_REDIS_IMAGE:-redis:7-alpine}"
@@ -236,6 +244,7 @@ stop_menu_service() {
   MENU_PID=""
 }
 
+echo "隔离 Compose 项目：$PROJECT"
 echo "正在启动隔离的本地服务环境，执行真实浏览器冒烟验收。"
 if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d nacos
@@ -294,7 +303,7 @@ if [[ "${SMOKE_FORCE_BUILD:-0}" == 1 \
   || ! -f "$ROOT/canteen-backend/canteen-pickup/target/canteen-pickup-1.0.0.jar" \
   || ! -f "$ROOT/canteen-backend/canteen-gateway/target/canteen-gateway-1.0.0.jar" ]]; then
   (cd "$ROOT/canteen-backend" && mvn --batch-mode --no-transfer-progress \
-    -Dmaven.repo.local="$SMOKE_MAVEN_REPO" -DskipTests package)
+    "${MAVEN_SETTINGS_ARGS[@]}" -Dmaven.repo.local="$SMOKE_MAVEN_REPO" -DskipTests package)
 else
   echo "使用已打包的 Java 服务。"
 fi

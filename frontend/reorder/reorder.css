@@ -7,6 +7,7 @@
 .order-again-line.unavailable{background:#fff8f4}
 .order-again-item-info{display:grid;gap:3px;min-width:0;flex:1}
 .order-again-item-info small{color:#9b4a37}
+.order-again-item-info .order-again-subtotal{color:var(--p);font-weight:600}
 .order-again-item-info .order-again-price-change{color:#935c0a;font-weight:600}
 .order-again-item-info .order-again-specification{color:var(--tl)}
 .order-again-item-info .order-again-removed{color:#5a6384;font-weight:600}

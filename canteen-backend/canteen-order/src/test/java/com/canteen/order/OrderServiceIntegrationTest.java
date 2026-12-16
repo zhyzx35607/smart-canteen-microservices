@@ -1,7 +1,9 @@
 package com.canteen.order;
 
-import com.canteen.common.result.Result;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.canteen.common.exception.BusinessException;
+import com.canteen.common.result.Result;
+import com.canteen.common.result.ResultCode;
 import com.canteen.order.dto.OrderVO;
 import com.canteen.order.dto.PlaceOrderRequest;
 import com.canteen.order.dto.StockDeductRequest;
@@ -14,6 +16,7 @@ import com.canteen.order.feign.MenuMerchantClient;
 import com.canteen.order.feign.MenuServiceClient;
 import com.canteen.order.feign.PickupServiceClient;
 import com.canteen.order.mapper.OrderMapper;
+import com.canteen.order.reorder.OrderAgainService;
 import com.canteen.order.service.OrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -87,6 +91,9 @@ class OrderServiceIntegrationTest {
 
     @Autowired
     private OrderService orderService;
+
+    @Autowired
+    private OrderAgainService orderAgainService;
 
     @Autowired
     private Clock clock;
@@ -210,6 +217,46 @@ class OrderServiceIntegrationTest {
         var blankStatus = assertThrows(com.canteen.common.exception.BusinessException.class,
                 () -> orderService.listOrders(55L, null, 1, 20, " ", null, null));
         assertThat(blankStatus.getCode()).isEqualTo(-1);
+    }
+
+    @Test
+    @DisplayName("集成: 复购按订单和账号查询，预览期间不修改订单")
+    @Transactional
+    @Sql(statements = {
+            "INSERT INTO orders (id, user_id, merchant_id, counter_id, status, total_cents) VALUES (90901, 42, 2, 'C02', 'COMPLETED', 3600)",
+            "INSERT INTO orders (id, user_id, merchant_id, counter_id, status, total_cents) VALUES (90902, 43, 2, 'C02', 'COMPLETED', 1600)",
+            "INSERT INTO order_item (order_id, dish_id, dish_name_snapshot, unit_price, quantity) VALUES (90901, 7, '白切鸡', 1800, 2)"
+    })
+    void orderAgainPreviewRequiresOwnershipAndLeavesOrderUnchanged() {
+        long sourceOrderId = 90901L;
+        var sourceOrder = orderMapper.selectById(sourceOrderId);
+        long orderCount = orderMapper.selectCount(null);
+
+        var forbidden = assertThrows(BusinessException.class,
+                () -> orderAgainService.previewOrderAgain(43L, sourceOrderId));
+
+        assertThat(forbidden.getCode()).isEqualTo(ResultCode.ORDER_NOT_FOUND.getCode());
+        verifyNoInteractions(menuDishClient, menuInventoryClient);
+
+        var dish = new MenuDishClient.DishInfo();
+        dish.setId(7L);
+        dish.setMerchantId(2L);
+        dish.setName("白切鸡");
+        dish.setPriceCents(2200);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(7L)).thenReturn(Result.success(dish));
+
+        var preview = orderAgainService.previewOrderAgain(42L, sourceOrderId);
+
+        assertThat(preview.getSourceOrderId()).isEqualTo(sourceOrderId);
+        assertThat(preview.getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getOriginalPriceCents()).isEqualTo(1800);
+            assertThat(item.getCurrentPriceCents()).isEqualTo(2200);
+            assertThat(item.getSelectedQuantity()).isEqualTo(2);
+        });
+        assertThat(orderMapper.selectCount(null)).isEqualTo(orderCount);
+        assertThat(orderMapper.selectById(sourceOrderId)).isEqualTo(sourceOrder);
+        verifyNoInteractions(menuServiceClient, pickupServiceClient, streamBridge);
     }
 
     private PlaceOrderRequest buildRequest() {
