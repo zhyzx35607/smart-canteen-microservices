@@ -1531,7 +1531,7 @@ function renderOrderItems(o) {
     const note = String(it.note || "").trim();
     const noteDetail = note ? `<small class="order-item-note">口味备注：${escapeHtml(note)}</small>` : "";
     return `<div class="order-item-detail"><span>${name} × ${Number(it.quantity) || 0}</span>${favoriteDishes.favoriteButtonHtml(it.dishId, o.merchantId, it.dishNameSnapshot || "菜品")}<small>下单时商户声明：${declaration}</small>${noteDetail}${reviewAction}</div>`;
-  }).join("") + `<div class="ab"><button class="bt bt-o bt-sm" type="button" data-order-again="${Number(o.id)}" aria-label="订单 ${Number(o.id)} 明细再次购买">🔁 从订单明细再次购买</button></div></div>` + merchantLabelNotice();
+  }).join("") + `</div>` + merchantLabelNotice();
 }
 
 function showOrderConfirmation(order) {
@@ -1594,7 +1594,8 @@ function renderOrderDetails(order) {
   const cancelReason = order.cancelReason ? `<p>关闭原因：${escapeHtml(order.cancelReason)}</p>` : "";
   content.innerHTML = `<div class="order-detail-header"><div><h2 id="order-detail-title">订单 #${Number(order.id)}</h2><p class="order-detail-date">${escapeHtml(placedAt)}</p></div><button id="order-detail-close" class="bt bt-o bt-sm" type="button" onclick="closeOrderDetails()">关闭</button></div>
     <p>订单状态：<strong>${escapeHtml(studentStatusLabel(order.status, statusLabel))}</strong></p>${renderStudentOrderProgress(order.status)}${pickupWindow}<p>取餐窗口：${escapeHtml(order.counterId || "—")}</p>${cancelReason}
-    <div class="order-detail-items">${items || "<p>订单中没有菜品明细</p>"}</div><p><strong>订单合计：¥${((Number(order.totalCents) || 0) / 100).toFixed(2)}</strong></p>`;
+    <div class="order-detail-items">${items || "<p>订单中没有菜品明细</p>"}</div><p><strong>订单合计：¥${((Number(order.totalCents) || 0) / 100).toFixed(2)}</strong></p>
+    <div class="ab"><button class="bt bt-o bt-sm" type="button" data-order-again="${Number(order.id)}" aria-label="订单 ${Number(order.id)} 明细再次购买">🔁 从订单明细再次购买</button></div>`;
 }
 
 async function openOrderDetails(id) {
@@ -1731,7 +1732,7 @@ document.getElementById("order-history-filters").addEventListener("submit", even
   loadOrders();
 });
 document.getElementById("order-detail").addEventListener("click", event => {
-  if (event.target === event.currentTarget) closeOrderDetails();
+  if (event.target === event.currentTarget || event.target.closest("[data-order-again]")) closeOrderDetails();
 });
 document.querySelectorAll("[data-allergen-filter], [data-dietary-filter]").forEach(input => input.addEventListener("change", saveDinerPreferences));
 document.getElementById("custom-allergen-filter").addEventListener("change", saveDinerPreferences);

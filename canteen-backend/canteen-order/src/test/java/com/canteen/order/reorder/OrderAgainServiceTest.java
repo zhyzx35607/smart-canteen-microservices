@@ -2,6 +2,7 @@ package com.canteen.order.reorder;
 
 import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.Result;
+import com.canteen.common.result.ResultCode;
 import com.canteen.order.entity.Order;
 import com.canteen.order.entity.OrderItem;
 import com.canteen.order.feign.MenuDishClient;
@@ -13,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -240,11 +243,80 @@ class OrderAgainServiceTest {
     }
 
     @Test
-    @DisplayName("复购预览不能读取其他账号的历史订单")
-    void previewHidesAnOrderOwnedByAnotherAccount() {
-        when(orderMapper.selectOne(any())).thenReturn(null);
+    @DisplayName("已删除菜品保留订单快照且无法复购")
+    void previewUsesOrderSnapshotForDeletedDish() {
+        stubHistoricalDish(11L, "过往菜单菜品");
+        when(menuDishClient.getDish(11L)).thenReturn(Result.fail(ResultCode.MENU_DISH_NOT_FOUND));
 
-        assertThrows(BusinessException.class, () -> service().previewOrderAgain(42L, 91L));
-        verifyNoInteractions(orderItemMapper, menuDishClient, menuInventoryClient);
+        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
+
+        assertEquals("过往菜单菜品", item.getDishName());
+        assertEquals(1800, item.getOriginalPriceCents());
+        assertEquals(2, item.getOriginalQuantity());
+        assertNull(item.getCurrentPriceCents());
+        assertFalse(item.getPriceChanged());
+        assertFalse(item.getAvailable());
+        assertEquals("DISCONTINUED", item.getAvailabilityStatus());
+        assertEquals("菜品已下架或已删除", item.getReason());
+        assertEquals(0, item.getStockLeft());
+        assertEquals(0, item.getSelectedQuantity());
+        verifyNoInteractions(menuInventoryClient);
+    }
+
+    @ParameterizedTest(name = "{3}")
+    @CsvSource({
+            "3, true, NOT_ON_SALE, 菜品已不属于原窗口",
+            "2, false, OUT_OF_SUPPLY_WINDOW, 当前不在供应时段"
+    })
+    @DisplayName("有库存的菜品也必须属于原窗口且在供应时段内")
+    void previewBlocksDishAfterWindowChangeOrOutsideSupplyHours(long merchantId, boolean inSupplyWindow,
+                                                               String status, String reason) {
+        stubHistoricalDish(11L, "白切鸡");
+        var dish = new MenuDishClient.DishInfo();
+        dish.setId(11L);
+        dish.setMerchantId(merchantId);
+        dish.setPriceCents(1800);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
+        var inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setOnTodayMenu(true);
+        inventory.setStockLeft(5);
+        inventory.setSoldOut(false);
+        inventory.setAvailable(inSupplyWindow);
+        when(menuInventoryClient.getInventory(11L)).thenReturn(Result.success(inventory));
+
+        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
+
+        assertFalse(item.getAvailable());
+        assertEquals(status, item.getAvailabilityStatus());
+        assertEquals(reason, item.getReason());
+        assertEquals(5, item.getStockLeft());
+        assertEquals(0, item.getSelectedQuantity());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0L, -1L})
+    @DisplayName("复购预览拒绝缺失或无效的账号标识")
+    void previewRejectsInvalidUserBeforeQueryingOrders(Long userId) {
+        var forbidden = assertThrows(BusinessException.class, () -> service().previewOrderAgain(userId, 91L));
+
+        assertEquals(ResultCode.GATEWAY_AUTH_FAILED.getCode(), forbidden.getCode());
+        verifyNoInteractions(orderMapper, orderItemMapper, menuDishClient, menuInventoryClient);
+    }
+
+    private void stubHistoricalDish(long dishId, String dishName) {
+        var order = new Order();
+        order.setId(91L);
+        order.setUserId(42L);
+        order.setMerchantId(2L);
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        var ordered = new OrderItem();
+        ordered.setId(8L);
+        ordered.setDishId(dishId);
+        ordered.setDishNameSnapshot(dishName);
+        ordered.setUnitPrice(1800);
+        ordered.setQuantity(2);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(ordered));
     }
 }

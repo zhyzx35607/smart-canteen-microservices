@@ -4,14 +4,17 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
   const state = { review: null, added: [], failed: [] };
   const itemKey = item => item.sourceOrderItemId ?? item.dishId;
   const money = cents => `¥${(Number(cents || 0) / 100).toFixed(2)}`;
+  let reviewRequestVersion = 0;
 
   async function openReview(orderId) {
+    const request = ++reviewRequestVersion;
     if (!hasUser()) {
       window.showLogin?.();
       toast("登录后可从历史订单再次选购", "er");
       return;
     }
     const result = await api(`/api/order/orders/${Number(orderId)}/again`);
+    if (request !== reviewRequestVersion) return;
     if (result.code !== 0) {
       toast(result.message || "无法读取当前菜单", "er");
       return;
@@ -52,6 +55,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       const currentPrice = Number(item.currentPriceCents);
       const hasOriginalPrice = Number.isFinite(originalPrice) && originalPrice > 0;
       const hasCurrentPrice = Number.isFinite(currentPrice) && currentPrice > 0;
+      const lineTotal = currentPrice * (item.removed ? 0 : Number(item.selectedQuantity) || 0);
       const priceChanged = item.priceChanged === true
         || (hasOriginalPrice && hasCurrentPrice && originalPrice !== currentPrice);
       const priceLabel = hasCurrentPrice ? `当前价 ${money(currentPrice)} / 份` : "当前价格暂不可用";
@@ -65,6 +69,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       const reviewMessage = item.reviewMessage ? `<small class="order-again-review-notice">${escapeText(item.reviewMessage)}</small>` : "";
       return `<div class="order-again-line ${blocked ? "unavailable" : ""}" data-again-item="${key}" data-again-dish="${Number(item.dishId)}">
         <div class="order-again-item-info"><strong>${escapeText(item.dishName || "菜品")}</strong>${priceChangeLabel}${specificationLabel}
+          <small class="order-again-subtotal" data-again-subtotal>当前小计 ${money(lineTotal)}</small>
           <small>${escapeText(reason)}${item.available === true && item.selectedQuantity < Number(item.originalQuantity) ? ` · 原订单 ${Number(item.originalQuantity)} 份，当前最多还能加 ${max} 份${Number(getCart()[item.dishId] || 0) ? `（购物车已有 ${Number(getCart()[item.dishId])} 份）` : ""}` : ""}</small>${reviewMessage}${removedLabel}
         </div>
         <div class="order-again-quantity"><button type="button" data-again-step="-1" data-again-line="${key}" aria-label="减少${escapeText(item.dishName || "菜品")}数量" ${blocked || item.selectedQuantity <= 0 ? "disabled" : ""}>−</button>
@@ -101,6 +106,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       confirm.disabled = state.added.length > 0 || !state.review.items.some(entry => !entry.removed && entry.selectedQuantity > 0);
       const line = root.querySelector(`[data-again-item="${Number(lineId)}"]`);
       line.querySelector("[data-again-qty]").value = String(item.selectedQuantity);
+      line.querySelector("[data-again-subtotal]").textContent = `当前小计 ${money(Number(item.currentPriceCents || 0) * (item.removed ? 0 : item.selectedQuantity))}`;
       line.querySelector('[data-again-step="-1"]').disabled = item.selectedQuantity <= 0;
       const remove = line.querySelector('[data-again-remove]');
       remove.disabled = item.removed;
@@ -228,6 +234,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
   }
 
   function closeReview() {
+    ++reviewRequestVersion;
     state.review = null;
     state.added = [];
     state.failed = [];

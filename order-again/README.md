@@ -27,7 +27,7 @@
 在仓库根目录执行：
 
 ```bash
-bash scripts/smoke-order-again.sh
+bash scripts/smoke_reorder.sh --local-demo
 ```
 
 脚本启动隔离的 MySQL、Redis、Nacos、RocketMQ、五个 Java 服务和浏览器测试，验证列表与详情入口、历史菜品预览、价格变化和售罄提示、加入购物车及提交新订单。需要 Docker Compose、JDK 17、Maven、Node.js 22 和 Playwright Chromium；正常退出或失败时都会停止本次启动的进程，并运行 `docker compose down --remove-orphans -v` 清理测试容器与卷。
