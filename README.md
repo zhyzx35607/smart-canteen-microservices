@@ -417,6 +417,8 @@ MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://loca
 bash scripts/smoke-menu-allergens.sh
 ```
 
+如需快速验证菜单接口，可运行 `bash scripts/smoke_allergen_menu_filter.sh`。脚本会启动同一套隔离的本地样例服务，通过真实 HTTP 请求检查过敏原命中菜品被排除、未命中菜品仍保留，以及无匹配结果时返回空菜单。退出时也会清理本次启动的 Compose 容器和卷。
+
 需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium；脚本会在本地构建服务并安装前端依赖。它使用独立的随机端口、数据库和临时配置，不连接共享演示数据库。已有的 `scripts/smoke-dietary-menu.sh` 仍可运行，覆盖忌口偏好、未知声明和完整下单取餐流程。
 
 本机已有 Nacos 和 RocketMQ 时，也可复用它们以减少容器启动开销：设置 `DIETARY_NACOS_ADDR` 与 `DIETARY_ROCKETMQ_NAMESRV`（仅填地址和端口）。脚本只会读取并比对现有 `common.yaml`，内容不一致时会停止，不覆盖共享配置；MySQL、Redis 和验收数据仍在本次隔离的 Compose 环境中。使用本地快速开始中列出的默认端口时：

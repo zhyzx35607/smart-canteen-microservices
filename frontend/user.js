@@ -44,6 +44,8 @@ let groupCart = null;
 let groupCartCode = "";
 let groupCartOwnerId = null;
 let groupCartMenu = [];
+let groupCartMenuLoaded = false;
+let groupCartMenuErrorMessage = "";
 let groupCartSlots = [];
 let groupCartHours = null;
 let groupCartSelectedPickupWindow = "";
@@ -252,6 +254,7 @@ function saveDinerPreferences() {
   localStorage.setItem(PREFERENCE_STORAGE_KEY, JSON.stringify(dinerPreferences));
   applyDinerPreferences();
   renderDishes();
+  renderGroupCart();
   loadDishes();
 }
 
@@ -264,6 +267,7 @@ function saveProfilePreferences() {
   localStorage.setItem(PREFERENCE_STORAGE_KEY, JSON.stringify(dinerPreferences));
   applyDinerPreferences();
   renderDishes();
+  renderGroupCart();
   loadDishes();
   toast("饮食偏好已保存到此设备");
 }
@@ -308,6 +312,12 @@ function allergenBadges(dish) {
   return allergens.length
     ? allergens.map(value => `<span class="diet-badge allergen-badge">含${escapeHtml(value)}</span>`).join("")
     : '<span class="diet-badge declared-none">已声明未标注过敏原</span>';
+}
+
+function allergenLabelText(dish) {
+  const allergens = splitAllergens(dish?.allergens);
+  if (!allergenInfoProvided(dish)) return "过敏原信息未提供";
+  return allergens.length ? `含${allergens.join("、")}` : "已声明未标注过敏原";
 }
 
 function dietaryBadges(dish) {
@@ -599,7 +609,15 @@ function renderGroupCart() {
   const activeItems = members.filter(member => member.status === "ACTIVE")
     .flatMap(member => Array.isArray(member.items) ? member.items : []);
   const totalItems = activeItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-  const availableDishes = groupCartMenu.filter(dish => dish && Number(dish.dishId) > 0 && isDishAvailable(dish));
+  const menuDishes = groupCartMenu.filter(dish => dish && Number(dish.dishId) > 0);
+  const currentlyAvailableDishes = menuDishes.filter(isDishAvailable);
+  const excludedAllergens = dinerPreferences.excludedAllergens;
+  const availableDishes = currentlyAvailableDishes.filter(dish => {
+    const allergens = splitAllergens(dish.allergens);
+    const unknownAllergens = !allergenInfoProvided(dish);
+    return !excludedAllergens.some(allergen => includesAny(allergens, ALLERGEN_ALIASES[allergen] || [allergen]))
+      && (!unknownAllergens || !excludedAllergens.length || dinerPreferences.includeUnknownAllergens);
+  });
   const currentSlots = Array.isArray(groupCartSlots) ? groupCartSlots : [];
   const availableSlots = currentSlots.filter(slot => Number(slot.remaining) > 0);
   if (!availableSlots.some(slot => groupCartSlotValue(slot) === groupCartSelectedPickupWindow)) {
@@ -612,7 +630,15 @@ function renderGroupCart() {
       : windowCanAcceptOrders(groupCartHours)
         ? "窗口营业中，可提交订单。"
         : groupCartHours.status === "PAUSED" ? "窗口临时暂停接单。" : "窗口当前未营业或暂不接单。";
-  const menuMessage = groupCartResourceMessage || (!groupCartMenu.length ? "今日菜单暂不可用，稍后刷新重试。" : "");
+  const menuMessage = !groupCartMenuLoaded
+    ? groupCartMenuErrorMessage || "今日菜单暂不可用，稍后刷新重试。"
+    : !menuDishes.length
+      ? "今日菜单暂无菜品。"
+      : !currentlyAvailableDishes.length
+        ? "今日暂无当前可售菜品。"
+        : !availableDishes.length
+          ? "没有符合当前过敏原筛选条件的可售菜品。"
+          : "";
   const memberMarkup = members.map(member => {
     const ownMember = String(member.userId) === currentUserId;
     const active = member.status === "ACTIVE";
@@ -624,9 +650,14 @@ function renderGroupCart() {
       const itemId = Number(item.id);
       const safeItemId = Number.isSafeInteger(itemId) && itemId > 0 ? itemId : 0;
       const note = String(item.note || "");
+      const menuDish = groupCartMenu.find(dish => Number(dish?.dishId) === Number(item.dishId));
+      const allergenMarkup = menuDish
+        ? `<div><small>当前菜单的过敏原声明</small><div class="diet-badges">${allergenBadges(menuDish)}</div></div>`
+        : '<small>过敏原信息无法核实（当前菜单中未找到该菜品）</small>';
       return `<div class="group-cart-item">
         <strong>${escapeHtml(item.dishName || `菜品 #${item.dishId}`)} × ${Number(item.quantity) || 0}</strong>
         <strong>¥${groupCartMoney(item.lineTotalCents)}</strong>
+        ${allergenMarkup}
         ${editableItem && safeItemId ? `<label for="group-cart-qty-${safeItemId}">数量（1–100）</label>
           <input id="group-cart-qty-${safeItemId}" type="number" min="1" max="100" value="${Number(item.quantity) || 1}" aria-label="${escapeHtml(item.dishName || "菜品")}数量" ${groupCartBusy ? "disabled" : ""}>
           <label for="group-cart-note-${safeItemId}">备注</label>
@@ -643,7 +674,7 @@ function renderGroupCart() {
   }).join("");
   const dishOptions = availableDishes.map(dish => {
     const dishId = Number(dish.dishId);
-    return `<option value="${dishId}">${escapeHtml(dish.dishName || `菜品 #${dishId}`)} · ¥${groupCartMoney(dish.priceCents)} · 库存 ${Math.max(0, Number(dish.stockLeft || 0))}</option>`;
+    return `<option value="${dishId}">${escapeHtml(dish.dishName || `菜品 #${dishId}`)} · ¥${groupCartMoney(dish.priceCents)} · 库存 ${Math.max(0, Number(dish.stockLeft || 0))} · ${escapeHtml(allergenLabelText(dish))}</option>`;
   }).join("");
   const slotOptions = currentSlots.map(slot => {
     const value = groupCartSlotValue(slot);
@@ -716,12 +747,16 @@ async function loadGroupCartResources(cart = groupCart) {
     api(`/api/menu/merchants/${encodeURIComponent(merchantId)}/window-hours`)
   ]);
   if (request !== groupCartResourceVersion || groupCart?.code !== code || groupCartUserId() !== groupCartOwnerId) return null;
-  groupCartMenu = menuResult?.code === 0 && Array.isArray(menuResult.data?.items) ? menuResult.data.items : [];
+  groupCartMenuLoaded = menuResult?.code === 0 && Array.isArray(menuResult.data?.items);
+  groupCartMenu = groupCartMenuLoaded ? menuResult.data.items : [];
+  groupCartMenuErrorMessage = groupCartMenuLoaded
+    ? ""
+    : menuResult?.message || "今日菜单暂不可用，稍后刷新重试。";
   groupCartSlots = slotsResult?.code === 0 && Array.isArray(slotsResult.data?.slots) ? slotsResult.data.slots : [];
   groupCartHours = hoursResult?.code === 0 && hoursResult.data
     ? hoursResult.data
     : { status: "CLOSED", acceptingOrders: false, errorMessage: hoursResult?.message || "请稍后刷新重试" };
-  groupCartResourceMessage = menuResult?.code === 0 ? "" : menuResult?.message || "今日菜单暂不可用";
+  groupCartResourceMessage = groupCartMenuLoaded ? "" : groupCartMenuErrorMessage;
   if (slotsResult?.code !== 0) groupCartResourceMessage ||= slotsResult?.message || "取餐时段暂不可用";
   if (hoursResult?.code !== 0) groupCartResourceMessage ||= hoursResult?.message || "营业状态暂不可用";
   const available = groupCartSlots.filter(slot => Number(slot.remaining) > 0);
@@ -739,6 +774,8 @@ function clearGroupCartMemory() {
   groupCartCode = "";
   groupCartOwnerId = null;
   groupCartMenu = [];
+  groupCartMenuLoaded = false;
+  groupCartMenuErrorMessage = "";
   groupCartSlots = [];
   groupCartHours = null;
   groupCartSelectedPickupWindow = "";
@@ -985,6 +1022,8 @@ function groupCartLeave() {
     groupCart = null;
     groupCartCode = "";
     groupCartMenu = [];
+    groupCartMenuLoaded = false;
+    groupCartMenuErrorMessage = "";
     groupCartSlots = [];
     groupCartHours = null;
     groupCartSelectedPickupWindow = "";
