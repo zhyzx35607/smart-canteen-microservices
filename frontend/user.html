@@ -41,6 +41,7 @@
 .pickup-code-card .pickup-copy:hover{border-color:var(--p);color:var(--p)}
 .merchant-label-notice{margin:.65rem 0;padding:.65rem .8rem;border:1px solid #e5c77a;border-radius:8px;background:#fff8df;color:#684f13;font-size:.82em;line-height:1.5}
 .cart-review-item{flex-wrap:wrap;gap:.3rem .65rem}
+.cart-review-unit-price{color:var(--tl);font-size:.82em}
 .cart-review-declarations{flex:1 0 100%;color:var(--tl);font-size:.78em;line-height:1.45}
 .cart-review-nutrition{flex:1 0 100%;color:#37634c;font-size:.78em;line-height:1.45}
 .cart-nutrition{margin-top:12px;padding:12px;border:1px solid #cde4d3;border-radius:var(--rs);background:#f3fbf5}
@@ -162,6 +163,8 @@
           <label><input type="checkbox" data-dietary-filter="vegan"> 纯素</label>
           <label><input type="checkbox" data-dietary-filter="gluten-free"> 无麸质</label>
           <label><input type="checkbox" data-dietary-filter="dairy-free"> 无乳制品</label>
+          <label for="price-limit">价格不超过</label>
+          <input id="price-limit" type="number" min="0" step="0.01" placeholder="元" aria-label="单价上限（元）">
           <label for="calorie-limit">热量不超过</label>
           <input id="calorie-limit" type="number" min="0" step="50" placeholder="千卡" aria-label="热量上限（千卡）">
           <label for="protein-min">蛋白质至少</label>
@@ -181,7 +184,7 @@
         <div><strong>预约取餐时段</strong><p id="pickup-window-date">正在查看余量…</p></div>
         <select id="pickup-window" aria-label="选择取餐时段" disabled><option>正在加载时段…</option></select>
       </div>
-      <div class="ctt"><span>合计</span><span style="color:var(--p)">¥<span id="cart-total">0.00</span></span></div>
+      <div class="ctt"><span>预计合计</span><span style="color:var(--p)">¥<span id="cart-total">0.00</span></span></div>
       <p id="window-hours-cart-notice" class="window-hours-cart-notice" role="status" aria-live="polite" hidden></p>
       <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
         <button id="checkout" class="bt bt-p bt-bl" onclick="placeOrder()" style="flex:1">📦 立即下单</button>

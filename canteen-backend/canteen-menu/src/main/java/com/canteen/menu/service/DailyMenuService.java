@@ -104,6 +104,11 @@ public class DailyMenuService {
 
     public DailyMenuVO getTodayMenu(Long merchantId, String dietaryTags, String excludedAllergens,
                                     boolean includeUnknownAllergens) {
+        return getTodayMenu(merchantId, dietaryTags, excludedAllergens, includeUnknownAllergens, null);
+    }
+
+    public DailyMenuVO getTodayMenu(Long merchantId, String dietaryTags, String excludedAllergens,
+                                    boolean includeUnknownAllergens, Integer maxPriceCents) {
         LocalDate today = LocalDate.now(clock);
         DailyMenu menu = dailyMenuMapper.selectOne(
                 new LambdaQueryWrapper<DailyMenu>()
@@ -115,8 +120,10 @@ public class DailyMenuService {
         DailyMenuVO result = getMenuDetail(menu.getId());
         Set<String> requiredTags = parseLabels(dietaryTags);
         Set<String> excluded = parseLabels(excludedAllergens);
-        if (!requiredTags.isEmpty() || !excluded.isEmpty()) {
+        if (maxPriceCents != null || !requiredTags.isEmpty() || !excluded.isEmpty()) {
             result.setItems(result.getItems().stream().filter(item -> {
+                if (maxPriceCents != null
+                        && (item.getPriceCents() == null || item.getPriceCents() > maxPriceCents)) return false;
                 // An allergen-filtered result is a list the diner can act on now. Keep
                 // sold-out, delisted, and out-of-window dishes out of that result.
                 if (!excluded.isEmpty() && !Boolean.TRUE.equals(item.getAvailable())) return false;
@@ -208,7 +215,11 @@ public class DailyMenuService {
             DailyMenuVO.MenuItemVO itemVO = new DailyMenuVO.MenuItemVO();
             itemVO.setDishId(item.getDishId());
             itemVO.setDishName(dish != null ? dish.getName() : "");
-            itemVO.setPriceCents(dish != null ? dish.getPriceCents() : 0);
+            if (dish == null) {
+                itemVO.setPriceCents(0);
+            } else {
+                itemVO.setPriceCents(dish.getPriceCents());
+            }
             if (dish != null) {
                 itemVO.setIngredients(dish.getIngredients());
                 itemVO.setAllergens(dish.getAllergens());

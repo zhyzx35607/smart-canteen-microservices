@@ -28,8 +28,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.util.Map;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -233,6 +234,36 @@ class DailyMenuServiceTest {
     }
 
     @Test
+    void maxPriceFilterIncludesBoundaryAndExcludesMoreExpensiveOrUnknownPrices() {
+        DailyMenu menu = new DailyMenu();
+        menu.setId(4L);
+        menu.setMerchantId(1L);
+        menu.setBizDate(LocalDate.now(clock));
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+        when(menuMapper.selectById(4L)).thenReturn(menu);
+        when(merchantMapper.selectById(1L)).thenReturn(new Merchant());
+
+        List<DailyMenuItem> items = new ArrayList<>();
+        for (long dishId = 1; dishId <= 4; dishId++) {
+            DailyMenuItem item = new DailyMenuItem();
+            item.setDishId(dishId);
+            item.setStockLeft(5);
+            items.add(item);
+        }
+        when(itemMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(items);
+
+        when(dishMapper.selectById(1L)).thenReturn(menuDish("Affordable bowl", 800));
+        when(dishMapper.selectById(2L)).thenReturn(menuDish("Boundary bowl", 1000));
+        when(dishMapper.selectById(3L)).thenReturn(menuDish("Over-budget bowl", 1001));
+        when(dishMapper.selectById(4L)).thenReturn(menuDish("Unpriced bowl", null));
+
+        var filtered = service.getTodayMenu(1L, null, null, false, 1000);
+
+        assertEquals(List.of("Affordable bowl", "Boundary bowl"), filtered.getItems().stream()
+                .map(item -> item.getDishName()).toList());
+    }
+
+    @Test
     void availabilityFiltersByMerchantDateAndRequestedTimeRangeAndReportsStockStatuses() {
         long merchantId = 7L;
         LocalDate date = LocalDate.of(2026, 12, 15);
@@ -347,6 +378,14 @@ class DailyMenuServiceTest {
         dish.setPriceCents(priceCents);
         dish.setThreshold(threshold);
         dish.setOnShelf(onShelf);
+        return dish;
+    }
+
+    private Dish menuDish(String name, Integer priceCents) {
+        Dish dish = new Dish();
+        dish.setName(name);
+        dish.setPriceCents(priceCents);
+        dish.setOnShelf(1);
         return dish;
     }
 }
