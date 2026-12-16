@@ -63,6 +63,18 @@ class JwtAuthGlobalFilterTest {
     }
 
     @Test
+    @DisplayName("取餐时段容量修改需要认证")
+    void testPickupWindowUpdateRequiresAuthentication() {
+        var exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.put("/api/order/orders/pickup-windows?merchantId=1").build());
+
+        filter.filter(exchange, chain).block();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        verify(chain, never()).filter(any());
+    }
+
+    @Test
     @DisplayName("顾客菜单公开读取仍可匿名访问")
     void testDailyMenuReadPassesWithoutToken() {
         var exchange = MockServerWebExchange.from(
