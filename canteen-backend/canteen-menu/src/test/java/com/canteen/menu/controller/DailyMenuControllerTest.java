@@ -51,32 +51,21 @@ class DailyMenuControllerTest {
         item.setAllergens("peanuts");
         item.setAllergenInfoProvided(true);
         menu.setItems(List.of(item));
-<<<<<<< HEAD
-        when(dailyMenuService.getTodayMenu(12L, "vegetarian", "peanuts", true, 950)).thenReturn(menu);
-=======
-        when(dailyMenuService.getTodayMenu(12L, "vegetarian", "peanuts", true, 3500)).thenReturn(menu);
->>>>>>> origin/ai/auto-20280214-canteen-price-filter
+        when(dailyMenuService.getTodayMenu(12L, "vegetarian", "peanuts", true, 1500)).thenReturn(menu);
 
         mockMvc.perform(get("/daily")
                         .param("merchantId", "12")
                         .param("dietaryTags", "vegetarian")
                         .param("excludedAllergens", "peanuts")
                         .param("includeUnknownAllergens", "true")
-<<<<<<< HEAD
-                        .param("maxPriceCents", "950"))
-=======
-                        .param("maxPriceCents", "3500"))
->>>>>>> origin/ai/auto-20280214-canteen-price-filter
+                        .param("maxPriceCents", "1500"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.items[0].dishId").value(91))
                 .andExpect(jsonPath("$.data.items[0].allergens").value("peanuts"))
                 .andExpect(jsonPath("$.data.items[0].allergenInfoProvided").value(true));
 
-<<<<<<< HEAD
-        verify(dailyMenuService).getTodayMenu(12L, "vegetarian", "peanuts", true, 950);
-=======
-        verify(dailyMenuService).getTodayMenu(12L, "vegetarian", "peanuts", true, 3500);
+        verify(dailyMenuService).getTodayMenu(12L, "vegetarian", "peanuts", true, 1500);
     }
 
     @Test
@@ -97,6 +86,5 @@ class DailyMenuControllerTest {
                 .andExpect(jsonPath("$.code").value(-1));
 
         verifyNoInteractions(dailyMenuService);
->>>>>>> origin/ai/auto-20280214-canteen-price-filter
     }
 }

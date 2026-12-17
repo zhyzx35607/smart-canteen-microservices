@@ -33,12 +33,9 @@ public class DailyMenuController {
             @RequestParam(required = false) String excludedAllergens,
             @RequestParam(defaultValue = "false") boolean includeUnknownAllergens,
             @RequestParam(required = false) Integer maxPriceCents) {
-<<<<<<< HEAD
-=======
         if (maxPriceCents != null && maxPriceCents < 0) {
             throw new BusinessException(-1, "价格上限不能为负数");
         }
->>>>>>> origin/ai/auto-20280214-canteen-price-filter
         return Result.success(dailyMenuService.getTodayMenu(merchantId, dietaryTags, excludedAllergens,
                 includeUnknownAllergens, maxPriceCents));
     }

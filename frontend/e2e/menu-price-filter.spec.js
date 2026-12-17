@@ -6,7 +6,7 @@ test("学生按单价上限筛选真实菜单并核对购物车金额", async ({
   await page.addInitScript(() => localStorage.setItem("canteen-demo-mode", "off"));
   await page.goto("/user.html");
 
-  const priceLimit = page.locator("#price-limit");
+  const priceLimit = page.locator("#menu-max-price");
   const filteredResponsePromise = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.origin === new URL(apiBase).origin
