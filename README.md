@@ -68,7 +68,7 @@ bash scripts/smoke-favorite-dishes.sh
 
 ## 一键验收价格筛选与预计合计
 
-在仓库根目录运行真实服务浏览器验收，验证今日菜单的最高单价筛选，以及购物车行小计和预计合计：
+需安装 Docker Compose、JDK 17、Maven、Python 3、Node.js 22、npm、curl、OpenSSL，并准备好 Playwright Chromium。然后在仓库根目录运行真实服务浏览器验收，验证今日菜单的最高单价筛选，以及多道菜、不同份数的购物车行小计和预计合计：
 
 ```bash
 bash scripts/smoke_menu_price_filter.sh
@@ -1020,7 +1020,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单最高价筛选单元与控制器测试 | 覆盖当前售价上限（含等于上限）及 `maxPriceCents` 请求参数 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单时段可用性真实服务冒烟 | 隔离启动 MySQL、Redis、Nacos 和菜单服务，验证商户/日期筛选、完整时段覆盖、库存状态、无菜单日期及未知商户；需 Docker、Docker Compose、Maven、Java 和本地镜像/网络可用 | `bash scripts/smoke_menu_availability.sh` |
-| 菜单价格筛选与购物车预计合计真实服务冒烟 | 隔离启动真实服务，验证多个价格上限的边界筛选，并通过浏览器核对购物车小计和预计合计；需 Docker Compose、JDK 17、Maven、Python 3、Node.js 和 Playwright | `bash scripts/smoke_menu_price_filter.sh` |
+| 菜单价格筛选与购物车预计合计真实服务冒烟 | 隔离启动真实服务，验证多个价格上限的边界筛选，并通过浏览器核对多道菜与不同份数的购物车小计和预计合计；需 Docker Compose、JDK 17、Maven、Python 3、Node.js 22、npm、curl、OpenSSL 和 Playwright Chromium | `bash scripts/smoke_menu_price_filter.sh` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |

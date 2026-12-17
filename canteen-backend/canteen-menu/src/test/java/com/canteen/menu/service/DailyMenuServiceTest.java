@@ -276,7 +276,7 @@ class DailyMenuServiceTest {
         when(merchantMapper.selectById(1L)).thenReturn(new Merchant());
 
         List<DailyMenuItem> items = new ArrayList<>();
-        for (long dishId = 1; dishId <= 4; dishId++) {
+        for (long dishId = 1; dishId <= 5; dishId++) {
             DailyMenuItem item = new DailyMenuItem();
             item.setDishId(dishId);
             item.setStockLeft(5);
@@ -288,6 +288,7 @@ class DailyMenuServiceTest {
         when(dishMapper.selectById(2L)).thenReturn(menuDish("Boundary bowl", 1000));
         when(dishMapper.selectById(3L)).thenReturn(menuDish("Over-budget bowl", 1001));
         when(dishMapper.selectById(4L)).thenReturn(menuDish("Unpriced bowl", null));
+        when(dishMapper.selectById(5L)).thenReturn(null);
 
         var filtered = service.getTodayMenu(1L, null, null, false, 1000);
 

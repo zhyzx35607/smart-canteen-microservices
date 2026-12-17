@@ -216,7 +216,7 @@ public class DailyMenuService {
             itemVO.setDishId(item.getDishId());
             itemVO.setDishName(dish != null ? dish.getName() : "");
             if (dish == null) {
-                itemVO.setPriceCents(0);
+                itemVO.setPriceCents(null);
             } else {
                 itemVO.setPriceCents(dish.getPriceCents());
             }
