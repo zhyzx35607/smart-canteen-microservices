@@ -1166,9 +1166,11 @@ async function loadDishes(options = {}) {
   });
   const dietaryTags = options.allDishes ? [] : [...document.querySelectorAll("[data-dietary-filter]:checked")].map(input => input.dataset.dietaryFilter);
   const excludedAllergens = options.allDishes ? [] : selectedAllergens("[data-allergen-filter]", "custom-allergen-filter");
+  const spiceLevelMaxValue = options.allDishes ? "" : document.getElementById("spice-level-max").value;
   if (dietaryTags.length) filterParams.set("dietaryTags", dietaryTags.join(","));
   if (excludedAllergens.length) filterParams.set("excludedAllergens", excludedAllergens.join(","));
-  const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0;
+  if (spiceLevelMaxValue !== "") filterParams.set("maxSpiceLevel", spiceLevelMaxValue);
+  const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0 || spiceLevelMaxValue !== "";
   var d = await api("/api/menu/daily?" + filterParams.toString());
   if (request !== menuVersion) return null;
   if (d.code !== 0) {
@@ -1810,7 +1812,7 @@ document.addEventListener("favorite-dishes:updated", () => {
 });
 document.getElementById("dish-search").addEventListener("input", renderDishes);
 document.getElementById("dish-available").addEventListener("change", renderDishes);
-document.getElementById("spice-level-max").addEventListener("change", renderDishes);
+document.getElementById("spice-level-max").addEventListener("change", () => loadDishes());
 document.getElementById("order-history-filters").addEventListener("submit", event => {
   event.preventDefault();
   orderPage = 1;

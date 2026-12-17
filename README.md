@@ -417,6 +417,8 @@ MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://loca
 
 商家在「菜品管理」新增或编辑菜品时可选择辣度：0 不辣、1 微辣、2 中辣、3 重辣。顾客在「今日菜单」设置最高辣度，默认不限制；选择等级后，只显示已标注且辣度不高于该等级的菜品。此筛选可与素食等饮食偏好及过敏原筛选同时使用，各项条件同时生效。未维护辣度的旧菜品不会被视为不辣，未限制时仍可见，设置最高辣度后则不显示。
 
+组合筛选的真实服务浏览器验收可运行 `python scripts/smoke_menu_dietary_filter.py`，脚本会验证商家维护辣度、顾客组合使用素食/辣度/过敏原条件，以及无匹配菜品时的提示。
+
 真实前后端链路由 `frontend/merchant.html`、`frontend/merchant.js` 的菜品表单开始，经 `/api/menu/dishes` 保存到 `canteen-menu`；学生页 `frontend/user.html`、`frontend/user.js` 请求 `/api/menu/daily` 并按所选过敏原及饮食偏好筛选今日菜品。订单记录展示服务端保存的下单时声明快照。接口和实现位置见 [`menu-allergens/README.md`](menu-allergens/README.md)；三道烟测示例菜见 [`dietary-menu/示例菜单.json`](dietary-menu/示例菜单.json)。真实服务冒烟脚本会启动隔离的本地基础设施、Java 服务及 Playwright 浏览器，验证不同标签菜品的筛选、详情提示、加入购物车和下单，并在退出时移除它启动的 Compose 容器和卷：
 
 ```bash
@@ -1004,6 +1006,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
+| 素食、辣度与过敏原组合筛选真实服务冒烟 | 验证商家维护辣度、顾客组合筛选及无匹配菜品时的提示 | `python scripts/smoke_menu_dietary_filter.py` |
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证价格变化、售罄、下架和不在当日菜单的菜品，确认预览与加购不创建订单，并在原结账流程创建未支付的新订单 | `bash scripts/smoke_reorder.sh --local-demo` |

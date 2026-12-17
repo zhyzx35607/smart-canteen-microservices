@@ -36,10 +36,11 @@ curl --get 'http://localhost:8080/api/menu/daily' \
   --data-urlencode 'merchantId=1' \
   --data-urlencode 'dietaryTags=vegetarian' \
   --data-urlencode 'excludedAllergens=花生,芝麻' \
-  --data-urlencode 'includeUnknownAllergens=false'
+  --data-urlencode 'includeUnknownAllergens=false' \
+  --data-urlencode 'maxSpiceLevel=2'
 ```
 
-`dietaryTags` 可传 `vegetarian`、`vegan`、`gluten-free`、`dairy-free` 中的一项或多项，多个值用逗号分隔；服务端会按菜品已声明标签匹配。菜单卡片、详情和购物车会继续展示配料、过敏原声明状态和饮食标签。符合筛选的菜品可直接加入购物车并按原流程结算；服务端仍负责最终售卖状态、库存和下单校验。
+`dietaryTags` 可传 `vegetarian`、`vegan`、`gluten-free`、`dairy-free` 中的一项或多项，多个值用逗号分隔。服务端会按菜品已声明标签匹配。`maxSpiceLevel` 可选，取值为 0 到 3。设置后仅返回已标注且辣度不高于该值的菜品，未标注辣度的菜品不会出现在结果中。菜单卡片、详情和购物车会继续展示配料、过敏原声明状态和饮食标签。符合筛选的菜品可直接加入购物车并按原流程结算。服务端仍负责最终售卖状态、库存和下单校验。
 
 商家声明不代表没有未列出的过敏原，也不能保证避免厨房交叉接触。筛选用于帮助点餐前查看已提供的信息，不构成医疗保证。
 

@@ -31,12 +31,13 @@ async function login(page, account) {
   await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
 }
 
-function menuResponse(page, { dietaryTags, excludedAllergens }) {
+function menuResponse(page, { dietaryTags, excludedAllergens, maxSpiceLevel = null }) {
   return page.waitForResponse(response => {
     if (!response.url().includes("/api/menu/daily?")) return false;
     const query = new URL(response.url()).searchParams;
     return query.get("dietaryTags") === dietaryTags
       && query.get("excludedAllergens") === excludedAllergens
+      && query.get("maxSpiceLevel") === maxSpiceLevel
       && query.get("includeUnknownAllergens") === "false";
   });
 }
@@ -180,7 +181,9 @@ test("顾客菜单组合筛选素食、辣度和过敏原", async ({ browser, re
     expect(vegetarianMenu.code).toBe(0);
 
     await dinerPage.locator("#spice-level-max").selectOption("1");
-    const combinedResponse = menuResponse(dinerPage, { dietaryTags: "vegetarian", excludedAllergens: "花生" });
+    const combinedResponse = menuResponse(dinerPage, {
+      dietaryTags: "vegetarian", excludedAllergens: "花生", maxSpiceLevel: "1"
+    });
     await dinerPage.locator('[data-allergen-filter="花生"]').check();
     const combinedMenu = await (await combinedResponse).json();
     expect(combinedMenu.code).toBe(0);
@@ -193,7 +196,13 @@ test("顾客菜单组合筛选素食、辣度和过敏原", async ({ browser, re
     await expect(dinerPage.locator("#dish-grid .dc").filter({ hasText: dishes.find(dish => dish.key === "meat").name })).toHaveCount(0);
     await expect(dinerPage.locator("#dish-grid .dc").filter({ hasText: dishes.find(dish => dish.key === "peanut").name })).toHaveCount(0);
 
+    const noMatchResponse = menuResponse(dinerPage, {
+      dietaryTags: "vegetarian", excludedAllergens: "花生", maxSpiceLevel: "0"
+    });
     await dinerPage.locator("#spice-level-max").selectOption("0");
+    const noMatchMenu = await (await noMatchResponse).json();
+    expect(noMatchMenu.code).toBe(0);
+    expect(noMatchMenu.data.items).toHaveLength(0);
     await expect(dinerPage.locator("#dish-grid .em")).toContainText("没有符合“辣度不超过 0 不辣”及其他筛选条件的菜品");
   } finally {
     await merchantContext?.close().catch(() => {});

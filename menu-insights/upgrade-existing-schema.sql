@@ -16,6 +16,7 @@ SET @menu_insights_columns = (
         UNION ALL SELECT 'ingredients', 'VARCHAR(2000) DEFAULT NULL'
         UNION ALL SELECT 'protein_grams', 'INT DEFAULT NULL'
         UNION ALL SELECT 'sodium_mg', 'INT DEFAULT NULL'
+        UNION ALL SELECT 'spice_level', 'TINYINT DEFAULT NULL'
         UNION ALL SELECT 'sugar_grams', 'INT DEFAULT NULL'
     ) AS needed
     LEFT JOIN information_schema.columns existing
