@@ -1525,7 +1525,7 @@ function updateEstimates(counter, estimates, supersedes) {
 }
 
 async function loadEstimates() {
-  const involved = new Set(activeOrders.filter(order => ["PAID", "PREPARING"].includes(order.status)).map(order => order.counterId));
+  const involved = new Set(activeOrders.filter(order => ["READY_FOR_PICKUP", "WAITING_PICKUP"].includes(order.status)).map(order => order.counterId));
   await Promise.all([...involved].map(async counter => {
     const now = Date.now();
     const response = await api(`/api/pickup/queues/${encodeURIComponent(counter)}/eta`);
@@ -1536,8 +1536,36 @@ async function loadEstimates() {
 function renderCountdowns() {
   document.querySelectorAll("[data-eta-order]").forEach(element => {
     const deadline = eta.get(element.dataset.counter)?.deadlines.get(element.dataset.etaOrder);
-    element.textContent = "预计等待 " + formatEta(deadline);
+    const estimatedTime = Number.isFinite(deadline)
+      ? `<strong>预计可取餐时间 ${escapeHtml(formatOrderTimestamp(deadline).slice(5))}</strong> · `
+      : "";
+    element.innerHTML = estimatedTime + `预计等待 ${escapeHtml(formatEta(deadline))}`;
   });
+}
+
+function formatOrderTimestamp(value) {
+  if (value == null || value === "") return "";
+  const timestamp = typeof value === "number" ? value : Date.parse(String(value));
+  if (!Number.isFinite(timestamp)) return String(value).replace("T", " ").slice(0, 16);
+  const date = new Date(timestamp);
+  const pad = number => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function renderOrderStatusTimes(order) {
+  const transitions = [
+    ["已下单", order.placedAt],
+    ["已支付", order.paidAt],
+    ["制作中", order.acceptedAt],
+    ["可取餐", order.readyAt],
+    ["已领取", order.pickedAt],
+    ["已取消", order.canceledAt]
+  ].filter(([, timestamp]) => timestamp != null && timestamp !== "");
+  if (!transitions.length) return "";
+  const times = transitions.map(([label, timestamp]) =>
+    `${escapeHtml(label)} ${escapeHtml(formatOrderTimestamp(timestamp))}`
+  ).join(" · ");
+  return `<p class="order-status-times"><strong>状态时间</strong> ${times}</p>`;
 }
 
 function renderOrderItems(o) {
@@ -1582,7 +1610,7 @@ function showOrderConfirmation(order) {
     : "";
   panel.innerHTML = '<h3>预约已确认 · 订单 #' + Number(order.id) + '</h3>'
     + '<p>取餐时段 ' + escapeHtml(pickupWindow) + ' · ' + escapeHtml(order.counterId || "窗口待确认") + '</p>'
-    + renderStudentOrderProgress(order.status) + renderStudentPickupCode(order, escapeHtml) + '<div class="confirmation-actions">' + paymentAction
+    + renderStudentOrderProgress(order.status) + renderOrderStatusTimes(order) + renderStudentPickupCode(order, escapeHtml) + '<div class="confirmation-actions">' + paymentAction
     + '<button class="bt bt-o bt-sm" type="button" onclick="hideOrderConfirmation()">收起</button></div>';
   panel.classList.remove("hidden");
 }
@@ -1606,11 +1634,12 @@ function renderOrders(os) {
   div.innerHTML = os.map(function (o) {
     var html = '<div class="oc"><div class="oh"><span><span class="oi">#' + Number(o.id) + '</span> <span class="os s-' + escapeHtml(o.status) + '">' + escapeHtml(studentStatusLabel(o.status, statusLabel)) + '</span></span><span style="font-weight:700;color:var(--p)">¥' + (o.totalCents / 100).toFixed(2) + '</span></div>';
     html += renderStudentOrderProgress(o.status);
+    html += renderOrderStatusTimes(o);
     html += '<div class="od">';
     if (o.pickupWindow) html += '预约时段：<strong>' + escapeHtml(o.pickupWindow.replace("-", "–")) + '</strong> · ';
     html += '窗口：' + escapeHtml(o.counterId || "—") + '</div>';
     html += renderStudentPickupCode(o, escapeHtml);
-    if (["PAID", "PREPARING"].includes(o.status)) {
+    if (["READY_FOR_PICKUP", "WAITING_PICKUP"].includes(o.status)) {
       html += `<p data-eta-order="${Number(o.id)}" data-counter="${escapeHtml(o.counterId)}"></p>`;
     }
     html += renderOrderItems(o);
@@ -1632,7 +1661,7 @@ function renderOrderDetails(order) {
   const pickupWindow = order.pickupWindow ? `<p>预约取餐时段：${escapeHtml(order.pickupWindow.replace("-", "–"))}</p>` : "";
   const cancelReason = order.cancelReason ? `<p>关闭原因：${escapeHtml(order.cancelReason)}</p>` : "";
   content.innerHTML = `<div class="order-detail-header"><div><h2 id="order-detail-title">订单 #${Number(order.id)}</h2><p class="order-detail-date">${escapeHtml(placedAt)}</p></div><button id="order-detail-close" class="bt bt-o bt-sm" type="button" onclick="closeOrderDetails()">关闭</button></div>
-    <p>订单状态：<strong>${escapeHtml(studentStatusLabel(order.status, statusLabel))}</strong></p>${renderStudentOrderProgress(order.status)}${pickupWindow}<p>取餐窗口：${escapeHtml(order.counterId || "—")}</p>${cancelReason}
+    <p>订单状态：<strong>${escapeHtml(studentStatusLabel(order.status, statusLabel))}</strong></p>${renderStudentOrderProgress(order.status)}${renderOrderStatusTimes(order)}${pickupWindow}<p>取餐窗口：${escapeHtml(order.counterId || "—")}</p>${cancelReason}
     <div class="order-detail-items">${items || "<p>订单中没有菜品明细</p>"}</div><p><strong>订单合计：¥${((Number(order.totalCents) || 0) / 100).toFixed(2)}</strong></p>
     <div class="ab"><button class="bt bt-o bt-sm" type="button" data-order-again="${Number(order.id)}" aria-label="订单 ${Number(order.id)} 明细再次购买">🔁 从订单明细再次购买</button></div>`;
 }

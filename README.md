@@ -312,12 +312,14 @@ npx playwright show-trace "$TRACE"
 
 ### 出餐进度与取餐码领取
 
-学生可在用户端订单中查看自取订单的进度，点击“刷新订单”获取最新状态，现有自动刷新也会继续生效。订单显示取餐码；尚未可取餐时提示取餐码将在可取餐后显示，取消或超时订单隐藏取餐码和可领取提示。商家在订单管理中筛选待制作、制作中或待取餐订单，依次标记制作中和可取餐，再输入学生的取餐码查询并确认领取。只有订单所属商家可以按码操作，且只有可取餐订单可以确认领取。
+顾客登录用户端后进入「我的订单」，可按下单日期和订单状态筛选，使用分页查找目标订单。订单卡片显示当前状态及「已下单、已支付、制作中、可取餐、已领取」进度，并列出预约时段、取餐窗口和取餐码；取消或超时关闭的订单不显示取餐码。处于可取餐状态的订单会显示取餐队列的预计等待时间和预计可取餐时间，这是一项随队列变化的估算。订单列表每 8 秒自动刷新，也可点击「刷新订单」立即获取最新状态。
 
-完整的真实 Java 服务与浏览器流程冒烟命令如下。脚本创建并支付自取订单，验证学生刷新进度和取餐码、商家按码领取、其他商家无法操作订单以及取消订单不能领取。运行需要 Docker Compose、JDK 17、Maven、Node.js/npm 和 Playwright Chromium；脚本使用隔离环境并在结束时清理其启动的容器和卷。
+商家在订单管理中筛选待制作、制作中或待取餐订单，依次标记制作中和可取餐，再输入学生的取餐码查询并确认领取。只有订单所属商家可以按码操作，且只有可取餐订单可以确认领取。
+
+真实服务浏览器冒烟运行标题为「顾客查询订单状态、预计取餐时间和状态时间线」的 Playwright 测试，验证顾客查询订单状态、预计取餐时间和状态时间线。运行需要 Python 3、Docker Compose、JDK 17、Maven、Node.js/npm 和 Playwright Chromium；脚本使用隔离环境并在结束时清理其启动的容器和卷。
 
 ```bash
-bash pickup-progress/smoke.sh
+python scripts/smoke_order_status.py
 ```
 
 ### 收藏常吃的菜
@@ -998,7 +1000,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证价格变化、售罄、下架和不在当日菜单的菜品，确认预览与加购不创建订单，并在原结账流程创建未支付的新订单 | `bash scripts/smoke_reorder.sh --local-demo` |
-| 出餐进度与取餐码真实服务冒烟 | 验证创建并支付自取订单、商家更新进度、学生刷新查看取餐码、按码领取及跨商家/取消单拒绝 | `bash pickup-progress/smoke.sh` |
+| 顾客订单状态真实服务冒烟 | 运行「顾客查询订单状态、预计取餐时间和状态时间线」Playwright 测试 | `python scripts/smoke_order_status.py` |
 | 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
 | 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 
