@@ -197,6 +197,12 @@ assert_status() {
     | python3 -c 'import json,sys; body=json.load(sys.stdin); assert body.get("code") == 0, body; data=body.get("data") or {}; expected=sys.argv[1]; assert data.get("status") == expected, data; assert data.get("acceptingOrders") is (expected == "OPEN"), data' "$expected"
 }
 
+assert_next_open_at() {
+  local expected="$1"
+  curl -fsS "$MENU_URL/merchants/1/window-hours" \
+    | python3 -c 'import datetime,json,sys; body=json.load(sys.stdin); assert body.get("code") == 0, body; data=body.get("data") or {}; actual=data.get("nextOpenAt"); expected=datetime.datetime.fromisoformat(sys.argv[1]); actual=datetime.datetime(*actual[:6]) if isinstance(actual,list) else datetime.datetime.fromisoformat(actual) if actual else None; assert actual == expected, {"expectedNextOpenAt": expected.isoformat(), "actualNextOpenAt": data.get("nextOpenAt"), "status": data.get("status")}' "$expected"
+}
+
 put_schedule() {
   local payload="$1" expected="$2"
   curl -fsS -X PUT "$MENU_URL/merchants/1/window-hours" \
@@ -210,12 +216,38 @@ put_schedule() {
 assert_status CLOSED
 echo '无营业时段的样例窗口返回 CLOSED。'
 
+read -r REST_SCHEDULE EXPECTED_NEXT_OPEN < <(python3 - <<'PY'
+import json
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+now = datetime.now(ZoneInfo("Asia/Shanghai"))
+opening = now.replace(second=0, microsecond=0) + timedelta(minutes=16)
+if opening.date() != now.date() or opening.hour == 23 and opening.minute > 54:
+    opening = (now + timedelta(days=1)).replace(hour=10, minute=15, second=0, microsecond=0)
+closing = opening + timedelta(minutes=5)
+schedule = json.dumps({
+    "weeklyPeriods": [{
+        "dayOfWeek": opening.isoweekday(),
+        "openTime": opening.strftime("%H:%M:%S"),
+        "closeTime": closing.strftime("%H:%M:%S"),
+    }],
+    "paused": False,
+}, separators=(",", ":"))
+print(schedule, opening.strftime("%Y-%m-%dT%H:%M:%S"))
+PY
+)
+put_schedule "$REST_SCHEDULE" CLOSED
+assert_status CLOSED
+assert_next_open_at "$EXPECTED_NEXT_OPEN"
+echo "样例窗口处于营业间隙时返回 CLOSED，下一营业时间为 $EXPECTED_NEXT_OPEN。"
+
 OPEN_SCHEDULE="$(python3 - <<'PY'
 import json
 
 print(json.dumps({
     "weeklyPeriods": [
-        {"dayOfWeek": day, "openTime": "00:00:00", "closeTime": "23:59:59.999999999"}
+        {"dayOfWeek": day, "openTime": "00:00:00", "closeTime": "23:59:59"}
         for day in range(1, 8)
     ],
     "paused": False,
@@ -233,7 +265,7 @@ import sys
 
 print(json.dumps({
     "weeklyPeriods": [
-        {"dayOfWeek": day, "openTime": "00:00:00", "closeTime": "23:59:59.999999999"}
+        {"dayOfWeek": day, "openTime": "00:00:00", "closeTime": "23:59:59"}
         for day in range(1, 8)
     ],
     "paused": True,
