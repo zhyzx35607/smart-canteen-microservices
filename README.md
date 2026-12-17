@@ -283,7 +283,7 @@ curl "http://localhost:8082/daily/availability?merchantId=1&date=$(date +%F)&fro
     { "dayOfWeek": 1, "openTime": "17:00", "closeTime": "20:00" }
   ],
   "paused": true,
-  "resumeAt": "2026-12-10T13:30:00",
+  "resumeAt": "YYYY-MM-DDT13:30:00",
   "pauseReason": "设备临时检修，预计 13:30 恢复"
 }
 ```
@@ -990,6 +990,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `mvn test` |
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
+| 窗口营业时间单元测试 | `WindowHoursServiceTest` 覆盖开门、关门、时段间隙、下一营业时间和暂停恢复时间 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=WindowHoursServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单时段可用性真实服务冒烟 | 隔离启动 MySQL、Redis、Nacos 和菜单服务，验证商户/日期筛选、完整时段覆盖、库存状态、无菜单日期及未知商户；需 Docker、Docker Compose、Maven、Java 和本地镜像/网络可用 | `bash scripts/smoke_menu_availability.sh` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |

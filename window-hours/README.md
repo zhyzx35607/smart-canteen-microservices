@@ -4,7 +4,7 @@
 
 ## 工作日午餐与晚餐配置
 
-商家使用 `PUT /api/menu/merchants/{merchantId}/window-hours` 保存配置，`GET` 同一路径读取配置。`dayOfWeek` 使用 ISO 星期数字，周一为 1、周日为 7；每个时段单独列一项，同一天可以有多个时段。以下请求体表达周一至周五每天午餐 11:00–14:00、晚餐 17:00–20:00。没有列出的星期不开放。
+商家使用 `PUT /api/menu/merchants/{merchantId}/window-hours` 保存配置，`GET` 同一路径读取配置。`dayOfWeek` 使用 ISO 星期数字，周一为 1、周日为 7；每个时段单独列一项，同一天可以有多个时段。以下请求体表达周一至周五每天午餐 11:00–14:00、晚餐 17:00–20:00。没有列出的星期不开放。完整请求体也可见 [`工作日午晚餐配置.json`](工作日午晚餐配置.json)。
 
 ```json
 {
@@ -33,12 +33,12 @@
 ```json
 {
   "paused": true,
-  "resumeAt": "2026-12-10T13:30:00",
+  "resumeAt": "YYYY-MM-DDT13:30:00",
   "pauseReason": "设备临时检修，预计 13:30 恢复"
 }
 ```
 
-示例中的日期仅用于说明格式，实际操作时请替换为预计恢复接单的未来日期和时间。
+`YYYY-MM-DD` 是占位符，实际操作时必须替换为预计恢复接单的未来日期；时间使用中国标准时间。
 
 恢复接单时保留每周时段并将 `paused` 改为 `false`，同时清空 `resumeAt` 和 `pauseReason`。
 
@@ -46,7 +46,7 @@
 
 ## 本地启动与联动验收
 
-先按根目录 README 的[本地快速开始](../README.md#快速开始--本地开发)启动基础设施、五个 Java 服务和前端，再通过真实商家账号登录窗口设置，配置上述午餐和晚餐时段。打开学生端菜单及窗口详情，核对今日时段、当前状态和下一次营业时间。
+先按根目录 README 的[本地快速开始](../README.md#快速开始--本地开发)启动基础设施、五个 Java 服务和前端，再通过真实商家账号登录窗口设置，配置上述午餐和晚餐时段。首次本地创建及提升商家账号的步骤见[预约午餐演示](../meal-preorder/README.md#浏览器演示)。打开学生端菜单及窗口详情，核对今日时段、当前状态和下一次营业时间。
 
 当前仓库的浏览器冒烟入口如下。脚本会创建隔离的本地服务环境并使用真实 Chromium 页面执行商家端设置与学生端下单流程，退出时清理本次启动的容器和卷：
 
@@ -65,4 +65,4 @@ TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
 npx playwright show-trace "$TRACE"
 ```
 
-前端单元测试和构建、后端测试使用仓库 CI 中的实际命令：在 `canteen-backend/` 执行 `mvn test`；在 `frontend/` 执行 `npm ci`、`npm test`、`npm run build`。CI 文件为 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。
+窗口营业时间的可控时钟单元测试可在仓库根目录执行 `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=WindowHoursServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`。前端单元测试和构建、后端全量测试使用仓库 CI 中的实际命令：在 `canteen-backend/` 执行 `mvn test`；在 `frontend/` 执行 `npm ci`、`npm test`、`npm run build`。CI 文件为 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。
