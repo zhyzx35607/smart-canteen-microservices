@@ -289,6 +289,8 @@ function filteredDishes() {
   const excludedAllergens = selectedAllergens("[data-allergen-filter]", "custom-allergen-filter");
   const dietaryPreferences = [...document.querySelectorAll("[data-dietary-filter]:checked")]
     .map(input => input.dataset.dietaryFilter);
+  const priceLimit = document.getElementById("price-limit").valueAsNumber;
+  const maxPriceCents = Number.isFinite(priceLimit) && priceLimit >= 0 ? Math.round(priceLimit * 100) : null;
   const calorieLimit = document.getElementById("calorie-limit").valueAsNumber;
   const proteinMinimum = document.getElementById("protein-min").valueAsNumber;
   return DISHES.filter(dish => {
@@ -302,6 +304,7 @@ function filteredDishes() {
       && !excludedAllergens.some(allergen => includesAny(allergens, ALLERGEN_ALIASES[allergen] || [allergen]))
       && (!unknownAllergens || !excludedAllergens.length || document.getElementById("include-unknown-allergens").checked)
       && dietaryPreferences.every(preference => matchesDietaryPreference(tags, preference))
+      && (maxPriceCents == null || (dish.priceCents != null && Number(dish.priceCents) <= maxPriceCents))
       && (!Number.isFinite(calorieLimit) || (dish.caloriesKcal != null && Number(dish.caloriesKcal) <= calorieLimit))
       && (!Number.isFinite(proteinMinimum) || (dish.proteinGrams != null && Number(dish.proteinGrams) >= proteinMinimum));
   });
@@ -1159,10 +1162,17 @@ async function loadDishes(options = {}) {
   });
   const dietaryTags = options.allDishes ? [] : [...document.querySelectorAll("[data-dietary-filter]:checked")].map(input => input.dataset.dietaryFilter);
   const excludedAllergens = options.allDishes ? [] : selectedAllergens("[data-allergen-filter]", "custom-allergen-filter");
+  const priceLimit = options.allDishes ? NaN : document.getElementById("price-limit").valueAsNumber;
+  const maxPriceCents = Number.isFinite(priceLimit) && priceLimit >= 0 ? Math.round(priceLimit * 100) : null;
   if (dietaryTags.length) filterParams.set("dietaryTags", dietaryTags.join(","));
   if (excludedAllergens.length) filterParams.set("excludedAllergens", excludedAllergens.join(","));
+<<<<<<< HEAD
   if (maxPriceCents !== null) filterParams.set("maxPriceCents", String(maxPriceCents));
   const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0 || maxPriceCents !== null;
+=======
+  if (maxPriceCents != null) filterParams.set("maxPriceCents", String(maxPriceCents));
+  const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0 || maxPriceCents != null;
+>>>>>>> origin/ai/auto-20280214-canteen-price-filter
   var d = await api("/api/menu/daily?" + filterParams.toString());
   if (request !== menuVersion) return null;
   if (d.code !== 0) {
@@ -1353,9 +1363,13 @@ function renderCart() {
         const value = nutrition.nutrients[key];
         return value == null ? `${label}未提供` : `${label} ${formatNutritionValue(value)} ${unit}`;
       }).join(" · ");
+<<<<<<< HEAD
       const subtotal = (pr * e[1] / 100).toFixed(2);
       const priceBreakdown = '¥' + (pr / 100).toFixed(2) + ' × ' + e[1] + ' = ¥' + subtotal;
       return '<div class="ci cart-review-item"><span class="cn">' + nm + " × " + e[1] + '</span><span class="cp">¥' + subtotal + '</span><span class="cx" onclick="addCart(' + dishId + ',-' + e[1] + ')">×</span><small class="cart-review-price-breakdown">' + priceBreakdown + '</small><small class="cart-review-declarations">' + declarations + '</small><small class="cart-review-nutrition">本项营养贡献：' + contribution + '</small><label for="cart-note-' + dishId + '" style="flex:1 0 100%;font-size:.82em;color:var(--tl)">口味备注（选填）</label><textarea id="cart-note-' + dishId + '" class="cart-note" data-cart-note="' + dishId + '" aria-label="菜品备注：' + nm + '" maxlength="200" placeholder="例如：少辣、不加葱" oninput="updateCartNote(' + dishId + ', this.value)"' + (submitting ? ' disabled' : '') + ' style="box-sizing:border-box;flex:1 0 100%;min-height:2.5rem;resize:vertical;padding:7px 9px;border:1px solid var(--b);border-radius:6px;font:inherit;font-size:.85em">' + note + '</textarea>';
+=======
+      return '<div class="ci cart-review-item"><span class="cn">' + nm + " × " + e[1] + '</span><small class="cart-review-unit-price">单价 ¥' + (pr / 100).toFixed(2) + '</small><span class="cp" title="小计">¥' + (pr * e[1] / 100).toFixed(2) + '</span><span class="cx" onclick="addCart(' + dishId + ',-' + e[1] + ')">×</span><small class="cart-review-declarations">' + declarations + '</small><small class="cart-review-nutrition">本项营养贡献：' + contribution + '</small><label for="cart-note-' + dishId + '" style="flex:1 0 100%;font-size:.82em;color:var(--tl)">口味备注（选填）</label><textarea id="cart-note-' + dishId + '" class="cart-note" data-cart-note="' + dishId + '" aria-label="菜品备注：' + nm + '" maxlength="200" placeholder="例如：少辣、不加葱" oninput="updateCartNote(' + dishId + ', this.value)"' + (submitting ? ' disabled' : '') + ' style="box-sizing:border-box;flex:1 0 100%;min-height:2.5rem;resize:vertical;padding:7px 9px;border:1px solid var(--b);border-radius:6px;font:inherit;font-size:.85em">' + note + '</textarea>';
+>>>>>>> origin/ai/auto-20280214-canteen-price-filter
     }).join("");
     div.insertAdjacentHTML("beforeend", merchantLabelNotice());
   }
@@ -1792,6 +1806,10 @@ document.getElementById("order-detail").addEventListener("click", event => {
 document.querySelectorAll("[data-allergen-filter], [data-dietary-filter]").forEach(input => input.addEventListener("change", saveDinerPreferences));
 document.getElementById("custom-allergen-filter").addEventListener("change", saveDinerPreferences);
 document.getElementById("include-unknown-allergens").addEventListener("change", saveDinerPreferences);
+document.getElementById("price-limit").addEventListener("input", () => {
+  renderDishes();
+  loadDishes();
+});
 document.getElementById("calorie-limit").addEventListener("input", renderDishes);
 document.getElementById("protein-min").addEventListener("input", renderDishes);
 document.getElementById("pickup-window").addEventListener("change", onPickupWindowChange);

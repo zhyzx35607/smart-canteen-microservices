@@ -17,6 +17,7 @@
 - [项目特性](#项目特性)
 - [一键验收历史订单复购](#一键验收历史订单复购)
 - [一键体验常点菜收藏](#一键体验常点菜收藏)
+- [一键验收价格筛选与预计合计](#一键验收价格筛选与预计合计)
 - [技术栈](#技术栈)
 - [系统架构](#系统架构)
 - [仓库结构](#仓库结构)
@@ -65,6 +66,16 @@ bash scripts/smoke-favorite-dishes.sh
 
 脚本会启动隔离的真实后端、数据库和点餐前端，通过浏览器验证收藏、重新登录、供应状态变化及加购；结束时会清理本次启动的 Compose 容器和卷。完整的逐步本地开发方式见[快速开始](#快速开始--本地开发)。
 
+## 一键验收价格筛选与预计合计
+
+在仓库根目录运行真实服务浏览器验收，验证今日菜单的最高单价筛选，以及购物车行小计和预计合计：
+
+```bash
+bash scripts/smoke_menu_price_filter.sh
+```
+
+价格筛选和购物车估价的页面操作见[价格筛选与购物车预计合计](#价格筛选与购物车预计合计)。
+
 ## 项目特性
 
 - **5 个独立微服务**：用户、菜品菜单、订单、取餐排队、网关，按领域边界拆分，各自独立数据库与进程
@@ -76,7 +87,11 @@ bash scripts/smoke-favorite-dishes.sh
   - 商家在订单台开始制作、标记可取、叫号和核销；取餐大屏按窗口筛选并自动刷新
   - Redis List FIFO 取餐队列，STOMP WebSocket 实时推送大屏，轮询作为刷新补充
   - 商家维护菜品配料、过敏原声明和饮食标签；顾客按需避开的过敏原及素食、纯素、无麸质、无乳制品偏好筛选今日菜单，并在卡片和详情查看提示后沿用原购物车加购
+<<<<<<< HEAD
   - 今日菜单查询接口支持按当前售价设置最高价筛选；顾客在点餐界面可查看按当前菜单单价和所选数量计算的购物车金额合计
+=======
+  - 顾客可按最高单价筛选今日菜单，并在购物车查看每道菜的数量小计和预计合计
+>>>>>>> origin/ai/auto-20280214-canteen-price-filter
   - 商家可按每份录入菜品热量、蛋白质、脂肪和碳水等营养参考值；顾客在菜品详情查看单品数据，并在购物车对照各菜贡献与整餐合计
   - 可按商户、营业日期和时间区间查询菜单；仅返回完整覆盖查询区间的菜品，并标明实时库存、低库存、售罄或下架状态
   - 商家按星期维护多个当日营业时段，也可临时暂停接单；学生菜单与窗口详情展示今日状态和下一次营业时间，暂停期间保留购物车并拦截新订单，已成立订单照常处理
@@ -215,7 +230,11 @@ bash scripts/smoke-favorite-dishes.sh
 
 | 页面 | 说明 | 功能 | 需登录 |
 |------|------|------|--------|
+<<<<<<< HEAD
 | `user.html` | 🍜 用户端 | 今日菜单、购物车金额合计与下单、我的订单（筛选/取消/核销）、个人中心 | ✅ |
+=======
+| `user.html` | 🍜 用户端 | 今日菜单价格筛选、购物车金额预估与下单、我的订单（筛选/取消/核销）、个人中心 | ✅ |
+>>>>>>> origin/ai/auto-20280214-canteen-price-filter
 | `merchant.html` | 👨‍🍳 商家端 | 订单管理（接单/制作/叫号）、菜品CRUD+上下架、每日菜单发布、个人中心 | ✅ |
 | `screen.html` | 📺 大屏端 | 大字显示当前叫号与可取号码，按窗口和取餐时段筛选，5 秒自动刷新 | ❌ |
 
@@ -224,6 +243,14 @@ bash scripts/smoke-favorite-dishes.sh
 首页和用户端均提供「开启离线演示 / 退出离线演示」开关。离线演示使用浏览器本地模拟数据，适合未启动后端时体验页面，但不会访问或验证 Java 服务；进行真实联调前请退出离线演示。
 
 > 共享的 API 客户端、演示模拟器与样式位于 `common/` 目录。
+
+### 价格筛选与购物车预计合计
+
+在「今日菜单」填写最高单价（元）后，菜单只保留单价不高于该上限的菜品；清空上限即可恢复全部价格范围。价格筛选只按单价过滤，库存不足、售罄或暂不可售状态仍由菜单原有信息展示。若开启价格筛选，缺少价格的菜品不会出现在结果中。
+
+将菜品加入购物车后，每道菜显示当前单价乘以所选份数的行小计，购物车同时显示全部行小计之和的「预计合计」。页面使用当前今日菜单中的 `priceCents`（分）和购物车数量计算，界面金额以元显示；调整份数或移除菜品后，金额会同步更新。该金额用于下单前预估，提交订单时仍由订单服务校验当前价格和库存。
+
+真实后端联调请通过 Vite 启动用户端，完整安装和服务启动步骤见[本地快速开始](#快速开始--本地开发)。也可使用上方[一键验收脚本](#一键验收价格筛选与预计合计)启动隔离环境并通过浏览器验证。
 
 ### 菜品营养信息与一餐搭配对比
 
@@ -699,6 +726,9 @@ TOKEN='<注册响应中的 data.accessToken>'
 # 查看商户 1 的今日菜单；从 data.items 选择有库存的 dishId
 curl -sS "$API/api/menu/daily?merchantId=1"
 
+# 只看单价不高于 15 元的菜品；maxPriceCents 使用分，1500 即 15 元
+curl -sS "$API/api/menu/daily?merchantId=1&maxPriceCents=1500"
+
 # 查看可预约时段；从 data.slots 选择仍有余量的 value
 curl -sS "$API/api/order/orders/pickup-windows?merchantId=1"
 
@@ -910,7 +940,11 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | PUT | `/api/menu/dishes/{id}/on-shelf` | 上下架切换 |
 | POST | `/api/menu/daily` | 发布今日菜单（设置库存） |
 | GET | `/api/menu/daily` | 查询今日菜单 |
+<<<<<<< HEAD
 | GET | `/api/menu/daily?merchantId=1&maxPriceCents=1500` | 查询当前售价不高于 1500 分（¥15.00）的今日菜单（含上限值） |
+=======
+| GET | `/api/menu/daily?maxPriceCents=1500` | 查询单价不高于 15 元的今日菜单（参数单位为分） |
+>>>>>>> origin/ai/auto-20280214-canteen-price-filter
 | GET | `/api/menu/daily?date=YYYY-MM-DD` | 查询指定日期菜单 |
 | GET | `/api/menu/daily/availability?merchantId=1&date=YYYY-MM-DD&from=11:00&until=13:00` | 查询指定日期、完整覆盖时段的菜品及库存状态（无需 Token） |
 
@@ -919,6 +953,8 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 `POST /api/menu/dishes` 和 `PUT /api/menu/dishes/{id}` 可选接收每份营养字段：`caloriesKcal`（千卡）、`proteinGrams`、`carbsGrams`、`fatGrams`、`fiberGrams`、`sugarGrams`（克）及 `sodiumMg`（毫克）。菜品详情和每日菜单响应会返回这些字段，未录入的值为 `null`。
 
 可用性接口要求 `merchantId`、ISO 日期 `date` 和 `from`/`until` 时间参数，且 `from < until`。响应 `data` 包含查询条件和 `items`；菜品项包含 `dishId`、`name`、`priceCents`、`stockLeft`、`status`、`available`、`updatedAt`。仅纳入供应时段完整覆盖所查区间的菜品；状态为 `SOLD_OUT`（库存为零或已售罄）、`UNAVAILABLE`（下架或菜品缺失）、`LOW_STOCK`（库存不高于阈值，未设置阈值时为 5）或 `AVAILABLE`。`LOW_STOCK` 与 `AVAILABLE` 的 `available` 为 `true`。没有当日菜单时返回空 `items`；商户不存在时返回错误码 `20005`。网关 `/api/menu/**` 已在白名单中，此接口无需 Bearer Token。直连示例见[菜单时段可用性查询](#菜单时段可用性查询)。
+
+今日菜单可选传入 `maxPriceCents`，值为非负整数分，返回价格不高于上限的 `data.items`；省略参数时不按价格过滤。启用过滤后，缺少价格的菜品会被排除。此参数只筛选价格，不排除售罄或暂不可售菜品。购物车「预计合计」由用户端按菜单 `priceCents` 与每道菜数量计算，不是单独的报价接口；页面用法见[价格筛选与购物车预计合计](#价格筛选与购物车预计合计)。
 
 ### 订单服务
 
@@ -996,7 +1032,11 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单最高价筛选单元与控制器测试 | 覆盖当前售价上限（含等于上限）及 `maxPriceCents` 请求参数 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单时段可用性真实服务冒烟 | 隔离启动 MySQL、Redis、Nacos 和菜单服务，验证商户/日期筛选、完整时段覆盖、库存状态、无菜单日期及未知商户；需 Docker、Docker Compose、Maven、Java 和本地镜像/网络可用 | `bash scripts/smoke_menu_availability.sh` |
+<<<<<<< HEAD
 | 菜单最高价筛选真实服务 API 冒烟 | 隔离启动真实服务，验证低于/等于上限的菜品保留、高于上限的菜品排除，并核对示例购物车金额计算；非浏览器 UI 验收，需 Docker Compose、JDK 17、Maven、Python 3 和 `curl` | `bash scripts/smoke_menu_price_filter.sh` |
+=======
+| 菜单价格筛选与购物车预计合计真实服务冒烟 | 验证按最高单价筛选今日菜单，以及购物车单项小计和预计合计 | `bash scripts/smoke_menu_price_filter.sh` |
+>>>>>>> origin/ai/auto-20280214-canteen-price-filter
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |

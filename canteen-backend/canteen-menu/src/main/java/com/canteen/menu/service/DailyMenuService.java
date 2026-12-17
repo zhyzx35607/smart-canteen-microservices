@@ -215,7 +215,11 @@ public class DailyMenuService {
             DailyMenuVO.MenuItemVO itemVO = new DailyMenuVO.MenuItemVO();
             itemVO.setDishId(item.getDishId());
             itemVO.setDishName(dish != null ? dish.getName() : "");
-            itemVO.setPriceCents(dish != null ? dish.getPriceCents() : 0);
+            if (dish == null) {
+                itemVO.setPriceCents(0);
+            } else {
+                itemVO.setPriceCents(dish.getPriceCents());
+            }
             if (dish != null) {
                 itemVO.setIngredients(dish.getIngredients());
                 itemVO.setAllergens(dish.getAllergens());
