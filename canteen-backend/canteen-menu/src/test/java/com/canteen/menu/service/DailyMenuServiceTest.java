@@ -235,6 +235,50 @@ class DailyMenuServiceTest {
     }
 
     @Test
+    void spiceLevelFilterKeepsOnlyKnownLevelsAtOrBelowLimit() {
+        DailyMenu menu = new DailyMenu();
+        menu.setId(4L);
+        menu.setMerchantId(1L);
+        menu.setBizDate(LocalDate.now(clock));
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+        when(menuMapper.selectById(4L)).thenReturn(menu);
+        when(merchantMapper.selectById(1L)).thenReturn(new Merchant());
+
+        List<DailyMenuItem> items = List.of(
+                menuItem(1L), menuItem(2L), menuItem(3L), menuItem(4L));
+        when(itemMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(items);
+
+        Dish noSpice = dishWithSpiceLevel(0);
+        Dish mild = dishWithSpiceLevel(1);
+        Dish medium = dishWithSpiceLevel(2);
+        Dish unreported = dishWithSpiceLevel(null);
+        when(dishMapper.selectById(1L)).thenReturn(noSpice);
+        when(dishMapper.selectById(2L)).thenReturn(mild);
+        when(dishMapper.selectById(3L)).thenReturn(medium);
+        when(dishMapper.selectById(4L)).thenReturn(unreported);
+
+        var filtered = service.getTodayMenu(1L, null, null, false, 1);
+
+        assertEquals(List.of(1L, 2L), filtered.getItems().stream()
+                .map(item -> item.getDishId()).toList());
+    }
+
+    private DailyMenuItem menuItem(Long dishId) {
+        DailyMenuItem item = new DailyMenuItem();
+        item.setDishId(dishId);
+        item.setStockLeft(5);
+        return item;
+    }
+
+    private Dish dishWithSpiceLevel(Integer spiceLevel) {
+        Dish dish = new Dish();
+        dish.setName("Dish");
+        dish.setPriceCents(800);
+        dish.setSpiceLevel(spiceLevel);
+        return dish;
+    }
+
+    @Test
     void availabilityFiltersByMerchantDateAndRequestedTimeRangeAndReportsStockStatuses() {
         long merchantId = 7L;
         LocalDate date = LocalDate.of(2026, 12, 15);

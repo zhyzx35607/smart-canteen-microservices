@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -50,19 +51,32 @@ class DailyMenuControllerTest {
         item.setAllergens("peanuts");
         item.setAllergenInfoProvided(true);
         menu.setItems(List.of(item));
-        when(dailyMenuService.getTodayMenu(12L, "vegetarian", "peanuts", true)).thenReturn(menu);
+        when(dailyMenuService.getTodayMenu(12L, "vegetarian", "peanuts", true, 1)).thenReturn(menu);
 
         mockMvc.perform(get("/daily")
                         .param("merchantId", "12")
                         .param("dietaryTags", "vegetarian")
                         .param("excludedAllergens", "peanuts")
-                        .param("includeUnknownAllergens", "true"))
+                        .param("includeUnknownAllergens", "true")
+                        .param("maxSpiceLevel", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.items[0].dishId").value(91))
                 .andExpect(jsonPath("$.data.items[0].allergens").value("peanuts"))
                 .andExpect(jsonPath("$.data.items[0].allergenInfoProvided").value(true));
 
-        verify(dailyMenuService).getTodayMenu(12L, "vegetarian", "peanuts", true);
+        verify(dailyMenuService).getTodayMenu(12L, "vegetarian", "peanuts", true, 1);
+    }
+
+    @Test
+    void todayMenuEndpointRejectsUnsupportedSpiceLevelLimit() throws Exception {
+        mockMvc.perform(get("/daily").param("maxSpiceLevel", "4"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(-1));
+
+        verify(dailyMenuService, never()).getTodayMenu(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.any());
     }
 }

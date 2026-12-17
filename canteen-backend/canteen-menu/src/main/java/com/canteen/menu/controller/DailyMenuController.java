@@ -1,6 +1,7 @@
 package com.canteen.menu.controller;
 
 import com.canteen.common.result.Result;
+import com.canteen.common.exception.BusinessException;
 import com.canteen.menu.dto.DailyMenuPublishRequest;
 import com.canteen.menu.dto.DailyMenuVO;
 import com.canteen.menu.dto.DailyAvailabilityVO;
@@ -30,9 +31,13 @@ public class DailyMenuController {
             @RequestParam(required = false) Long merchantId,
             @RequestParam(required = false) String dietaryTags,
             @RequestParam(required = false) String excludedAllergens,
-            @RequestParam(defaultValue = "false") boolean includeUnknownAllergens) {
+            @RequestParam(defaultValue = "false") boolean includeUnknownAllergens,
+            @RequestParam(required = false) Integer maxSpiceLevel) {
+        if (maxSpiceLevel != null && (maxSpiceLevel < 0 || maxSpiceLevel > 3)) {
+            throw new BusinessException(-1, "辣度上限必须介于0和3之间");
+        }
         return Result.success(dailyMenuService.getTodayMenu(merchantId, dietaryTags, excludedAllergens,
-                includeUnknownAllergens));
+                includeUnknownAllergens, maxSpiceLevel));
     }
 
     @GetMapping("/availability")
