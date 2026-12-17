@@ -88,6 +88,7 @@ class DishServiceTest {
         req.setAllergens("peanuts, wheat");
         req.setDietaryTags("vegetarian");
         req.setAllergenInfoProvided(true);
+        req.setSpiceLevel(2);
         req.setCaloriesKcal(new BigDecimal("520"));
         req.setProteinGrams(new BigDecimal("18"));
         req.setCarbsGrams(new BigDecimal("64"));
@@ -100,16 +101,19 @@ class DishServiceTest {
         assertTrue(saved.getValue().getAllergenInfoProvided());
         assertTrue(vo.getAllergenInfoProvided());
         assertEquals("noodles, peanuts", vo.getIngredients());
+        assertEquals(2, saved.getValue().getSpiceLevel());
+        assertEquals(2, vo.getSpiceLevel());
         assertEquals(new BigDecimal("520"), vo.getCaloriesKcal());
         assertEquals(new BigDecimal("64"), vo.getCarbsGrams());
     }
 
     @Test
-    void updateDishPreservesOmittedNutritionAndClearsExplicitNull() throws Exception {
+    void updateDishPreservesOmittedOptionalFieldsAndClearsExplicitNull() throws Exception {
         Dish dish = new Dish();
         dish.setId(9L);
         dish.setName("鸡肉糙米");
         dish.setPriceCents(1200);
+        dish.setSpiceLevel(1);
         dish.setCaloriesKcal(new BigDecimal("420.5"));
         dish.setProteinGrams(new BigDecimal("32.5"));
         when(dishMapper.selectById(9L)).thenReturn(dish);
@@ -121,12 +125,14 @@ class DishServiceTest {
         DishVO retained = dishService.updateDish(9L, partialUpdate);
         assertEquals(new BigDecimal("420.5"), retained.getCaloriesKcal());
         assertEquals(new BigDecimal("31.5"), retained.getProteinGrams());
+        assertEquals(1, retained.getSpiceLevel());
 
         DishCreateRequest clearCalories = json.readValue("""
-                {"merchantId":1,"name":"鸡肉糙米","priceCents":1200,"caloriesKcal":null}
+                {"merchantId":1,"name":"鸡肉糙米","priceCents":1200,"caloriesKcal":null,"spiceLevel":null}
                 """, DishCreateRequest.class);
         DishVO cleared = dishService.updateDish(9L, clearCalories);
         assertNull(cleared.getCaloriesKcal());
+        assertNull(cleared.getSpiceLevel());
         assertEquals(new BigDecimal("31.5"), cleared.getProteinGrams());
         verify(dishMapper, times(2)).updateById(dish);
     }

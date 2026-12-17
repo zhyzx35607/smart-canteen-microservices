@@ -96,6 +96,7 @@ public class DishService {
         if (req.getIngredients() != null) dish.setIngredients(req.getIngredients());
         if (req.getAllergens() != null) dish.setAllergens(req.getAllergens());
         if (req.getDietaryTags() != null) dish.setDietaryTags(req.getDietaryTags());
+        if (req.wasSpiceLevelSupplied()) dish.setSpiceLevel(req.getSpiceLevel());
         if (req.getAllergenInfoProvided() != null) dish.setAllergenInfoProvided(req.getAllergenInfoProvided());
         // A non-empty declaration is itself evidence that the merchant supplied allergen information.
         // This keeps older clients that omit the review checkbox from making declared allergens look unknown.

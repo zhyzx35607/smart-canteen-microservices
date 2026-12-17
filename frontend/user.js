@@ -143,6 +143,15 @@ const DIETARY_ALIASES = {
   "gluten-free": ["无麸质", "gluten-free"],
   "dairy-free": ["无乳", "无乳制品", "dairy-free"]
 };
+const SPICE_LEVEL_LABELS = ["不辣", "微辣", "中辣", "重辣"];
+
+function spiceLevelLabel(level) {
+  if (level == null || level === "") return "辣度未提供";
+  const numericLevel = Number(level);
+  return Number.isInteger(numericLevel) && numericLevel >= 0 && numericLevel < SPICE_LEVEL_LABELS.length
+    ? `辣度：${SPICE_LEVEL_LABELS[numericLevel]}`
+    : "辣度未提供";
+}
 
 function splitValues(value) {
   const entries = Array.isArray(value) ? value : String(value || "").split(/[,，]/);
@@ -290,10 +299,13 @@ function filteredDishes() {
     .map(input => input.dataset.dietaryFilter);
   const calorieLimit = document.getElementById("calorie-limit").valueAsNumber;
   const proteinMinimum = document.getElementById("protein-min").valueAsNumber;
+  const spiceLevelMaxValue = document.getElementById("spice-level-max").value;
+  const spiceLevelMax = spiceLevelMaxValue === "" ? null : Number(spiceLevelMaxValue);
   return DISHES.filter(dish => {
     const allergens = splitAllergens(dish.allergens);
     const tags = splitValues(dish.dietaryTags);
     const unknownAllergens = !allergenInfoProvided(dish);
+    const spiceLevel = dish.spiceLevel == null ? null : Number(dish.spiceLevel);
     return dish.dishName.toLocaleLowerCase().includes(query)
       // Allergen results are a shortcut into ordering, so only show items that can be ordered now.
       && (!excludedAllergens.length || isDishAvailable(dish))
@@ -302,7 +314,8 @@ function filteredDishes() {
       && (!unknownAllergens || !excludedAllergens.length || document.getElementById("include-unknown-allergens").checked)
       && dietaryPreferences.every(preference => matchesDietaryPreference(tags, preference))
       && (!Number.isFinite(calorieLimit) || (dish.caloriesKcal != null && Number(dish.caloriesKcal) <= calorieLimit))
-      && (!Number.isFinite(proteinMinimum) || (dish.proteinGrams != null && Number(dish.proteinGrams) >= proteinMinimum));
+      && (!Number.isFinite(proteinMinimum) || (dish.proteinGrams != null && Number(dish.proteinGrams) >= proteinMinimum))
+      && (spiceLevelMax == null || (Number.isInteger(spiceLevel) && spiceLevel >= 0 && spiceLevel <= spiceLevelMax));
   });
 }
 
@@ -1266,6 +1279,7 @@ function renderDishes() {
       <div class="un" aria-live="polite">${escapeHtml(dishAvailabilityLabel(dish))}${dish.availabilityFrom || dish.availabilityUntil ? ` · ${escapeHtml(String(dish.availabilityFrom || "").slice(0, 5) || "随时")}–${escapeHtml(String(dish.availabilityUntil || "").slice(0, 5) || "随时")}` : ""}</div>
       <div class="diet-badges">${allergenBadges(dish)}${dietaryBadges(dish)}</div>
       <p class="dish-declaration-notes">食材说明：${dishIngredients(dish).length ? dishIngredients(dish).map(escapeHtml).join("、") : "未提供"}</p>
+      <div class="un">${escapeHtml(spiceLevelLabel(dish.spiceLevel))}</div>
       <div class="un">${dish.caloriesKcal == null ? "热量未提供" : `每份 ${escapeHtml(dish.caloriesKcal)} 千卡`}</div>
       <p class="dish-review-menu-summary" data-dish-review-summary="${id}">${reviewSummaryText(dishReviews.peek(id))}</p>
       <button class="bt bt-o bt-sm detail-action" type="button" onclick="openDishDetails(${id})">营养与食材详情</button>
@@ -1276,7 +1290,9 @@ function renderDishes() {
         <button type="button" aria-label="添加${name}" onclick="addCart(${id},1)" ${!available || quantity >= stock ? "disabled" : ""}>+</button>
       </div>
     </article>`;
-  }).join("") || '<p class="em">暂无符合条件的菜品</p>';
+  }).join("") || (document.getElementById("spice-level-max").value === ""
+    ? '<p class="em">没有符合当前筛选条件的菜品，请调整搜索、库存或饮食筛选条件。</p>'
+    : `<p class="em">没有符合“辣度不超过 ${Number(document.getElementById("spice-level-max").value)} ${SPICE_LEVEL_LABELS[Number(document.getElementById("spice-level-max").value)]}”及其他筛选条件的菜品，请调整筛选条件。</p>`);
   preloadDishReviewSummaries(dishes);
 }
 
@@ -1794,6 +1810,7 @@ document.addEventListener("favorite-dishes:updated", () => {
 });
 document.getElementById("dish-search").addEventListener("input", renderDishes);
 document.getElementById("dish-available").addEventListener("change", renderDishes);
+document.getElementById("spice-level-max").addEventListener("change", renderDishes);
 document.getElementById("order-history-filters").addEventListener("submit", event => {
   event.preventDefault();
   orderPage = 1;

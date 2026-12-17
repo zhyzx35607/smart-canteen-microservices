@@ -88,6 +88,7 @@ class DishControllerTest {
         vo.setIngredients("noodles, peanuts");
         vo.setAllergens("peanuts, wheat");
         vo.setDietaryTags("vegetarian");
+        vo.setSpiceLevel(3);
         vo.setAllergenInfoProvided(true);
         vo.setCaloriesKcal(new BigDecimal("520.5"));
         vo.setProteinGrams(new BigDecimal("18.5"));
@@ -101,14 +102,28 @@ class DishControllerTest {
                                 {"merchantId":1,"name":"Peanut noodles","priceCents":900,
                                  "ingredients":"noodles, peanuts","allergens":"peanuts, wheat",
                                  "dietaryTags":"vegetarian","allergenInfoProvided":true,"caloriesKcal":520.5,
-                                 "proteinGrams":18.5,"carbsGrams":64.5}
+                                 "proteinGrams":18.5,"carbsGrams":64.5,"spiceLevel":3}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ingredients").value("noodles, peanuts"))
                 .andExpect(jsonPath("$.data.allergens").value("peanuts, wheat"))
                 .andExpect(jsonPath("$.data.allergenInfoProvided").value(true))
+                .andExpect(jsonPath("$.data.spiceLevel").value(3))
                 .andExpect(jsonPath("$.data.caloriesKcal").value(520.5))
                 .andExpect(jsonPath("$.data.carbsGrams").value(64.5));
+    }
+
+    @Test
+    void createDishRejectsSpiceLevelOutsideSupportedRange() throws Exception {
+        mockMvc.perform(post("/dishes")
+                        .header("X-User-Role", "admin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"merchantId":1,"name":"辣子鸡","priceCents":1200,"spiceLevel":4}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        verify(dishService, never()).createDish(any(DishCreateRequest.class));
     }
 
     @Test

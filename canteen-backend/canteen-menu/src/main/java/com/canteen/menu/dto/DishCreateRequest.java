@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
@@ -118,6 +120,22 @@ public class DishCreateRequest {
 
     @Size(max = 300)
     private String dietaryTags;
+
+    @Min(0)
+    @Max(3)
+    private Integer spiceLevel;
+
+    @JsonIgnore
+    private boolean spiceLevelSupplied;
+
+    public boolean wasSpiceLevelSupplied() {
+        return spiceLevelSupplied;
+    }
+
+    public void setSpiceLevel(Integer spiceLevel) {
+        this.spiceLevel = spiceLevel;
+        this.spiceLevelSupplied = true;
+    }
 
     /** A true value with an empty allergens string means the merchant declared no listed allergens. */
     private Boolean allergenInfoProvided;

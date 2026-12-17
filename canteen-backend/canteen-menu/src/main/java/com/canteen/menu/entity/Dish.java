@@ -38,6 +38,7 @@ public class Dish {
     private String ingredients;
     private String allergens;
     private String dietaryTags;
+    private Integer spiceLevel;
     /** True when the merchant explicitly reviewed and declared allergen information. */
     private Boolean allergenInfoProvided;
 

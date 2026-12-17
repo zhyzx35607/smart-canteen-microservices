@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS `dish` (
     `ingredients` VARCHAR(2000) DEFAULT NULL,
     `allergens` VARCHAR(500) DEFAULT NULL,
     `dietary_tags` VARCHAR(300) DEFAULT NULL,
+    `spice_level` TINYINT DEFAULT NULL,
     `allergen_info_provided` TINYINT(1) NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     KEY `idx_merchant_id` (`merchant_id`)

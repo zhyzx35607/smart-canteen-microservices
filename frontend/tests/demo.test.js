@@ -77,6 +77,32 @@ describe("menu inventory", () => {
     });
   });
 
+  it("preserves nullable spice levels through dish maintenance and daily menu responses", () => {
+    const created = demoRequest(state, "/api/menu/dishes", {
+      method: "POST", body: {
+        name: "微辣菌菇饭", merchantId: 1, priceCents: 1000,
+        spiceLevel: 0
+      }
+    }).data;
+
+    expect(demoRequest(state, `/api/menu/dishes/${created.id}`).data.spiceLevel).toBe(0);
+    expect(demoRequest(state, "/api/menu/daily?merchantId=1").data.items
+      .find(dish => dish.dishId === created.id).spiceLevel).toBe(0);
+
+    demoRequest(state, `/api/menu/dishes/${created.id}`, {
+      method: "PUT", body: { spiceLevel: 3 }
+    });
+    expect(demoRequest(state, "/api/menu/daily?merchantId=1").data.items
+      .find(dish => dish.dishId === created.id).spiceLevel).toBe(3);
+
+    demoRequest(state, `/api/menu/dishes/${created.id}`, {
+      method: "PUT", body: { spiceLevel: null }
+    });
+    expect(demoRequest(state, `/api/menu/dishes/${created.id}`).data.spiceLevel).toBeNull();
+    expect(demoRequest(state, "/api/menu/daily?merchantId=1").data.items
+      .find(dish => dish.dishId === created.id).spiceLevel).toBeNull();
+  });
+
   it("includes peanut allergy and nutrition in seeded menu data", () => {
     expect(demoRequest(state, "/api/menu/daily?merchantId=1").data.items[0]).toMatchObject({
       allergens: "花生", caloriesKcal: 680, proteinGrams: 28

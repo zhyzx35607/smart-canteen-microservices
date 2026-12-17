@@ -96,6 +96,7 @@ class DailyMenuServiceTest {
         dish.setPriceCents(900);
         dish.setIngredients("noodles, peanuts");
         dish.setAllergens("peanuts");
+        dish.setSpiceLevel(3);
         dish.setCaloriesKcal(new BigDecimal("520"));
         dish.setProteinGrams(new BigDecimal("18"));
         when(dishMapper.selectById(2L)).thenReturn(dish);
@@ -104,6 +105,7 @@ class DailyMenuServiceTest {
 
         assertEquals("noodles, peanuts", menuItem.getIngredients());
         assertEquals("peanuts", menuItem.getAllergens());
+        assertEquals(3, menuItem.getSpiceLevel());
         assertEquals(new BigDecimal("520"), menuItem.getCaloriesKcal());
         assertEquals(new BigDecimal("18"), menuItem.getProteinGrams());
     }

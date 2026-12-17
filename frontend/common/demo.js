@@ -536,11 +536,11 @@ export function demoRequest(state, path, { method = "GET", body, headers = {} } 
       return success({
         bizDate: new Date(now).toLocaleDateString("sv-SE"),
         items: state.dishes.filter(entry => entry.merchantId === merchantId && entry.onShelf)
-          .map(({ id: dishId, name: dishName, stock: stockLeft, soldOut, availabilityFrom, availabilityUntil, priceCents, ingredients, allergens, allergenInfoProvided: declaredAllergenInfo, dietaryTags,
+          .map(({ id: dishId, name: dishName, stock: stockLeft, soldOut, availabilityFrom, availabilityUntil, priceCents, ingredients, allergens, allergenInfoProvided: declaredAllergenInfo, dietaryTags, spiceLevel,
             caloriesKcal, proteinGrams, carbsGrams, fatGrams, fiberGrams, sodiumMg, sugarGrams }) => ({
             dishId, dishName, stockLeft, soldOut, availabilityFrom, availabilityUntil,
             available: stockLeft > 0 && soldOut !== true && inAvailabilityWindow({ availabilityFrom, availabilityUntil }, now),
-            priceCents, ingredients, allergens, allergenInfoProvided: allergenInfoProvided({ allergens, allergenInfoProvided: declaredAllergenInfo }), dietaryTags,
+            priceCents, ingredients, allergens, allergenInfoProvided: allergenInfoProvided({ allergens, allergenInfoProvided: declaredAllergenInfo }), dietaryTags, spiceLevel,
             caloriesKcal, proteinGrams, carbsGrams, fatGrams, fiberGrams, sodiumMg, sugarGrams
           }))
       });

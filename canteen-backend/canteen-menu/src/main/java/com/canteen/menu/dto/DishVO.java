@@ -28,6 +28,7 @@ public class DishVO {
     private String ingredients;
     private String allergens;
     private String dietaryTags;
+    private Integer spiceLevel;
     private Boolean allergenInfoProvided;
     private LocalDateTime createdAt;
 }

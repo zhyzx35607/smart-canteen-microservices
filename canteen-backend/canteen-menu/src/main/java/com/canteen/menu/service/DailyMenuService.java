@@ -213,6 +213,7 @@ public class DailyMenuService {
                 itemVO.setIngredients(dish.getIngredients());
                 itemVO.setAllergens(dish.getAllergens());
                 itemVO.setDietaryTags(dish.getDietaryTags());
+                itemVO.setSpiceLevel(dish.getSpiceLevel());
                 itemVO.setAllergenInfoProvided(Boolean.TRUE.equals(dish.getAllergenInfoProvided()));
                 itemVO.setCaloriesKcal(dish.getCaloriesKcal());
                 itemVO.setProteinGrams(dish.getProteinGrams());
