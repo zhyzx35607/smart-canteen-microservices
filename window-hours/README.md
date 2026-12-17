@@ -28,6 +28,8 @@
 
 学生端与商家端使用同一公开路由 `GET /api/menu/merchants/{merchantId}/window-hours`；响应包含 `status`、`acceptingOrders`、`todayPeriods`、`nextOpenAt`、`resumeAt`、`pauseReason` 和 `weeklyPeriods`。状态分别为 `OPEN`（营业中）、`CLOSED`（未营业）与 `PAUSED`（临时暂停）。
 
+全新本地样例数据库没有预设窗口营业排班，因此窗口状态默认为 `CLOSED`，`acceptingOrders` 为 `false`；这不表示每日菜单缺失。商家应先通过营业时段配置接口保存每周排班，再从现有菜单入口查看状态并准备点餐。营业状态沿用现有窗口和菜单接口，不需要额外菜单入口。
+
 临时暂停时，商家保留原有 `weeklyPeriods`，将 `paused` 设为 `true`，同时提供预计恢复时间和说明。下面是合并到前述完整请求体中的暂停字段；`resumeAt` 按中国标准时间提供：
 
 ```json
@@ -54,6 +56,14 @@
 bash scripts/smoke-window-hours.sh
 ```
 
+也可运行精简的真实服务 API 冒烟，无需浏览器：
+
+```bash
+bash scripts/smoke_canteen_opening_hours.sh
+```
+
+该脚本使用隔离的 MySQL、Redis 和当前菜单服务，通过 HTTP 检查窗口状态按 `CLOSED → OPEN → PAUSED → OPEN → CLOSED` 变化，并请求现有 `GET /daily?merchantId=1` 接口核对样例菜单内容；退出时清理本次启动的容器和卷。它依赖 Docker、Docker Compose、Maven、Java，以及本地可用镜像或镜像仓库网络。没有营业排班时返回 `CLOSED`，配置营业时段后才会返回实际营业状态。
+
 验收步骤应通过商家端设置工作日午餐 11:00–14:00 与晚餐 17:00–20:00，在学生端菜单及窗口详情核对今日时段、状态和下一次营业时间；再通过商家端暂停当前营业窗口，确认学生端提示恢复时间和说明、购物车商品仍保留且提交被拒。暂停前成立的订单保持原状态并可由商家继续处理。随后通过商家端恢复接单并确认新订单可提交。窗口服务的可控时钟测试覆盖开门、关门、时段间隙、下一营业时间和暂停恢复时间。
 
 脚本默认将 Playwright 轨迹保存在 `frontend/test-results/window-hours-smoke/`。查看记录：
@@ -65,4 +75,4 @@ TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
 npx playwright show-trace "$TRACE"
 ```
 
-窗口营业时间的可控时钟单元测试可在仓库根目录执行 `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=WindowHoursServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`。前端单元测试和构建、后端全量测试使用仓库 CI 中的实际命令：在 `canteen-backend/` 执行 `mvn test`；在 `frontend/` 执行 `npm ci`、`npm test`、`npm run build`。CI 文件为 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。
+窗口营业时间的可控时钟单元测试可在仓库根目录执行 `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=WindowHoursServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`。前端单元测试和构建、后端全量测试使用仓库 CI 中的实际命令：在 `canteen-backend/` 执行 `mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`；在 `frontend/` 执行 `npm ci`、`npm test`、`npm run build`。CI 文件为 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。
