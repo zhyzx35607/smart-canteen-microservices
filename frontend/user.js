@@ -28,6 +28,7 @@ let orderPage = 1;
 const ORDER_PAGE_SIZE = 20;
 let submitting = false;
 let menuVersion = 0;
+let menuPriceFilterTimeout = null;
 let windowHoursVersion = 0;
 let windowHoursStatus = null;
 let checkingOrderWindow = false;
@@ -1147,6 +1148,11 @@ function windowHoursCartMessage() {
 // ===== 今日菜单 =====
 async function loadDishes(options = {}) {
   const request = ++menuVersion;
+  const maxPriceValue = options.allDishes ? "" : document.getElementById("menu-max-price").value.trim();
+  const maxPriceYuan = maxPriceValue === "" ? null : Number(maxPriceValue);
+  const maxPriceCents = maxPriceYuan !== null && Number.isFinite(maxPriceYuan) && maxPriceYuan >= 0
+    ? Math.round(maxPriceYuan * 100)
+    : null;
   const filterParams = new URLSearchParams({
     merchantId: String(SM),
     includeUnknownAllergens: options.allDishes ? "true" : String(document.getElementById("include-unknown-allergens").checked)
@@ -1155,7 +1161,8 @@ async function loadDishes(options = {}) {
   const excludedAllergens = options.allDishes ? [] : selectedAllergens("[data-allergen-filter]", "custom-allergen-filter");
   if (dietaryTags.length) filterParams.set("dietaryTags", dietaryTags.join(","));
   if (excludedAllergens.length) filterParams.set("excludedAllergens", excludedAllergens.join(","));
-  const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0;
+  if (maxPriceCents !== null) filterParams.set("maxPriceCents", String(maxPriceCents));
+  const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0 || maxPriceCents !== null;
   var d = await api("/api/menu/daily?" + filterParams.toString());
   if (request !== menuVersion) return null;
   if (d.code !== 0) {
@@ -1346,7 +1353,9 @@ function renderCart() {
         const value = nutrition.nutrients[key];
         return value == null ? `${label}未提供` : `${label} ${formatNutritionValue(value)} ${unit}`;
       }).join(" · ");
-      return '<div class="ci cart-review-item"><span class="cn">' + nm + " × " + e[1] + '</span><span class="cp">¥' + (pr * e[1] / 100).toFixed(2) + '</span><span class="cx" onclick="addCart(' + dishId + ',-' + e[1] + ')">×</span><small class="cart-review-declarations">' + declarations + '</small><small class="cart-review-nutrition">本项营养贡献：' + contribution + '</small><label for="cart-note-' + dishId + '" style="flex:1 0 100%;font-size:.82em;color:var(--tl)">口味备注（选填）</label><textarea id="cart-note-' + dishId + '" class="cart-note" data-cart-note="' + dishId + '" aria-label="菜品备注：' + nm + '" maxlength="200" placeholder="例如：少辣、不加葱" oninput="updateCartNote(' + dishId + ', this.value)"' + (submitting ? ' disabled' : '') + ' style="box-sizing:border-box;flex:1 0 100%;min-height:2.5rem;resize:vertical;padding:7px 9px;border:1px solid var(--b);border-radius:6px;font:inherit;font-size:.85em">' + note + '</textarea>';
+      const subtotal = (pr * e[1] / 100).toFixed(2);
+      const priceBreakdown = '¥' + (pr / 100).toFixed(2) + ' × ' + e[1] + ' = ¥' + subtotal;
+      return '<div class="ci cart-review-item"><span class="cn">' + nm + " × " + e[1] + '</span><span class="cp">¥' + subtotal + '</span><span class="cx" onclick="addCart(' + dishId + ',-' + e[1] + ')">×</span><small class="cart-review-price-breakdown">' + priceBreakdown + '</small><small class="cart-review-declarations">' + declarations + '</small><small class="cart-review-nutrition">本项营养贡献：' + contribution + '</small><label for="cart-note-' + dishId + '" style="flex:1 0 100%;font-size:.82em;color:var(--tl)">口味备注（选填）</label><textarea id="cart-note-' + dishId + '" class="cart-note" data-cart-note="' + dishId + '" aria-label="菜品备注：' + nm + '" maxlength="200" placeholder="例如：少辣、不加葱" oninput="updateCartNote(' + dishId + ', this.value)"' + (submitting ? ' disabled' : '') + ' style="box-sizing:border-box;flex:1 0 100%;min-height:2.5rem;resize:vertical;padding:7px 9px;border:1px solid var(--b);border-radius:6px;font:inherit;font-size:.85em">' + note + '</textarea>';
     }).join("");
     div.insertAdjacentHTML("beforeend", merchantLabelNotice());
   }
@@ -1765,6 +1774,13 @@ document.addEventListener("favorite-dishes:updated", () => {
 });
 document.getElementById("dish-search").addEventListener("input", renderDishes);
 document.getElementById("dish-available").addEventListener("change", renderDishes);
+document.getElementById("menu-max-price").addEventListener("input", () => {
+  clearTimeout(menuPriceFilterTimeout);
+  menuPriceFilterTimeout = setTimeout(() => {
+    menuPriceFilterTimeout = null;
+    loadDishes();
+  }, 250);
+});
 document.getElementById("order-history-filters").addEventListener("submit", event => {
   event.preventDefault();
   orderPage = 1;

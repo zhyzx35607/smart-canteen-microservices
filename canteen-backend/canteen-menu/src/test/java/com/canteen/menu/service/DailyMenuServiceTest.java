@@ -109,6 +109,38 @@ class DailyMenuServiceTest {
     }
 
     @Test
+    void todayMenuMaximumPriceUsesCurrentDishPriceAndIncludesBoundary() {
+        DailyMenu menu = new DailyMenu();
+        menu.setId(4L);
+        menu.setMerchantId(1L);
+        menu.setBizDate(LocalDate.now(clock));
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+        when(menuMapper.selectById(4L)).thenReturn(menu);
+        when(merchantMapper.selectById(1L)).thenReturn(new Merchant());
+
+        DailyMenuItem affordableItem = new DailyMenuItem();
+        affordableItem.setDishId(1L);
+        DailyMenuItem expensiveItem = new DailyMenuItem();
+        expensiveItem.setDishId(2L);
+        when(itemMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(List.of(affordableItem, expensiveItem));
+
+        Dish affordableDish = new Dish();
+        affordableDish.setName("Rice bowl");
+        affordableDish.setPriceCents(900);
+        Dish expensiveDish = new Dish();
+        expensiveDish.setName("Premium bowl");
+        expensiveDish.setPriceCents(901);
+        when(dishMapper.selectById(1L)).thenReturn(affordableDish);
+        when(dishMapper.selectById(2L)).thenReturn(expensiveDish);
+
+        var filtered = service.getTodayMenu(1L, null, null, false, 900);
+
+        assertEquals(List.of(1L), filtered.getItems().stream().map(item -> item.getDishId()).toList());
+        assertEquals(900, filtered.getItems().get(0).getPriceCents());
+    }
+
+    @Test
     void dietaryFilterExcludesDeclaredAllergensAndLetsDinerChooseUnknownDeclarations() {
         DailyMenu menu = new DailyMenu();
         menu.setId(4L);

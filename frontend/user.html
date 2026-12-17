@@ -41,6 +41,7 @@
 .pickup-code-card .pickup-copy:hover{border-color:var(--p);color:var(--p)}
 .merchant-label-notice{margin:.65rem 0;padding:.65rem .8rem;border:1px solid #e5c77a;border-radius:8px;background:#fff8df;color:#684f13;font-size:.82em;line-height:1.5}
 .cart-review-item{flex-wrap:wrap;gap:.3rem .65rem}
+.cart-review-price-breakdown{flex:1 0 100%;color:var(--tl);font-size:.78em}
 .cart-review-declarations{flex:1 0 100%;color:var(--tl);font-size:.78em;line-height:1.45}
 .cart-review-nutrition{flex:1 0 100%;color:#37634c;font-size:.78em;line-height:1.45}
 .cart-nutrition{margin-top:12px;padding:12px;border:1px solid #cde4d3;border-radius:var(--rs);background:#f3fbf5}
@@ -56,6 +57,7 @@
 .profile-preferences .filter-row{margin:.75rem 0}
 .profile-auth-note{color:var(--tl);font-size:.85em}
 .filter-explanation{margin:0;color:var(--tl);font-size:.8em;line-height:1.45}
+#menu-max-price{width:6rem;padding:8px;border:1px solid var(--b);border-radius:8px;background:#fff;color:var(--t)}
 .custom-allergen-input{width:min(20rem,100%);padding:6px 8px;border:1px solid var(--b);border-radius:6px;font:inherit}
 .window-hours-card{margin:12px 0 18px;padding:12px 14px;border:1px solid var(--b);border-radius:var(--rs);background:#fff}
 .window-hours-status{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px}
@@ -132,6 +134,8 @@
         </select>
         <button class="bt bt-o bt-sm" type="button" onclick="switchTab('group-cart')">👥 进入多人拼单</button>
         <input id="dish-search" type="search" placeholder="搜索菜品" aria-label="搜索菜品">
+        <label for="menu-max-price">最高价（元）</label>
+        <input id="menu-max-price" type="number" min="0" step="0.01" placeholder="不限" aria-label="最高价（元）">
         <label><input id="dish-available" type="checkbox"> 仅显示有库存</label>
         <span id="daily-title" style="color:var(--tl);font-size:.85em"></span>
       </div>

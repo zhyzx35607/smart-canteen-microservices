@@ -30,9 +30,10 @@ public class DailyMenuController {
             @RequestParam(required = false) Long merchantId,
             @RequestParam(required = false) String dietaryTags,
             @RequestParam(required = false) String excludedAllergens,
-            @RequestParam(defaultValue = "false") boolean includeUnknownAllergens) {
+            @RequestParam(defaultValue = "false") boolean includeUnknownAllergens,
+            @RequestParam(required = false) Integer maxPriceCents) {
         return Result.success(dailyMenuService.getTodayMenu(merchantId, dietaryTags, excludedAllergens,
-                includeUnknownAllergens));
+                includeUnknownAllergens, maxPriceCents));
     }
 
     @GetMapping("/availability")

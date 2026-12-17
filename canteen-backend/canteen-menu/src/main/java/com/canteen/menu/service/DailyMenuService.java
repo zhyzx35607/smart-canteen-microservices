@@ -104,6 +104,11 @@ public class DailyMenuService {
 
     public DailyMenuVO getTodayMenu(Long merchantId, String dietaryTags, String excludedAllergens,
                                     boolean includeUnknownAllergens) {
+        return getTodayMenu(merchantId, dietaryTags, excludedAllergens, includeUnknownAllergens, null);
+    }
+
+    public DailyMenuVO getTodayMenu(Long merchantId, String dietaryTags, String excludedAllergens,
+                                    boolean includeUnknownAllergens, Integer maxPriceCents) {
         LocalDate today = LocalDate.now(clock);
         DailyMenu menu = dailyMenuMapper.selectOne(
                 new LambdaQueryWrapper<DailyMenu>()
@@ -115,8 +120,10 @@ public class DailyMenuService {
         DailyMenuVO result = getMenuDetail(menu.getId());
         Set<String> requiredTags = parseLabels(dietaryTags);
         Set<String> excluded = parseLabels(excludedAllergens);
-        if (!requiredTags.isEmpty() || !excluded.isEmpty()) {
+        if (maxPriceCents != null || !requiredTags.isEmpty() || !excluded.isEmpty()) {
             result.setItems(result.getItems().stream().filter(item -> {
+                if (maxPriceCents != null
+                        && (item.getPriceCents() == null || item.getPriceCents() > maxPriceCents)) return false;
                 // An allergen-filtered result is a list the diner can act on now. Keep
                 // sold-out, delisted, and out-of-window dishes out of that result.
                 if (!excluded.isEmpty() && !Boolean.TRUE.equals(item.getAvailable())) return false;

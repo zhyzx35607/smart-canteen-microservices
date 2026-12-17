@@ -131,6 +131,16 @@ test("商家录入多道菜营养信息后，学生查看详情并核对购物�
     await page.locator('[data-allergen-filter="花生"]').uncheck();
     await expect(peanutDishCard).toBeVisible();
 
+    await page.locator("#menu-max-price").fill("15");
+    await expect(peanutDishCard).toHaveCount(0);
+    await page.locator("#dish-search").fill("");
+    const expensiveDishCard = page.locator("#dish-grid .dc").filter({ hasText: dishes[0].name });
+    const affordableDishCard = page.locator("#dish-grid .dc").filter({ hasText: dishes[1].name });
+    await expect(expensiveDishCard).toHaveCount(0);
+    await expect(affordableDishCard).toBeVisible();
+    await page.locator("#menu-max-price").fill("");
+    await expect(expensiveDishCard).toBeVisible();
+
     const details = page.locator("#dish-detail-content");
     for (const dish of dishes) {
       await page.locator("#dish-search").fill(dish.name);
@@ -155,11 +165,15 @@ test("商家录入多道菜营养信息后，学生查看详情并核对购物�
     for (const dish of dishes) {
       const item = cartItems.filter({ hasText: `${dish.name} × ${dish.quantity}` });
       await expect(item).toBeVisible();
+      await expect(item.locator(".cart-review-price-breakdown")).toHaveText(
+        `¥${(Number(dish.price) / 100).toFixed(2)} × ${dish.quantity} = ¥${(Number(dish.price) * dish.quantity / 100).toFixed(2)}`
+      );
       const contribution = Object.fromEntries(
         Object.entries(dish.nutrition).map(([key, value]) => [key, value * dish.quantity])
       );
       await expectNutrition(item, ".cart-review-nutrition", contribution, { carbs: "碳水" });
     }
+    await expect(page.locator("#cart-total")).toHaveText("48.80");
 
     const mealNutrition = page.locator("#cart-nutrition");
     await expect(mealNutrition).toBeVisible();
