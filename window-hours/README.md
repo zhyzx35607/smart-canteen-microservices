@@ -69,43 +69,56 @@ TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
 npx playwright show-trace "$TRACE"
 ```
 
-## 真实后端控时钟烟测
+## 真实 HTTP 控时钟烟测
 
-以下入口独立于浏览器烟测，在仓库根目录执行，需要 Python 3.9+、JDK 17、Maven、可用的 Docker daemon 与 Docker Compose，以及下载镜像和 Maven 依赖所需的网络：
+在仓库根目录执行以下命令，使用 Spring Boot 随机 HTTP 端口和 `TestRestTemplate` 调用菜单服务真实 Controller、Service 与 Mapper：
 
 ```bash
 python3 scripts/smoke_canteen_hours_recovery.py
 ```
 
-脚本创建专用 Compose 项目、随机本地端口及隔离 MySQL/Redis，将当前后端源码复制到临时目录后构建并启动真实菜单服务。无需 Nacos、Node.js、Chromium 或其余 Java 服务，不使用模拟响应代替菜单 HTTP 接口。构建使用 `-Dmaven.test.skip=true package -pl canteen-menu -am`，因此该入口本身不是一次 Maven 测试或 CI 全量复验。
+脚本执行 `WindowHoursHttpSmokeTest`，使用 H2 隔离数据库和可控 `Clock`；测试中只替换 Redis 相关外部 bean，不以模拟响应代替窗口营业时间 HTTP 接口。无需 Docker、MySQL、Redis、Nacos、Node.js、Chromium 或其他 Java 服务。它是后端 HTTP 集成烟测，不替代 `.github/workflows/ci.yml` 的全量后端及前端 CI。
 
-同一个菜单服务进程使用 `recovery-smoke` 配置和临时时钟文件，在 `Asia/Shanghai` 下固定为 2026 年 1 月 5 日（周一），为专用窗口配置 10:00–12:00、13:00–15:00 两个时段，再逐次改变时钟：
+该测试将服务时钟固定在 `Asia/Shanghai` 的 2026 年 12 月 8 日（周二），通过 `PUT /merchants/7/window-hours` 保存周一至周五 11:00–14:00、17:00–20:00 时段，再经 `GET /merchants/7/window-hours` 验证真实 HTTP 响应。重点边界与休息时段断言如下：
 
 | 时刻 | 预期状态 | 下一次营业时间 |
 | --- | --- | --- |
-| 09:59:59 | `CLOSED` | 当天 10:00 |
-| 10:00:00、11:59:59 | `OPEN` | `null` |
-| 12:00:00、12:30:00 | `CLOSED` | 当天 13:00 |
-| 10:30:00，保存暂停至 11:00 | `PAUSED` | 当天 11:00 |
-| 11:00:00，暂停到期当刻 | `OPEN` | `null` |
+| 10:59:59 | `CLOSED` | 当天 11:00 |
+| 11:00:00、12:30:00、13:59:59 | `OPEN` | `null` |
+| 14:00:00、15:00:00 | `CLOSED` | 当天 17:00 |
+| 17:00:00 | `OPEN` | `null` |
+| 20:00:00 | `CLOSED` | 次日 11:00 |
 
-时钟会在暂停场景前从 12:30 调回 10:30，不依赖现实时间、系统改时或等待暂停自然到期。每个时刻分别请求菜单服务的 `/merchants/{id}/window-hours`、`/window-hours?merchantId={id}` 和 `/internal/merchants/{id}/window-hours`，比对 `status`、`acceptingOrders`、`nextOpenAt`、周时段、今日时段和暂停字段。该范围仅证明营业配置保存及查询状态，不覆盖网关登录、浏览器、实际下单或已成立订单处理。
+营业判断使用左闭右开区间 `[openTime, closeTime)`：开始时刻可接单，结束时刻停止接单；`Asia/Shanghai` 是生产 `Clock` 的时区，营业时段和恢复时间均按中国标准时间解释。测试还覆盖周末、暂停到期边界、暂停在午晚餐间隙结束，以及拒绝跨午夜、空时段和重叠配置并保留原配置。
 
-临时目录为 `${TMPDIR:-/tmp}/canteen-hours-recovery-*`。Maven 缓存默认放在 `${TMPDIR:-/tmp}/maven-repository`，可用 `SMOKE_MAVEN_REPO` 改为 `TMPDIR` 下的其他位置；`SMOKE_MAVEN_SETTINGS` 可指定现有 Maven settings 文件。`SMOKE_MYSQL_IMAGE`、`SMOKE_REDIS_IMAGE` 可分别替换默认的 `mysql:8.0`、`redis:7-alpine` 镜像。
-
-正常结束会停止本次 Java 服务并移除专用 Compose 容器及卷；全部断言与清理成功才退出 0 并删除本次临时目录，Maven 依赖缓存保留以便重跑。失败或清理失败会非零退出，并输出保留目录；检查其中已生成的 `构建日志.log`、`容器日志.log`、`服务日志.log` 与 `接口记录.json`。缺少依赖、容器不可用或断言未执行都不能记作通过。
+脚本把 Maven 输出和退出码保存在 `${TMPDIR:-/tmp}/canteen-hours-recovery-*`，并将本地 Maven 仓库放在 `${TMPDIR:-/tmp}/maven-repository`；设置 `TMPDIR` 可更改两者的根目录。失败时查看目录内的 `maven-test.log` 与 `exit-code.txt`。脚本不启动或清理容器，也不自动删除测试目录或 Maven 缓存。
 
 ## CI 失败证据与复验
 
-已取得仓库 `zhyzx35607/smart-canteen-microservices` 的官方 Actions run `49985309823` 对应的 `backend-test-reports` artifact，head 为 `469bebea4ab8414f4d89ebdec6ff0e4fc81ddac5`。下载来源为 `nightly.link`，归档 SHA-256 为：
+官方 Actions 失败运行：[run `49985309823`](https://github.com/zhyzx35607/smart-canteen-microservices/actions/runs/49985309823)，`head_sha` 为 `469bebea4ab8414f4d89ebdec6ff0e4fc81ddac5`。从该运行取得的 `backend-test-reports` artifact 中，Surefire 报告记录 `SentinelProtectionFilterTest` 共 2 个用例、1 个错误；`limitsOnlyTheHotDish` 通过，`slowBackendOpensCircuitAndReturnsRetryableFallback` 在第 55 行失败：
 
 ```text
-4ce00883b8c3684c34a1b46bd78b70355f34568bc16a77871763402debd48189
+<testcase name="slowBackendOpensCircuitAndReturnsRetryableFallback"
+          classname="com.canteen.gateway.filter.SentinelProtectionFilterTest">
+  <error message="java.lang.AssertionError: Circuit should block routing">
+    ... SentinelProtectionFilterTest.java:55
+  </error>
+</testcase>
 ```
 
-取得的是 Maven Surefire XML 测试报告，不是完整 GitHub Actions 控制台日志。报告中唯一失败为 `com.canteen.gateway.filter.SentinelProtectionFilterTest.slowBackendOpensCircuitAndReturnsRetryableFallback`，断言信息为 `java.lang.AssertionError: Circuit should block routing`。这是网关 Sentinel 熔断场景，不是窗口营业状态断言；Maven 在 gateway 模块提前停止，不能据此声称后续菜单服务的窗口测试已执行或通过，也不能仅凭该断言推定更深层根因。
+该报告归档 SHA-256 为 `4ce00883b8c3684c34a1b46bd78b70355f34568bc16a77871763402debd48189`。这是网关 Sentinel 熔断测试，不是窗口营业判断断言；旧 CI 在 gateway 模块提前失败，因此不能据此声称后续窗口 HTTP 测试当时已执行。完整 Actions 控制台日志下载接口返回 HTTP 403（`Must have admin rights to Repository.`），本地无法取得其余控制台输出；上面的 Surefire 摘录和 artifact 校验值是当前可核验的运行日志证据。
 
-复现旧失败应在上述 head 的独立工作区执行后端 CI 命令；当前修改的复验则在当前工作区执行以下完整检查。控时钟烟测通过、某个模块测试通过或取得旧 artifact，都不等于本次完整 CI 已通过。
+根因在既有测试夹具而非营业时段实现：Sentinel 1.8.6 的 RT 规则阈值由 `count` 表示，原测试先设为 10ms，随后又调用 `.setCount(1)` 覆盖成 1ms；默认慢请求比例阈值为 `1.0`。夹具先记录一个 `Mono.empty()` 快请求、再记录一个 30ms 慢请求，只有一半样本超过阈值时不应熔断；若 CI 调度使快请求也超过 1ms，则结果又会不同，故断言依赖运行时延迟。现将阈值明确设为 10ms、慢请求比例设为 0.5、最小样本数设为 3，并记录一个快样本和两个 30ms 慢样本，稳定触发 503 与 `Retry-After: 5` 断言。
+
+可在旧失败提交上用以下命令重跑完整后端 CI（先确保临时 worktree 路径不存在；原失败涉及调度时延，单次重跑可能不复现）：
+
+```bash
+git worktree add --detach /tmp/canteen-ci-run-49985309823 469bebea4ab8414f4d89ebdec6ff0e4fc81ddac5
+(cd /tmp/canteen-ci-run-49985309823/canteen-backend && mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test)
+git worktree remove --force /tmp/canteen-ci-run-49985309823
+```
+
+在当前提交上，本节之后的命令复验全量 CI；单独通过控时钟 HTTP 烟测或某个 Maven 模块测试不等于全量 CI 已通过。
 
 前端单元测试和构建、后端测试使用仓库 CI 中的实际命令。在仓库根目录依次执行，括号确保两条命令分别从根目录进入对应子目录：
 
@@ -114,4 +127,4 @@ python3 scripts/smoke_canteen_hours_recovery.py
 (cd frontend && npm ci && npm test && npm run build)
 ```
 
-CI 文件为 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。后端集成测试必须实际使用 Docker / Testcontainers，环境不可用或镜像拉取失败不能记作通过，具体要求见根目录 README 的[后端测试说明](../README.md#3-运行测试)。
+CI 文件为 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。全量后端测试中的 Testcontainers 集成测试需要可用 Docker；HTTP 控时钟烟测用 H2，不能替代全量 CI。前端命令也应在同一次复验中完整执行：

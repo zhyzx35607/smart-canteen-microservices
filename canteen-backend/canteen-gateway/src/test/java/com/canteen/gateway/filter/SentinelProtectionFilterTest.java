@@ -44,12 +44,14 @@ class SentinelProtectionFilterTest {
     void slowBackendOpensCircuitAndReturnsRetryableFallback() {
         DegradeRuleManager.loadRules(List.of(new DegradeRule(SentinelGatewayConfig.BACKEND_RESOURCE + "order")
                 .setGrade(RuleConstant.DEGRADE_GRADE_RT).setCount(10)
-                .setMinRequestAmount(1).setStatIntervalMs(1_000)
-                .setCount(1).setTimeWindow(5)));
+                .setMinRequestAmount(3).setSlowRatioThreshold(0.5).setStatIntervalMs(10_000)
+                .setTimeWindow(5)));
         var first = orderExchange();
         filter.filter(first, ignored -> Mono.empty()).block();
-        var slow = orderExchange();
-        filter.filter(slow, ignored -> Mono.delay(Duration.ofMillis(30)).then()).block();
+        for (int sample = 0; sample < 2; sample++) {
+            var slow = orderExchange();
+            filter.filter(slow, ignored -> Mono.delay(Duration.ofMillis(30)).then()).block();
+        }
 
         var next = orderExchange();
         filter.filter(next, ignored -> Mono.error(new AssertionError("Circuit should block routing"))).block();
