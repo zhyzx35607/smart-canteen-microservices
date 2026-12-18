@@ -258,6 +258,14 @@ curl "http://localhost:8082/daily/availability?merchantId=1&date=$(date +%F)&fro
 
 学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态；商家通过 `PUT` 同一路径保存配置。工作日请求体示例及真实商家端到学生端验收步骤见 [`window-hours/`](window-hours/README.md)。本地服务逐步启动方式见[本地快速开始](#快速开始--本地开发)；也可用下面的一条命令启动隔离的冒烟环境并执行真实浏览器联动验收：
 
+若只需复验窗口营业时间后端边界，无需启动 Compose、MySQL、Redis、Nacos、Node.js 或浏览器，可直接运行 H2 + Maven 的真实 HTTP 验收：
+
+```bash
+python3 scripts/smoke_canteen_hours_recovery.py
+```
+
+该入口调用菜单服务真实 Controller、Service 和 Mapper，输出 `WINDOW_HOURS_HTTP_PASS` / `WINDOW_HOURS_HTTP_REJECT` 边界结果并校验 Surefire 报告；详细边界、跨午夜不支持约定和产物路径见 [`window-hours/README.md`](window-hours/README.md)。下面的 Compose 浏览器脚本仍是可选的商家端到学生端联动验收，不是上述 H2/Maven 入口的一部分。
+
 本地配置请求体使用 ISO 星期数字（周一为 1、周日为 7），每段时段各占一项。同一天可以配置午餐和晚餐等多个时段；完整的周一至周五午晚餐配置见 [`window-hours/工作日午晚餐配置.json`](window-hours/工作日午晚餐配置.json)。例如，下面为周一设置午餐和晚餐时段：
 
 ```json

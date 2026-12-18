@@ -145,7 +145,10 @@ class WindowHoursHttpSmokeTest {
     @Test
     void realHttpRejectsCrossMidnightEqualAndOverlappingPeriodsWithoutReplacingSavedHours() {
         save(weekdayHours());
+        JsonNode expectedWeeklyPeriods = expectStatusAt("2026-12-08T12:00:00", "OPEN", true, null)
+                .path("weeklyPeriods");
 
+        int caseNumber = 1;
         for (List<WindowHoursRequest.Period> invalidPeriods : List.of(
                 List.of(period(2, "22:00", "02:00")),
                 List.of(period(2, "11:00", "11:00")),
@@ -157,8 +160,10 @@ class WindowHoursHttpSmokeTest {
             assertNotNull(response.getBody());
             assertEquals(40020, response.getBody().path("code").asInt());
             JsonNode saved = expectStatusAt("2026-12-08T12:00:00", "OPEN", true, null);
-            assertEquals(10, saved.path("weeklyPeriods").size());
+            assertEquals(expectedWeeklyPeriods, saved.path("weeklyPeriods"));
             assertEquals(10, database.queryForObject("SELECT COUNT(*) FROM merchant_window_period", Integer.class));
+            System.out.printf("WINDOW_HOURS_HTTP_REJECT case=%d code=%d preservedWeeklyPeriods=%d%n",
+                    caseNumber++, response.getBody().path("code").asInt(), saved.path("weeklyPeriods").size());
         }
     }
 
@@ -177,6 +182,9 @@ class WindowHoursHttpSmokeTest {
             assertEquals(LocalDateTime.parse(nextOpenAt), LocalDateTime.parse(actual.path("nextOpenAt").asText()),
                     localDateTime);
         }
+        System.out.printf("WINDOW_HOURS_HTTP_PASS local=%s status=%s acceptingOrders=%s nextOpenAt=%s%n",
+                localDateTime, actual.path("status").asText(), actual.path("acceptingOrders").asBoolean(),
+                actual.hasNonNull("nextOpenAt") ? actual.path("nextOpenAt").asText() : "null");
         return actual;
     }
 

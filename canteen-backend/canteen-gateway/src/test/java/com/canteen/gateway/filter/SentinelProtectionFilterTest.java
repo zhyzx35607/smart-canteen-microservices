@@ -17,6 +17,7 @@ import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -46,12 +47,20 @@ class SentinelProtectionFilterTest {
                 .setGrade(RuleConstant.DEGRADE_GRADE_RT).setCount(10)
                 .setMinRequestAmount(3).setSlowRatioThreshold(0.5).setStatIntervalMs(10_000)
                 .setTimeWindow(5)));
+        var routedSamples = new AtomicInteger();
         var first = orderExchange();
-        filter.filter(first, ignored -> Mono.empty()).block();
+        filter.filter(first, ignored -> {
+            routedSamples.incrementAndGet();
+            return Mono.empty();
+        }).block();
         for (int sample = 0; sample < 2; sample++) {
             var slow = orderExchange();
-            filter.filter(slow, ignored -> Mono.delay(Duration.ofMillis(30)).then()).block();
+            filter.filter(slow, ignored -> {
+                routedSamples.incrementAndGet();
+                return Mono.delay(Duration.ofMillis(30)).then();
+            }).block();
         }
+        assertEquals(3, routedSamples.get());
 
         var next = orderExchange();
         filter.filter(next, ignored -> Mono.error(new AssertionError("Circuit should block routing"))).block();
