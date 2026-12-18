@@ -20,7 +20,9 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class WindowHoursServiceTest {
@@ -42,12 +44,28 @@ class WindowHoursServiceTest {
 
         var gap = service("2026-12-08T14:00:00").getStatus(7L);
         assertEquals("CLOSED", gap.getStatus());
+        assertFalse(gap.getAcceptingOrders());
         assertEquals(LocalDateTime.parse("2026-12-08T17:00:00"), gap.getNextOpenAt());
         assertEquals(2, gap.getTodayPeriods().size());
 
         var afterDinner = service("2026-12-08T20:00:00").getStatus(7L);
         assertEquals("CLOSED", afterDinner.getStatus());
         assertEquals(LocalDateTime.parse("2026-12-15T11:00:00"), afterDinner.getNextOpenAt());
+    }
+
+    @Test
+    void emptyScheduleIsUnconfiguredWithoutANextOpening() {
+        when(merchants.selectById(7L)).thenReturn(new Merchant());
+        when(periods.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(pauses.selectById(7L)).thenReturn(null);
+
+        var status = service("2026-12-08T10:00:00").getStatus(7L);
+
+        assertEquals("UNCONFIGURED", status.getStatus());
+        assertFalse(status.getAcceptingOrders());
+        assertTrue(status.getTodayPeriods().isEmpty());
+        assertTrue(status.getWeeklyPeriods().isEmpty());
+        assertNull(status.getNextOpenAt());
     }
 
     @Test
@@ -90,6 +108,24 @@ class WindowHoursServiceTest {
     }
 
     @Test
+    void existingPauseWithoutAResumeTimeKeepsNextOpeningUnknown() {
+        when(merchants.selectById(7L)).thenReturn(new Merchant());
+        when(periods.selectList(any(LambdaQueryWrapper.class))).thenReturn(lunchAndDinner());
+        WindowHoursPause pause = new WindowHoursPause();
+        pause.setPaused(true);
+        pause.setPauseReason("设备检修");
+        when(pauses.selectById(7L)).thenReturn(pause);
+
+        var status = service("2026-12-08T12:00:00").getStatus(7L);
+
+        assertEquals("PAUSED", status.getStatus());
+        assertFalse(status.getAcceptingOrders());
+        assertNull(status.getResumeAt());
+        assertNull(status.getNextOpenAt());
+        assertEquals("设备检修", status.getPauseReason());
+    }
+
+    @Test
     void rejectsOverlappingAndCrossMidnightPeriods() {
         when(merchants.selectById(7L)).thenReturn(new Merchant());
         WindowHoursService service = service("2026-12-08T10:00:00");
@@ -100,6 +136,22 @@ class WindowHoursServiceTest {
 
         request.setWeeklyPeriods(List.of(period(2, "22:00", "02:00")));
         assertThrows(BusinessException.class, () -> service.save(7L, request));
+    }
+
+    @Test
+    void pauseRequiresAFutureResumeTimeAndANonBlankReasonBeforeSaving() {
+        when(merchants.selectById(7L)).thenReturn(new Merchant());
+        WindowHoursService service = service("2026-12-08T10:00:00");
+
+        WindowHoursRequest missingFutureResume = pauseRequest("2026-12-08T10:00:00", "设备检修");
+        var resumeError = assertThrows(BusinessException.class, () -> service.save(7L, missingFutureResume));
+        assertTrue(resumeError.getMessage().contains("未来的预计恢复时间"));
+
+        WindowHoursRequest missingReason = pauseRequest("2026-12-08T10:30:00", "  ");
+        var reasonError = assertThrows(BusinessException.class, () -> service.save(7L, missingReason));
+        assertTrue(reasonError.getMessage().contains("需要填写说明"));
+
+        verify(periods, never()).delete(any(LambdaQueryWrapper.class));
     }
 
     private WindowHoursService service(String localDateTime) {
@@ -125,5 +177,13 @@ class WindowHoursServiceTest {
         period.setOpenTime(LocalTime.parse(open));
         period.setCloseTime(LocalTime.parse(close));
         return period;
+    }
+
+    private static WindowHoursRequest pauseRequest(String resumeAt, String reason) {
+        WindowHoursRequest request = new WindowHoursRequest();
+        request.setPaused(true);
+        request.setResumeAt(LocalDateTime.parse(resumeAt));
+        request.setPauseReason(reason);
+        return request;
     }
 }

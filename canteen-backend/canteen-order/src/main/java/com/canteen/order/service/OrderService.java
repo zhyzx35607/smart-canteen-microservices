@@ -244,9 +244,15 @@ public class OrderService {
         if (response == null || response.getCode() != 0 || response.getData() == null) {
             throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
         }
-        if (!Boolean.TRUE.equals(response.getData().getAcceptingOrders())) {
-            String reason = "PAUSED".equals(response.getData().getStatus()) ? "窗口临时暂停接单" : "窗口当前未营业";
-            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, reason + "，暂不能下单");
+        MenuMerchantClient.WindowHoursStatus status = response.getData();
+        if (!Boolean.TRUE.equals(status.getAcceptingOrders()) || !"OPEN".equals(status.getStatus())) {
+            String reason = switch (status.getStatus() == null ? "" : status.getStatus()) {
+                case "UNCONFIGURED" -> "营业时段尚未配置，暂无法确认开餐时间";
+                case "PAUSED" -> "商家暂时停止接单";
+                case "CLOSED" -> "当前不在营业时段";
+                default -> "当前暂不能下单";
+            };
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL.getCode(), reason);
         }
     }
 

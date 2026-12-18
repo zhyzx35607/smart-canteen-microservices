@@ -53,6 +53,102 @@ function shanghaiDateTimeInput(date) {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
+test("提交前强制检查会拦截旧菜单尚未同步的暂停状态并保留购物车", async ({ page }) => {
+  let paused = false;
+  let hoursRequests = 0;
+  let postedOrders = 0;
+  await page.addInitScript(() => {
+    localStorage.setItem("canteen-demo-mode", "off");
+    localStorage.setItem("_tk", "window-hours-test-token");
+  });
+  await page.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    let data = [];
+    if (path === "/api/user/users/me") {
+      data = { id: 101, role: "user", nickname: "营业状态测试学生" };
+    } else if (path === "/api/menu/daily") {
+      data = {
+        merchantId: 1,
+        acceptingOrders: true,
+        orderabilityStatus: "OPEN",
+        orderabilityMessage: "当前可下单",
+        nextMealAt: null,
+        items: [{ dishId: 11, dishName: "测试套餐", priceCents: 1800, available: true, stockLeft: 10 }]
+      };
+    } else if (path === "/api/menu/merchants/1/window-hours") {
+      hoursRequests++;
+      data = {
+        status: paused ? "PAUSED" : "OPEN",
+        acceptingOrders: !paused,
+        todayPeriods: [{ startTime: "00:00", endTime: "23:59" }],
+        pauseReason: paused ? "设备维护" : null
+      };
+    } else if (path === "/api/order/orders/pickup-windows") {
+      data = { slots: [{ start: "11:00", end: "11:15", remaining: 10 }] };
+    } else if (path === "/api/order/orders" && route.request().method() === "POST") {
+      postedOrders++;
+      await route.fulfill({ json: { code: 409, message: "暂停时不应发送订单请求" } });
+      return;
+    }
+    await route.fulfill({ json: { code: 0, data } });
+  });
+
+  await page.goto("/user.html");
+  await expect(page.locator("#window-hours-banner")).toContainText("当前可下单 · 营业中");
+  await expect(page.locator("#window-hours-detail")).toContainText("00:00–23:59");
+  await page.getByRole("button", { name: "添加测试套餐", exact: true }).click();
+  await page.locator("#pickup-window").selectOption("11:00-11:15");
+  await expect(page.locator("#checkout")).toBeEnabled();
+
+  const checksBeforeSubmit = hoursRequests;
+  paused = true;
+  await page.locator("#checkout").click();
+  await expect(page.locator("#toast-container")).toContainText("窗口当前暂不能接单，购物车内容已保留");
+  expect(hoursRequests).toBeGreaterThan(checksBeforeSubmit);
+  expect(postedOrders).toBe(0);
+  await expect(page.locator("#cart-items")).toContainText("测试套餐 × 1");
+  await expect(page.locator("#pickup-window")).toHaveValue("11:00-11:15");
+});
+
+test("菜单营业状态不可用时明确提示并禁止使用旧的可营业状态", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("canteen-demo-mode", "off");
+    localStorage.setItem("_tk", "window-hours-test-token");
+  });
+  await page.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    let data = [];
+    if (path === "/api/user/users/me") {
+      data = { id: 101, role: "user", nickname: "营业状态测试学生" };
+    } else if (path === "/api/menu/daily") {
+      data = {
+        merchantId: 1,
+        acceptingOrders: false,
+        orderabilityStatus: "UNAVAILABLE",
+        orderabilityMessage: "营业状态暂不可用",
+        nextMealAt: null,
+        items: [{ dishId: 11, dishName: "测试套餐", priceCents: 1800, available: true, stockLeft: 10 }]
+      };
+    } else if (path === "/api/menu/merchants/1/window-hours") {
+      data = {
+        status: "OPEN",
+        acceptingOrders: true,
+        todayPeriods: [{ startTime: "00:00", endTime: "23:59" }]
+      };
+    } else if (path === "/api/order/orders/pickup-windows") {
+      data = { slots: [{ start: "11:00", end: "11:15", remaining: 10 }] };
+    }
+    await route.fulfill({ json: { code: 0, data } });
+  });
+
+  await page.goto("/user.html");
+  await expect(page.locator("#window-hours-banner")).toContainText("营业状态暂不可用");
+  await page.getByRole("button", { name: "添加测试套餐", exact: true }).click();
+  await page.locator("#pickup-window").selectOption("11:00-11:15");
+  await expect(page.locator("#checkout")).toBeDisabled();
+  await expect(page.locator("#window-hours-cart-notice")).toContainText("营业状态暂不可用");
+});
+
 test("窗口营业时间与临时暂停及时同步到学生菜单和购物车", async ({ browser, request }) => {
   test.setTimeout(180_000);
   const merchant = await register(request, "窗口营业时间验收商家");
@@ -112,7 +208,7 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     await merchantPage.locator("#tab-window-hours").getByRole("button", { name: "保存每周时段" }).click();
     expect((await (await scheduleSaved).json()).code).toBe(0);
 
-    await expect(dinerPage.locator("#window-hours-banner")).toContainText("营业中 · 正在接单", { timeout: 40_000 });
+    await expect(dinerPage.locator("#window-hours-banner")).toContainText("当前可下单 · 营业中", { timeout: 40_000 });
     await expect(dinerPage.locator("#window-hours-detail")).toContainText("00:00–23:59");
     console.log("商家保存每周时段后，学生菜单状态与时段详情已同步");
 
@@ -154,7 +250,7 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
       data: { merchantId: 1, items: [{ dishId, quantity: 1 }], pickupWindow: slot.value }
     })).json();
     expect(rejected.code).not.toBe(0);
-    expect(rejected.message).toContain("窗口临时暂停接单，暂不能下单");
+    expect(rejected.message).toContain("商家暂时停止接单");
 
     console.log("暂停后购物车仍保留且学生端和服务端均无法接收新订单");
 
@@ -164,7 +260,7 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     await merchantPage.locator("#window-hours-resume-button").click();
     expect((await (await resumed).json()).code).toBe(0);
 
-    await expect(dinerPage.locator("#window-hours-banner")).toContainText("营业中 · 正在接单", { timeout: 40_000 });
+    await expect(dinerPage.locator("#window-hours-banner")).toContainText("当前可下单 · 营业中", { timeout: 40_000 });
     await expect(dinerPage.locator("#window-hours-cart-notice")).toBeHidden();
     await expect(dinerPage.locator("#cart-items")).toContainText(dishName);
     await expect(dinerPage.locator("#checkout")).toBeEnabled();

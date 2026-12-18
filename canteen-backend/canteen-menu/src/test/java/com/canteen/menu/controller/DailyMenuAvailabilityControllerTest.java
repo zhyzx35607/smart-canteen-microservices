@@ -3,6 +3,7 @@ package com.canteen.menu.controller;
 import com.canteen.common.exception.GlobalExceptionHandler;
 import com.canteen.menu.dto.DailyAvailabilityVO;
 import com.canteen.menu.service.DailyMenuService;
+import com.canteen.menu.service.WindowHoursService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
@@ -43,6 +44,9 @@ class DailyMenuAvailabilityControllerTest {
 
     @MockBean
     private DailyMenuService dailyMenuService;
+
+    @MockBean
+    private WindowHoursService windowHoursService;
 
     @Test
     void availabilityEndpointBindsCounterDateAndTimeRangeAndReturnsItemFields() throws Exception {

@@ -117,16 +117,18 @@ public class WindowHoursService {
         boolean isPaused = pause != null && Boolean.TRUE.equals(pause.getPaused())
                 && (pause.getResumeAt() == null || now.isBefore(pause.getResumeAt()));
         WindowHoursVO result = new WindowHoursVO();
-        result.setStatus(isPaused ? "PAUSED" : scheduledOpen ? "OPEN" : "CLOSED");
-        result.setAcceptingOrders(!isPaused && scheduledOpen);
+        String status = weekly.isEmpty() ? "UNCONFIGURED"
+                : isPaused ? "PAUSED" : scheduledOpen ? "OPEN" : "CLOSED";
+        result.setStatus(status);
+        result.setAcceptingOrders("OPEN".equals(status));
         result.setTodayPeriods(todayPeriods);
         result.setWeeklyPeriods(weekly);
-        result.setResumeAt(isPaused ? pause.getResumeAt() : null);
-        result.setPauseReason(isPaused ? pause.getPauseReason() : null);
-        if (isPaused) {
+        result.setResumeAt("PAUSED".equals(status) ? pause.getResumeAt() : null);
+        result.setPauseReason("PAUSED".equals(status) ? pause.getPauseReason() : null);
+        if ("PAUSED".equals(status)) {
             result.setNextOpenAt(pause.getResumeAt() == null ? null
                     : nextOpenAt(weekly, pause.getResumeAt()));
-        } else if (!scheduledOpen) {
+        } else if ("CLOSED".equals(status)) {
             result.setNextOpenAt(nextOpenAt(weekly, now));
         }
         return result;

@@ -5,6 +5,7 @@ import lombok.Data;
 import java.math.BigDecimal;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -17,6 +18,10 @@ public class DailyMenuVO {
     private LocalDate bizDate;
     private LocalTime sellStart;
     private LocalTime sellEnd;
+    private String orderabilityStatus;
+    private Boolean acceptingOrders;
+    private String orderabilityMessage;
+    private LocalDateTime nextMealAt;
     private List<MenuItemVO> items;
 
     @Data

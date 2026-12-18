@@ -7,7 +7,7 @@ import { createOrderAgain } from "./reorder/index.js";
 import { createFavoriteDishes } from "./favorite-dishes/index.js";
 import { createSavedMeals } from "./saved-meals/index.js";
 import { createDishReviews, reviewDate, reviewSummaryText } from "./dish-reviews/index.js";
-import { formatWindowTime, renderWindowHours, windowCanAcceptOrders } from "./window-hours/student.js";
+import { formatWindowTime, menuOrderabilityStatus, renderWindowHours, windowCanAcceptOrders } from "./window-hours/student.js";
 import { renderStudentOrderProgress, renderStudentPickupCode, studentStatusLabel } from "./pickup-progress/student.js";
 import { CART_NUTRIENTS, summarizeCartNutrition } from "./cart-nutrition.js";
 
@@ -30,6 +30,8 @@ let submitting = false;
 let menuVersion = 0;
 let windowHoursVersion = 0;
 let windowHoursStatus = null;
+let windowHoursDetails = null;
+let menuWindowOrderability = null;
 let checkingOrderWindow = false;
 let pickupWindowVersion = 0;
 let ordersVersion = 0;
@@ -627,9 +629,10 @@ function renderGroupCart() {
     ? "正在查询窗口营业状态…"
     : groupCartHours.errorMessage
       ? `暂时无法确认营业状态：${groupCartHours.errorMessage}`
-      : windowCanAcceptOrders(groupCartHours)
+      : groupCartHours.orderabilityMessage || (windowCanAcceptOrders(groupCartHours)
         ? "窗口营业中，可提交订单。"
-        : groupCartHours.status === "PAUSED" ? "窗口临时暂停接单。" : "窗口当前未营业或暂不接单。";
+        : groupCartHours.status === "PAUSED" ? "窗口临时暂停接单。" : "窗口当前未营业或暂不接单。");
+  const nextMeal = formatWindowTime(groupCartHours?.nextMealAt ?? groupCartHours?.nextOpenAt);
   const menuMessage = !groupCartMenuLoaded
     ? groupCartMenuErrorMessage || "今日菜单暂不可用，稍后刷新重试。"
     : !menuDishes.length
@@ -687,6 +690,7 @@ function renderGroupCart() {
   const creatorControls = isCreator && isOpen ? `<section class="group-cart-card">
     <h3>创建者提交订单</h3>
     <p>${escapeHtml(hoursText)}</p>
+    ${nextMeal ? `<p>下一次开餐：${escapeHtml(nextMeal)}</p>` : ""}
     ${groupCartResourceMessage ? `<p class="group-cart-notice">${escapeHtml(groupCartResourceMessage)}</p>` : ""}
     <label class="group-cart-pickup" for="group-cart-pickup-window">取餐时段
       <select id="group-cart-pickup-window" onchange="groupCartPickupWindowChanged(this.value)" ${!availableSlots.length || groupCartBusy ? "disabled" : ""}>
@@ -753,12 +757,22 @@ async function loadGroupCartResources(cart = groupCart) {
     ? ""
     : menuResult?.message || "今日菜单暂不可用，稍后刷新重试。";
   groupCartSlots = slotsResult?.code === 0 && Array.isArray(slotsResult.data?.slots) ? slotsResult.data.slots : [];
-  groupCartHours = hoursResult?.code === 0 && hoursResult.data
-    ? hoursResult.data
-    : { status: "CLOSED", acceptingOrders: false, errorMessage: hoursResult?.message || "请稍后刷新重试" };
+  const menuOrderability = menuResult?.code === 0 ? menuOrderabilityStatus(menuResult.data) : null;
+  const hoursDetails = hoursResult?.code === 0 && hoursResult.data ? hoursResult.data : null;
+  groupCartHours = menuOrderability
+    ? {
+      ...menuOrderability,
+      ...(hoursDetails?.status === menuOrderability.status ? {
+        todayPeriods: hoursDetails.todayPeriods,
+        nextOpenAt: hoursDetails.nextOpenAt,
+        resumeAt: hoursDetails.resumeAt,
+        pauseReason: hoursDetails.pauseReason
+      } : {})
+    }
+    : hoursDetails || { status: "CLOSED", acceptingOrders: false, errorMessage: hoursResult?.message || "请稍后刷新重试" };
   groupCartResourceMessage = groupCartMenuLoaded ? "" : groupCartMenuErrorMessage;
   if (slotsResult?.code !== 0) groupCartResourceMessage ||= slotsResult?.message || "取餐时段暂不可用";
-  if (hoursResult?.code !== 0) groupCartResourceMessage ||= hoursResult?.message || "营业状态暂不可用";
+  if (hoursResult?.code !== 0 && !menuOrderability) groupCartResourceMessage ||= hoursResult?.message || "营业状态暂不可用";
   const available = groupCartSlots.filter(slot => Number(slot.remaining) > 0);
   if (!available.some(slot => groupCartSlotValue(slot) === groupCartSelectedPickupWindow)) {
     groupCartSelectedPickupWindow = groupCartSlotValue(available[0]);
@@ -1095,6 +1109,8 @@ function onLoginSuccess() {
 function onMenuMerchantChange() {
   SM = parseInt(document.getElementById("menu-merchant-select").value);
   windowHoursStatus = null;
+  windowHoursDetails = null;
+  menuWindowOrderability = null;
   renderWindowHours(null);
   CART = {};
   CART_NOTES = {};
@@ -1114,7 +1130,7 @@ async function loadStudentWindowHours({ force = false } = {}) {
   const merchantId = SM;
   const result = await api(`/api/menu/merchants/${encodeURIComponent(merchantId)}/window-hours`);
   if (request !== windowHoursVersion || merchantId !== SM) return null;
-  windowHoursStatus = result?.code === 0 && result.data
+  windowHoursDetails = result?.code === 0 && result.data
     ? result.data
     : {
       status: "CLOSED",
@@ -1122,9 +1138,26 @@ async function loadStudentWindowHours({ force = false } = {}) {
       todayPeriods: [],
       errorMessage: result?.message || "请稍后刷新重试"
     };
-  renderWindowHours(windowHoursStatus);
+  windowHoursStatus = menuWindowOrderability || windowHoursDetails;
+  renderWindowHours(windowHoursStatus, windowHoursDetails);
   renderCart();
-  return windowHoursStatus;
+  return force ? windowHoursDetails : windowHoursStatus;
+}
+
+function applyMenuOrderability(menu) {
+  const previousStatus = windowHoursStatus?.status;
+  menuWindowOrderability = menuOrderabilityStatus(menu);
+  windowHoursStatus = menuWindowOrderability || windowHoursDetails;
+  renderWindowHours(windowHoursStatus, windowHoursDetails);
+  renderCart();
+  if (menuWindowOrderability && menuWindowOrderability.status !== previousStatus) loadStudentWindowHours();
+}
+
+function useWindowHoursFallback() {
+  menuWindowOrderability = null;
+  windowHoursStatus = windowHoursDetails;
+  renderWindowHours(windowHoursStatus, windowHoursDetails);
+  renderCart();
 }
 
 function windowHoursCartMessage() {
@@ -1133,13 +1166,18 @@ function windowHoursCartMessage() {
   if (!status) return "正在确认窗口接单状态，请稍候。";
   if (status.errorMessage) return "暂时无法确认窗口接单状态，请稍后刷新再下单。";
   if (status.status === "PAUSED") {
-    const resumeAt = formatWindowTime(status.resumeAt || status.nextOpenAt);
-    const reason = String(status.pauseReason || "").trim();
-    return `窗口临时暂停接单，购物车已保留。${resumeAt ? `预计 ${resumeAt} 恢复。` : ""}${reason ? `说明：${reason}` : ""}`;
+    const details = windowHoursDetails?.status === "PAUSED" ? windowHoursDetails : status;
+    const resumeAt = formatWindowTime(details.resumeAt);
+    const reason = String(details.pauseReason || "").trim();
+    return `${status.orderabilityMessage || "窗口临时暂停接单"}，购物车已保留。${resumeAt ? `预计 ${resumeAt} 恢复。` : ""}${reason ? `说明：${reason}` : ""}`;
+  }
+  if (status.status === "UNCONFIGURED") {
+    return `${status.orderabilityMessage || "营业时段尚未配置"}，暂不能提交订单。`;
   }
   if (!windowCanAcceptOrders(status)) {
-    const nextOpen = formatWindowTime(status.nextOpenAt);
-    return `窗口当前未营业，暂不能提交订单。${nextOpen ? `下一次营业：${nextOpen}` : ""}`;
+    const nextOpen = formatWindowTime(status.nextMealAt ?? status.nextOpenAt);
+    const reason = status.orderabilityMessage || "窗口当前未营业";
+    return `${reason}，暂不能提交订单。${nextOpen ? `下一次开餐：${nextOpen}` : ""}`;
   }
   return "";
 }
@@ -1159,10 +1197,12 @@ async function loadDishes(options = {}) {
   var d = await api("/api/menu/daily?" + filterParams.toString());
   if (request !== menuVersion) return null;
   if (d.code !== 0) {
+    useWindowHoursFallback();
     document.getElementById("dish-grid").innerHTML = '<div class="em"><div class="ic">🍽️</div><p>加载菜单失败：' + escapeHtml(d.message || "未知错误") + '</p></div>';
     return null;
   }
   var menu = d.data;
+  applyMenuOrderability(menu);
   if (!menu || !menu.items) {
     document.getElementById("daily-title").textContent = "";
     var mn = MERCHANTS[SM] ? MERCHANTS[SM].name : "该商户";
