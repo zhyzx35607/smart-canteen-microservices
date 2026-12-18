@@ -253,7 +253,7 @@ curl "http://localhost:8082/daily/availability?merchantId=1&date=$(date +%F)&fro
 
 ### 每日菜单的下单状态与下一餐时间
 
-顾客端可通过 `GET /api/menu/daily?merchantId=1` 查询当天菜单及该窗口当前是否接单。每日菜单响应增加 `acceptingOrders`（是否接单）、`orderabilityStatus`（营业状态）、`orderabilityMessage`（简体中文说明）和 `nextMealAt`（下一次开餐时间）。时间按 `Asia/Shanghai` 计算并以 ISO 日期时间返回。以下请求经由本地网关发送，响应示例展示新增字段。
+顾客端可通过 `GET /api/menu/daily?merchantId=1` 查询当天菜单及该窗口当前是否接单。每日菜单对象包含 `acceptingOrders`（布尔值，是否接单）、`orderabilityStatus`（状态）、`orderabilityMessage`（简体中文说明）和 `nextMealAt`（下一次开餐时间）。营业时间按 `Asia/Shanghai` 计算；`nextMealAt` 是不含时区后缀的 ISO 本地日期时间。以下请求经由本地网关发送，响应示例展示新增字段。
 
 ```bash
 curl "http://localhost:8080/api/menu/daily?merchantId=1"
@@ -267,27 +267,29 @@ curl "http://localhost:8080/api/menu/daily?merchantId=1"
     "acceptingOrders": false,
     "orderabilityStatus": "CLOSED",
     "orderabilityMessage": "当前不在营业时段",
-    "nextMealAt": "2026-12-18T17:00:00"
+    "nextMealAt": "2026-12-19T17:00:00"
   }
 }
 ```
 
-窗口营业时 `nextMealAt` 为 `null`。休息中会提供已配置的下一次开餐时间。尚未配置营业时段或无法确定下一次开餐时间时，`nextMealAt` 为空（`null`）。
+`acceptingOrders` 仅在状态为 `OPEN` 且服务确认可接单时为 `true`。窗口营业时 `nextMealAt` 为 `null`；休息中会提供已配置的下一次开餐时间。尚未配置营业时段、营业状态暂不可用或无法确定下一次开餐时间时，`nextMealAt` 为 `null`。
 
 | 场景 | `orderabilityStatus` | `acceptingOrders` | `orderabilityMessage` | `nextMealAt` |
 |------|----------------------|-------------------|-----------------------|--------------|
 | 营业中 | `OPEN` | `true` | `当前可以下单` | `null` |
-| 休息中 | `CLOSED` | `false` | `当前不在营业时段` | 已知的下一次开餐时间，例如 `2026-12-18T17:00:00` |
+| 休息中 | `CLOSED` | `false` | `当前不在营业时段` | 已知时返回下一次开餐时间，例如 `2026-12-19T17:00:00` |
 | 未配置营业时段 | `UNCONFIGURED` | `false` | `营业时段尚未配置，暂无法确认开餐时间` | `null` |
 | 临时暂停接单 | `PAUSED` | `false` | `商家暂时停止接单` | 能按恢复时间和营业安排确定时返回，否则为 `null` |
+| 营业状态不可用 | `UNAVAILABLE` | `false` | `营业状态暂不可用` | `null` |
 
-本地服务启动步骤见[本地快速开始](#快速开始--本地开发)。在仓库根目录运行以下命令，可启动隔离环境并通过真实 HTTP 请求检查菜单和订单服务。
+相关后端测试可从仓库根目录运行，覆盖营业时间状态、每日菜单响应及订单接单校验和幂等重放。
 
 ```bash
-python scripts/smoke_menu_order_availability.py
+cd canteen-backend
+mvn -pl canteen-menu,canteen-order -am \
+  -Dtest=WindowHoursServiceTest,DailyMenuControllerTest,OrderIdempotencyTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
 ```
-
-脚本需要 Python 3、Docker、Maven 和 JDK 17。它会启动隔离的 MariaDB、Redis 容器，以及真实的 RocketMQ、菜单服务和订单服务 JVM；订单服务通过 Feign 直连菜单服务，不需要 Nacos。RocketMQ 使用官方发行包并校验 SHA512，优先复用临时目录中的缓存。脚本退出时会清理创建的容器和临时资源。它通过 `canteen.business-time`（环境变量 `CANTEEN_BUSINESS_TIME`）固定业务时间，分别验证开餐前、营业中、闭餐边界和未配置时段的菜单响应与下单结果，也检查真实下单、幂等重放、库存与容量及现有授权和库存校验。该配置供隔离验收使用，格式为带偏移的 ISO 日期时间，例如 `2026-12-18T10:30:00+08:00`，服务按 `Asia/Shanghai` 计算营业状态。未设置该配置时使用系统当前时间。
 
 ### 窗口营业时间与临时暂停
 
@@ -955,7 +957,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 
 `POST /api/menu/dishes` 和 `PUT /api/menu/dishes/{id}` 可选接收每份营养字段：`caloriesKcal`（千卡）、`proteinGrams`、`carbsGrams`、`fatGrams`、`fiberGrams`、`sugarGrams`（克）及 `sodiumMg`（毫克）。菜品详情和每日菜单响应会返回这些字段，未录入的值为 `null`。
 
-`GET /api/menu/daily?merchantId=1` 的菜单对象包含 `acceptingOrders`、`orderabilityStatus`、`orderabilityMessage`、`nextMealAt`。状态取值为 `OPEN`、`CLOSED`、`UNCONFIGURED` 和 `PAUSED`。可下单时及下一次开餐时间未知时，`nextMealAt` 均为 `null`。中文场景说明、响应示例和真实 HTTP 冒烟命令见[每日菜单的下单状态与下一餐时间](#每日菜单的下单状态与下一餐时间)。
+`GET /api/menu/daily?merchantId=1` 的菜单对象包含 `acceptingOrders`、`orderabilityStatus`、`orderabilityMessage`、`nextMealAt`。状态取值为 `OPEN`、`CLOSED`、`UNCONFIGURED`、`PAUSED` 和 `UNAVAILABLE`；最后一种表示无法取得营业状态，接单标记为 `false`，说明为“营业状态暂不可用”。`nextMealAt` 为不含时区后缀的 ISO 本地日期时间，营业中、未配置营业时段或下一次开餐时间未知时为 `null`。中文场景说明、响应示例和后端测试命令见[每日菜单的下单状态与下一餐时间](#每日菜单的下单状态与下一餐时间)。
 
 可用性接口要求 `merchantId`、ISO 日期 `date` 和 `from`/`until` 时间参数，且 `from < until`。响应 `data` 包含查询条件和 `items`；菜品项包含 `dishId`、`name`、`priceCents`、`stockLeft`、`status`、`available`、`updatedAt`。仅纳入供应时段完整覆盖所查区间的菜品；状态为 `SOLD_OUT`（库存为零或已售罄）、`UNAVAILABLE`（下架或菜品缺失）、`LOW_STOCK`（库存不高于阈值，未设置阈值时为 5）或 `AVAILABLE`。`LOW_STOCK` 与 `AVAILABLE` 的 `available` 为 `true`。没有当日菜单时返回空 `items`；商户不存在时返回错误码 `20005`。网关 `/api/menu/**` 已在白名单中，此接口无需 Bearer Token。直连示例见[菜单时段可用性查询](#菜单时段可用性查询)。
 
@@ -1034,7 +1036,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
 | 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单时段可用性真实服务冒烟 | 隔离启动 MySQL、Redis、Nacos 和菜单服务，验证商户/日期筛选、完整时段覆盖、库存状态、无菜单日期及未知商户；需 Docker、Docker Compose、Maven、Java 和本地镜像/网络可用 | `bash scripts/smoke_menu_availability.sh` |
-| 每日菜单接单状态真实服务冒烟 | 隔离启动菜单和订单服务及依赖，通过真实 HTTP 验证开餐前、营业中、闭餐边界和未配置时段的接单状态与订单创建结果 | `python scripts/smoke_menu_order_availability.py` |
+| 每日菜单接单状态与订单校验测试 | 覆盖营业状态、菜单响应、下单接单校验及幂等重放 | `cd canteen-backend && mvn -pl canteen-menu,canteen-order -am -Dtest=WindowHoursServiceTest,DailyMenuControllerTest,OrderIdempotencyTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |

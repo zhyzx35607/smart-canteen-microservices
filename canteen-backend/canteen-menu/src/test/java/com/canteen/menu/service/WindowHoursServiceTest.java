@@ -69,6 +69,25 @@ class WindowHoursServiceTest {
     }
 
     @Test
+    void activePauseRemainsVisibleWhenNoWeeklyScheduleIsConfigured() {
+        when(merchants.selectById(7L)).thenReturn(new Merchant());
+        when(periods.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        WindowHoursPause pause = new WindowHoursPause();
+        pause.setPaused(true);
+        pause.setResumeAt(LocalDateTime.parse("2026-12-08T13:30:00"));
+        pause.setPauseReason("设备检修");
+        when(pauses.selectById(7L)).thenReturn(pause);
+
+        var status = service("2026-12-08T12:00:00").getStatus(7L);
+
+        assertEquals("PAUSED", status.getStatus());
+        assertFalse(status.getAcceptingOrders());
+        assertEquals("设备检修", status.getPauseReason());
+        assertEquals(LocalDateTime.parse("2026-12-08T13:30:00"), status.getResumeAt());
+        assertNull(status.getNextOpenAt());
+    }
+
+    @Test
     void pauseBlocksOrderingUntilResumeAndThenFollowsSchedule() {
         when(merchants.selectById(7L)).thenReturn(new Merchant());
         when(periods.selectList(any(LambdaQueryWrapper.class))).thenReturn(lunchAndDinner());

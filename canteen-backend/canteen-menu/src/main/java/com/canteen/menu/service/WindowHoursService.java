@@ -117,8 +117,8 @@ public class WindowHoursService {
         boolean isPaused = pause != null && Boolean.TRUE.equals(pause.getPaused())
                 && (pause.getResumeAt() == null || now.isBefore(pause.getResumeAt()));
         WindowHoursVO result = new WindowHoursVO();
-        String status = weekly.isEmpty() ? "UNCONFIGURED"
-                : isPaused ? "PAUSED" : scheduledOpen ? "OPEN" : "CLOSED";
+        String status = isPaused ? "PAUSED"
+                : weekly.isEmpty() ? "UNCONFIGURED" : scheduledOpen ? "OPEN" : "CLOSED";
         result.setStatus(status);
         result.setAcceptingOrders("OPEN".equals(status));
         result.setTodayPeriods(todayPeriods);
