@@ -44,7 +44,25 @@ mkdir -p "$TMPDIR"
 export TMPDIR
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
+SMOKE_MENU_ORDER_API_ENABLED="${SMOKE_MENU_ORDER_API_ENABLED:-0}"
+SMOKE_MENU_ORDER_API_SCRIPT="${SMOKE_MENU_ORDER_API_SCRIPT:-}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
+CANTEEN_BUSINESS_TIME="${CANTEEN_BUSINESS_TIME:-$(python3 -c 'from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds"))')}"
+export -n CANTEEN_BUSINESS_TIME
+if [[ "$SMOKE_MENU_ORDER_API_ENABLED" != 0 && "$SMOKE_MENU_ORDER_API_ENABLED" != 1 ]]; then
+  echo "SMOKE_MENU_ORDER_API_ENABLED 只能是 0 或 1。" >&2
+  exit 1
+fi
+if [[ "$SMOKE_MENU_ORDER_API_ENABLED" == 1 ]]; then
+  if [[ -z "$SMOKE_MENU_ORDER_API_SCRIPT" ]]; then
+    echo "启用菜单下单 API 检查时必须设置 SMOKE_MENU_ORDER_API_SCRIPT。" >&2
+    exit 1
+  fi
+  if [[ ! -f "$SMOKE_MENU_ORDER_API_SCRIPT" ]]; then
+    echo "找不到菜单下单 API 检查脚本：$SMOKE_MENU_ORDER_API_SCRIPT" >&2
+    exit 1
+  fi
+fi
 MAVEN_SETTINGS_ARGS=()
 if [[ -n "${SMOKE_MAVEN_SETTINGS:-}" ]]; then
   if [[ ! -f "$SMOKE_MAVEN_SETTINGS" ]]; then
@@ -204,10 +222,17 @@ wait_for_url() {
 
 start_service() {
   local module="$1" port="$2" label
+  local business_time_args=()
   case "$module" in
     canteen-user) label="用户服务" ;;
-    canteen-menu) label="菜单服务" ;;
-    canteen-order) label="订单服务" ;;
+    canteen-menu)
+      label="菜单服务"
+      business_time_args+=("CANTEEN_BUSINESS_TIME=$CANTEEN_BUSINESS_TIME")
+      ;;
+    canteen-order)
+      label="订单服务"
+      business_time_args+=("CANTEEN_BUSINESS_TIME=$CANTEEN_BUSINESS_TIME")
+      ;;
     canteen-pickup) label="取餐服务" ;;
     canteen-gateway) label="网关服务" ;;
   esac
@@ -225,6 +250,7 @@ start_service() {
     REDIS_HOST=127.0.0.1 REDIS_PORT="$REDIS_PORT" \
     ROCKETMQ_NAMESRV="$ROCKETMQ_NAMESRV" \
     JWT_SECRET="$JWT_SECRET" INTERNAL_TOKEN="$INTERNAL_TOKEN" \
+    "${business_time_args[@]}" \
     java -Xms64m -Xmx256m -Djava.io.tmpdir="$RUN_DIR/java-tmp" \
       -Dcsp.sentinel.log.dir="$RUN_DIR/sentinel-logs" -jar "$jar" >"$RUN_DIR/$module.log" 2>&1 &
   SERVICE_PIDS+=("$!")
@@ -315,6 +341,8 @@ start_service canteen-pickup "$PICKUP_PORT"
 start_service canteen-gateway "$GATEWAY_PORT"
 wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "网关菜单接口"
 
+echo "菜单与订单服务固定业务时间：$CANTEEN_BUSINESS_TIME"
+
 if [[ -n "${SMOKE_API_CHECK_SCRIPT:-}" ]]; then
   if [[ ! -f "$SMOKE_API_CHECK_SCRIPT" ]]; then
     echo "找不到 API smoke 检查脚本：$SMOKE_API_CHECK_SCRIPT" >&2
@@ -323,6 +351,13 @@ if [[ -n "${SMOKE_API_CHECK_SCRIPT:-}" ]]; then
   echo "正在对隔离网关执行真实 API 检查。"
   SMOKE_ALLERGEN_API_ONLY=1 MENU_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT" \
     bash "$SMOKE_API_CHECK_SCRIPT"
+fi
+
+if [[ "$SMOKE_MENU_ORDER_API_ENABLED" == 1 ]]; then
+  echo "正在运行菜单可下单 Python API 检查。"
+  MENU_ORDER_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT" \
+    CANTEEN_BUSINESS_TIME="$CANTEEN_BUSINESS_TIME" \
+    python3 "$SMOKE_MENU_ORDER_API_SCRIPT"
 fi
 
 if [[ "${SMOKE_SKIP_FRONTEND:-0}" != 1 ]]; then

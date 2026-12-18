@@ -274,6 +274,25 @@ curl "http://localhost:8080/api/menu/daily?merchantId=1"
 
 `acceptingOrders` 仅在状态为 `OPEN` 且服务确认可接单时为 `true`。窗口营业时 `nextMealAt` 为 `null`；休息中会提供已配置的下一次开餐时间。尚未配置营业时段、营业状态暂不可用或无法确定下一次开餐时间时，`nextMealAt` 为 `null`。
 
+全新本地环境可按[本地快速开始](#快速开始--本地开发)启动服务。下面的真实 HTTP 冒烟会在隔离环境中启动 Java 服务和依赖，使用受控业务时间检查营业前、营业中、闭店边界及未配置时段，并比较菜单状态与真实下单响应：
+
+```bash
+python scripts/smoke_menu_order_availability.py
+```
+
+营业前的菜单对象示例：
+
+```json
+{
+  "acceptingOrders": false,
+  "orderabilityStatus": "CLOSED",
+  "orderabilityMessage": "当前不在营业时段",
+  "nextMealAt": "2026-12-19T11:00:00"
+}
+```
+
+未配置营业时段时会返回 `UNCONFIGURED`、`acceptingOrders: false` 和 `nextMealAt: null`，中文说明为“营业时段尚未配置，暂无法确认开餐时间”。脚本只使用本地隔离数据，不调整机器时钟。
+
 | 场景 | `orderabilityStatus` | `acceptingOrders` | `orderabilityMessage` | `nextMealAt` |
 |------|----------------------|-------------------|-----------------------|--------------|
 | 营业中 | `OPEN` | `true` | `当前可以下单` | `null` |
