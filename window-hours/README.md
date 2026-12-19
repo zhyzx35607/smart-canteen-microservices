@@ -46,9 +46,9 @@
 
 ## 本地启动与联动验收
 
-先按根目录 README 的[本地快速开始](../README.md#快速开始--本地开发)启动基础设施、五个 Java 服务和前端，再通过真实商家账号登录窗口设置，配置上述午餐和晚餐时段。打开学生端菜单及窗口详情，核对今日时段、当前状态和下一次营业时间。
+**手工本地联调：** 按根目录 README 的[本地快速开始](../README.md#快速开始--本地开发)启动基础设施、五个 Java 服务和前端，再通过真实商家账号登录窗口设置，配置上述午餐和晚餐时段。打开学生端菜单及窗口详情，核对今日时段、当前状态和下一次营业时间。此方式复用手工启动的本地服务。
 
-当前仓库的浏览器冒烟入口如下。脚本会创建隔离的本地服务环境并使用真实 Chromium 页面执行商家端设置与学生端下单流程，退出时清理本次启动的容器和卷：
+**隔离真实服务浏览器冒烟：** 从仓库根目录运行以下命令。脚本会强制构建当前工作区代码，创建独立的本地服务环境并使用真实 Chromium 页面执行商家端设置与学生端下单流程；不需要预先启动手工本地服务，退出时会清理本次启动的容器和卷：
 
 ```bash
 bash scripts/smoke-window-hours.sh
@@ -65,4 +65,17 @@ TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
 npx playwright show-trace "$TRACE"
 ```
 
-前端单元测试和构建、后端测试使用仓库 CI 中的实际命令：在 `canteen-backend/` 执行 `mvn test`；在 `frontend/` 执行 `npm ci`、`npm test`、`npm run build`。CI 文件为 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)。
+前端单元测试和构建、后端测试使用仓库 CI 中的实际命令。在仓库根目录执行：
+
+```bash
+cd canteen-backend
+mvn -Daether.connector.http.retryHandler.count=5 \
+  -Dmaven.wagon.http.retryHandler.count=5 test
+
+cd ../frontend
+npm ci
+npm test
+npm run build
+```
+
+以上后端及前端命令与 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 的 `backend` 和 `frontend` job 一致。

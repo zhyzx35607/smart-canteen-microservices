@@ -60,6 +60,7 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
   let merchantHeaders;
   let dinerHeaders;
   let originalConfig;
+  let orderId;
   let merchantContext;
   let dinerContext;
 
@@ -116,6 +117,11 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     await expect(dinerPage.locator("#window-hours-detail")).toContainText("00:00–23:59");
     console.log("商家保存每周时段后，学生菜单状态与时段详情已同步");
 
+    const openStatus = await (await request.get(`${apiBase}/api/menu/merchants/1/window-hours`)).json();
+    expect(openStatus.code).toBe(0);
+    expect(openStatus.data.status).toBe("OPEN");
+    expect(openStatus.data.acceptingOrders).toBe(true);
+
     const menu = await (await request.get(`${apiBase}/api/menu/daily?merchantId=1`)).json();
     expect(menu.code).toBe(0);
     const dish = menu.data.items.find(item => item.available && Number(item.stockLeft) > 0);
@@ -168,8 +174,32 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     await expect(dinerPage.locator("#window-hours-cart-notice")).toBeHidden();
     await expect(dinerPage.locator("#cart-items")).toContainText(dishName);
     await expect(dinerPage.locator("#checkout")).toBeEnabled();
-    console.log("商家恢复接单后，学生端轮询已更新状态并允许提交");
+
+    const orderResponse = dinerPage.waitForResponse(response =>
+      response.url().endsWith("/api/order/orders") && response.request().method() === "POST"
+    );
+    await dinerPage.locator("#checkout").click();
+    const placed = await (await orderResponse).json();
+    expect(placed.code).toBe(0);
+    orderId = Number(placed.data.id);
+    expect(orderId).toBeGreaterThan(0);
+    expect(placed.data).toMatchObject({
+      pickupWindow: slot.value,
+      items: [expect.objectContaining({ dishId, quantity: 1 })]
+    });
+
+    const orderDetail = await (await request.get(`${apiBase}/api/order/orders/${orderId}`, {
+      headers: dinerHeaders
+    })).json();
+    expect(orderDetail.code).toBe(0);
+    expect(orderDetail.data.status).toBe("CREATED");
+    await expect(dinerPage.locator("#order-confirmation")).toContainText(`订单 #${orderId}`);
+    await expect(dinerPage.locator("#order-confirmation")).toContainText(slot.value.replace("-", "–"));
+    console.log(`真实服务成功下单：菜单 ${dishName}（${dishId}），营业状态 ${openStatus.data.status}/${openStatus.data.acceptingOrders}，订单 #${orderId} 状态 ${orderDetail.data.status}，取餐时段 ${slot.value}`);
   } finally {
+    if (orderId && dinerHeaders) {
+      await request.put(`${apiBase}/api/order/orders/${orderId}/cancel`, { headers: dinerHeaders }).catch(() => {});
+    }
     if (originalConfig && merchantHeaders) {
       await request.put(`${apiBase}/api/menu/merchants/1/window-hours`, {
         headers: merchantHeaders,
