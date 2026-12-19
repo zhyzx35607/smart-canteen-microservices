@@ -46,12 +46,13 @@
 
 ### 安装与启动
 
-首次运行需要 JDK 17+、Maven 3.8+、Docker Compose 和 Node.js 22+。完整配置（包括生成本地凭据、发布 Nacos `common.yaml`、初始化数据库和迁移已有数据库）见[快速开始 — 本地开发](#快速开始--本地开发)。真实联调的最短顺序如下：
+首次运行需要 JDK 17+、Maven 3.8+、Docker Compose 和 Node.js 22+。完整配置（包括生成本地凭据、发布 Nacos `common.yaml`、初始化数据库和迁移已有数据库）见[快速开始 — 本地开发](#快速开始--本地开发)。完成相应配置后，真实联调按以下顺序启动：
 
 1. 启动 `canteen-backend/scripts/docker-compose.yaml` 中的 MySQL、Redis、Nacos 和 RocketMQ。
-2. 在 `canteen-backend` 执行 `mvn clean package -DskipTests`，然后依次启动用户、菜单、订单、取餐排队服务，最后启动网关。
-3. 在另一个终端执行 `cd frontend && npm ci && npm run dev -- --host 0.0.0.0`。
-4. 打开 `http://localhost:5173/`，从首页进入 `user.html`（顾客端）、`merchant.html`（商家端）或 `screen.html`（取餐大屏）。
+2. 将 `canteen-backend/scripts/common.yaml` 发布到 Nacos 的 `DEFAULT_GROUP`（Data ID 为 `common.yaml`）。
+3. 在 `canteen-backend` 执行 `mvn clean package -DskipTests`，然后依次启动用户、菜单、订单、取餐排队服务，最后启动网关。
+4. 在另一个终端执行 `cd frontend && npm ci && npm run dev -- --host 0.0.0.0`。
+5. 打开 `http://localhost:5173/`，从首页进入 `user.html`（顾客端）、`merchant.html`（商家端）或 `screen.html`（取餐大屏）。
 
 全新数据库会预置演示菜单、库存和取餐时段，但不会预置顾客账号；顾客需要先在用户端注册，再登录后下单。
 
@@ -85,7 +86,7 @@ python3 scripts/smoke_order_reorder.py
 
 需要 Docker Compose、JDK 17、Maven、Node.js 22/npm、Python 3、OpenSSL、curl 和已安装的 Playwright Chromium。若 Chromium 安装在自定义目录，可通过 `PLAYWRIGHT_BROWSERS_PATH` 指向现有的 Playwright 浏览器缓存目录。
 
-脚本默认创建独立的 Compose 项目，启动 MySQL、Redis、Nacos 和 RocketMQ，并使用随机本地端口、临时 Compose 文件及临时服务配置。可设置 `DIETARY_NACOS_ADDR` 或 `DIETARY_ROCKETMQ_NAMESRV` 复用已有 Nacos 或 RocketMQ。退出时脚本停止本次启动的 Java 服务，并运行 `docker compose down -v --remove-orphans` 清理本次项目的容器和卷；清理成功后删除临时目录。若清理失败，临时配置会保留，脚本会打印可重试的清理命令。完整操作和验收示例见 [`order-again/`](order-again/README.md)。
+脚本默认创建独立的 Compose 项目，启动 MySQL、Redis、Nacos 和 RocketMQ，并使用随机本地端口、临时 Compose 文件及临时服务配置。可设置 `DIETARY_NACOS_ADDR` 或 `DIETARY_ROCKETMQ_NAMESRV` 复用已有 Nacos 或 RocketMQ。复用 Nacos 时，已有 `DEFAULT_GROUP` 下的 `common.yaml` 必须与仓库中的 `canteen-backend/scripts/common.yaml` 内容完全一致；否则脚本会停止验收，以避免覆盖共享配置。退出时脚本停止本次启动的 Java 服务，并运行 `docker compose down -v --remove-orphans` 清理本次项目的容器和卷；清理成功后删除临时目录。若清理失败，临时配置会保留，脚本会打印可重试的清理命令。完整操作和验收示例见 [`order-again/`](order-again/README.md)。
 
 ## 一键体验常点菜收藏
 

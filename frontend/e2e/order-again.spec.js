@@ -86,7 +86,7 @@ async function login(page, account) {
   await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
 }
 
-test("真实服务完成历史订单复购，提示涨价与售罄并进入原购物车结算流程", async ({ browser, request }) => {
+test("真实服务完成历史订单复购，提示涨价与售罄并进入原购物车结算流程", async ({ browser, request }, testInfo) => {
   test.setTimeout(120_000);
   const originalDishes = {};
   const originalInventory = {};
@@ -293,6 +293,9 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await expect(notOnSaleLine).toContainText("菜品已停售");
     await expect(notOnSaleLine.locator("[data-again-qty]")).toHaveValue("0");
     await expect(notOnSaleLine.locator("[data-again-qty]")).toBeDisabled();
+    await page.locator("#order-again-review").screenshot({
+      path: testInfo.outputPath("order-again-price-change.png")
+    });
     const reorderPreviewTotal = normalDishPrice * reorderedNormalQuantity + changedPriceCents;
     await expect(page.locator("#order-again-total-value")).toHaveText(`¥${(reorderPreviewTotal / 100).toFixed(2)}`);
     expect(await readInventorySnapshot(request)).toEqual(inventoryBeforePreview);
@@ -387,6 +390,40 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     )).json();
     const unchangedSourceOrder = orderSnapshot(sourceAfterCheckoutResult.data);
     expect(unchangedSourceOrder).toEqual(originalOrder);
+
+    for (const id of [normalDishId, changedPriceDishId]) {
+      const soldOut = await request.put(`${apiBase}/api/menu/inventory/${id}/sold-out`, {
+        headers: auth(merchantToken),
+        data: { soldOut: true, reason: `${reasonTag}-全部不可购` }
+      });
+      expect((await soldOut.json()).code).toBe(0);
+    }
+    await page.locator('[data-tab="orders"]').click();
+    await page.locator("#order-status").selectOption("ALL");
+    await page.locator("#order-filter-apply").click();
+    await expect(page.locator(`[aria-label="订单 ${sourceOrderId} 再来一单"]`)).toBeVisible();
+    const ordersBeforeUnavailablePreview = await readCustomerOrders(request, diner);
+    expect(ordersBeforeUnavailablePreview).toHaveLength(2);
+    const cartCountBeforeUnavailablePreview = await page.locator("#cart-count").innerText();
+    await page.locator(`[aria-label="订单 ${sourceOrderId} 再来一单"]`).click();
+    const unavailableReview = page.locator("#order-again-review");
+    await expect(unavailableReview).toContainText("本订单中的菜品目前均不可购买");
+    await expect(unavailableReview.locator("[data-again-back-menu]")).toBeVisible();
+    await expect(unavailableReview.locator("[data-again-confirm]")).toBeDisabled();
+    for (const id of dishIds) {
+      const unavailableQuantity = unavailableReview.locator(`[data-again-dish="${id}"] [data-again-qty]`);
+      await expect(unavailableQuantity).toHaveValue("0");
+      await expect(unavailableQuantity).toBeDisabled();
+    }
+    await unavailableReview.screenshot({
+      path: testInfo.outputPath("order-again-all-unavailable.png")
+    });
+    expect(await readCustomerOrders(request, diner)).toHaveLength(ordersBeforeUnavailablePreview.length);
+    await unavailableReview.locator("[data-again-back-menu]").click();
+    await expect(unavailableReview).toBeHidden();
+    await expect(page.locator('[data-tab="menu"]')).toHaveClass(/\bac\b/);
+    await expect(page.locator("#cart-count")).toHaveText(cartCountBeforeUnavailablePreview);
+    expect(await readCustomerOrders(request, diner)).toHaveLength(ordersBeforeUnavailablePreview.length);
     expect(pageErrors, "用户页不应出现控制台错误、未捕获异常或 HTTP 5xx 响应").toEqual([]);
 
     verificationReport = {

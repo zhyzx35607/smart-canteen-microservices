@@ -82,9 +82,9 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
     const added = state.added.length ? `<div class="order-again-result success" id="order-again-added" role="status"><strong>已成功加入购物车</strong>${state.added.map(item => `<span>${escapeText(item.dishName)} × ${item.quantity}</span>`).join("")}</div>` : "";
     const failed = state.failed.length ? `<div class="order-again-result warning" role="status"><strong>未能加入的菜品</strong>${state.failed.map(item => `<span>${escapeText(item.dishName)}：${escapeText(item.reason)}</span>`).join("")}</div>` : "";
     const reviewNotice = state.review.reviewNotice ? `<p class="order-again-review-notice" role="status">${escapeText(state.review.reviewNotice)}</p>` : "";
-    const hasSelectableItems = state.review.items.some(item => item.available === true && !item.removed && item.selectedQuantity > 0);
-    const noSelectableItems = !hasSelectableItems;
-    const unavailableNotice = noSelectableItems
+    const hasAvailableItems = state.review.items.some(item => item.available === true && item.stockLeft > 0);
+    const hasSelectedItems = state.review.items.some(item => item.available === true && !item.removed && item.selectedQuantity > 0);
+    const unavailableNotice = !hasAvailableItems
       ? `<div class="order-again-result warning" role="status"><strong>本订单中的菜品目前均不可购买</strong><span>请返回菜单选择其他菜品。</span><button class="bt bt-o bt-sm" type="button" data-again-back-menu>返回菜单</button></div>`
       : "";
     root.innerHTML = `<div class="order-again-heading"><div><h3>再来一单 · 订单 #${Number(state.review.sourceOrderId)}</h3><p>按今天菜单价格核对。确认后只加入购物车，不会创建订单或支付。</p></div>
@@ -93,7 +93,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       <div class="order-again-lines" ${adding ? "inert" : ""}>${lines || '<p>这笔订单没有可复购的菜品。</p>'}</div>
       <div class="order-again-total">按当前数量估算：<strong id="order-again-total-value">${money(total)}</strong></div>
       ${added}${failed}${unavailableNotice}
-      <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || noSelectableItems ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
+      <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || !hasSelectedItems ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
     root.classList.remove("hidden");
   }
 

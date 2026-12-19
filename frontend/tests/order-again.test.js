@@ -164,6 +164,17 @@ describe("历史订单复购确认", () => {
     expect(addCart).not.toHaveBeenCalled();
   });
 
+  it("移除可购菜品后仍禁用确认，但不显示全部不可购提示", async () => {
+    const review = await openReview();
+    const removeButton = { dataset: { againRemove: "17" } };
+
+    review.listeners.click({ target: { closest: selector => selector === "[data-again-remove]" ? removeButton : null } });
+
+    expect(review.root.innerHTML).not.toContain("本订单中的菜品目前均不可购买");
+    expect(review.root.innerHTML).not.toContain("data-again-back-menu");
+    expect(review.root.innerHTML).toMatch(/data-again-confirm disabled>/);
+  });
+
   it("较早的预览请求不会覆盖最新打开的订单", async () => {
     const root = { classList: { add: vi.fn(), remove: vi.fn() }, scrollIntoView: vi.fn() };
     vi.stubGlobal("document", { getElementById: () => root, addEventListener: vi.fn() });
