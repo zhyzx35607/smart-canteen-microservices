@@ -123,6 +123,47 @@ describe("历史订单复购确认", () => {
     expect(review.root.innerHTML).toContain("按当前数量估算：<strong id=\"order-again-total-value\">¥0.00");
   });
 
+  it("全部菜品不可购买时提供返回菜单入口且不加购", async () => {
+    const root = { classList: { add: vi.fn(), remove: vi.fn() }, innerHTML: "", scrollIntoView: vi.fn() };
+    const listeners = {};
+    const addCart = vi.fn();
+    const onReturnToMenu = vi.fn();
+    vi.stubGlobal("document", {
+      getElementById: () => root,
+      addEventListener: (name, listener) => { listeners[name] = listener; }
+    });
+    const orderAgain = createOrderAgain({
+      api: vi.fn().mockResolvedValue({
+        code: 0,
+        data: {
+          sourceOrderId: 77,
+          merchantId: 2,
+          items: [{ dishId: 17, dishName: "红烧鱼", originalQuantity: 2, available: false, stockLeft: 0, reason: "今日已售罄" }]
+        }
+      }),
+      toast: vi.fn(),
+      hasUser: () => true,
+      getCart: () => ({}),
+      getMerchant: () => 2,
+      prepareMerchant: vi.fn(),
+      canAcceptOrders: vi.fn(),
+      addCart,
+      onCartAdded: vi.fn(),
+      onReturnToMenu
+    });
+
+    await orderAgain.openReview(77);
+
+    expect(root.innerHTML).toContain("本订单中的菜品目前均不可购买");
+    expect(root.innerHTML).toContain('data-again-back-menu');
+    expect(root.innerHTML).toMatch(/data-again-confirm disabled>/);
+    listeners.click({ target: { closest: selector => selector === "[data-again-back-menu]" ? {} : null } });
+
+    expect(root.innerHTML).toBe("");
+    expect(onReturnToMenu).toHaveBeenCalledTimes(1);
+    expect(addCart).not.toHaveBeenCalled();
+  });
+
   it("较早的预览请求不会覆盖最新打开的订单", async () => {
     const root = { classList: { add: vi.fn(), remove: vi.fn() }, scrollIntoView: vi.fn() };
     vi.stubGlobal("document", { getElementById: () => root, addEventListener: vi.fn() });

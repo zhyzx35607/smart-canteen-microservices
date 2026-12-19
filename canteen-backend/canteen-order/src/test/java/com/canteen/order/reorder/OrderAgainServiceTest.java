@@ -9,6 +9,9 @@ import com.canteen.order.feign.MenuDishClient;
 import com.canteen.order.feign.MenuInventoryClient;
 import com.canteen.order.mapper.OrderItemMapper;
 import com.canteen.order.mapper.OrderMapper;
+import feign.FeignException;
+import feign.Request;
+import feign.Response;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,7 +23,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -264,10 +269,7 @@ class OrderAgainServiceTest {
     }
 
     @ParameterizedTest(name = "{3}")
-    @CsvSource({
-            "3, true, NOT_ON_SALE, 菜品已不属于原窗口",
-            "2, false, OUT_OF_SUPPLY_WINDOW, 当前不在供应时段"
-    })
+    @CsvSource("2, false, OUT_OF_SUPPLY_WINDOW, 当前不在供应时段")
     @DisplayName("有库存的菜品也必须属于原窗口且在供应时段内")
     void previewBlocksDishAfterWindowChangeOrOutsideSupplyHours(long merchantId, boolean inSupplyWindow,
                                                                String status, String reason) {
@@ -294,6 +296,118 @@ class OrderAgainServiceTest {
         assertEquals(0, item.getSelectedQuantity());
     }
 
+    @Test
+    @DisplayName("菜品更换窗口后不可复购且不查询库存")
+    void previewRejectsDishMovedToAnotherMerchantBeforeInventoryLookup() {
+        stubHistoricalDish(11L, "白切鸡");
+        var dish = new MenuDishClient.DishInfo();
+        dish.setId(11L);
+        dish.setMerchantId(3L);
+        dish.setPriceCents(1800);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
+
+        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
+
+        assertFalse(item.getAvailable());
+        assertEquals("NOT_ON_SALE", item.getAvailabilityStatus());
+        assertEquals("菜品已不属于原窗口", item.getReason());
+        assertEquals(0, item.getStockLeft());
+        assertEquals(0, item.getSelectedQuantity());
+        verifyNoInteractions(menuInventoryClient);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(ints = {0, -1})
+    @DisplayName("当前菜品价格缺失或非正数时不可复购")
+    void previewRejectsDishWithInvalidCurrentPrice(Integer priceCents) {
+        stubHistoricalDish(11L, "白切鸡");
+        var dish = new MenuDishClient.DishInfo();
+        dish.setId(11L);
+        dish.setMerchantId(2L);
+        dish.setPriceCents(priceCents);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
+
+        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
+
+        assertFalse(item.getAvailable());
+        assertEquals("INVALID_PRICE", item.getAvailabilityStatus());
+        assertEquals("当前菜品价格无效，暂不可购买", item.getReason());
+        assertEquals(0, item.getStockLeft());
+        assertEquals(0, item.getSelectedQuantity());
+        verifyNoInteractions(menuInventoryClient);
+    }
+
+    @Test
+    @DisplayName("今日菜单标记缺失时不可复购")
+    void previewRejectsDishWithoutTodayMenuFlag() {
+        stubHistoricalDish(11L, "白切鸡");
+        var dish = new MenuDishClient.DishInfo();
+        dish.setId(11L);
+        dish.setMerchantId(2L);
+        dish.setPriceCents(1800);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
+        var inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setOnTodayMenu(null);
+        inventory.setStockLeft(5);
+        inventory.setSoldOut(false);
+        inventory.setAvailable(true);
+        when(menuInventoryClient.getInventory(11L)).thenReturn(Result.success(inventory));
+
+        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
+
+        assertFalse(item.getAvailable());
+        assertEquals("NOT_IN_TODAY_MENU", item.getAvailabilityStatus());
+        assertEquals("当前菜单中没有该菜品", item.getReason());
+        assertEquals(0, item.getStockLeft());
+        assertEquals(0, item.getSelectedQuantity());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0L, -1L})
+    @DisplayName("复购预览拒绝缺失或无效的订单标识")
+    void previewRejectsInvalidOrderBeforeQueryingOrders(Long orderId) {
+        var forbidden = assertThrows(BusinessException.class, () -> service().previewOrderAgain(42L, orderId));
+
+        assertEquals(ResultCode.ORDER_NOT_FOUND.getCode(), forbidden.getCode());
+        verifyNoInteractions(orderMapper, orderItemMapper, menuDishClient, menuInventoryClient);
+    }
+
+    @Test
+    @DisplayName("菜品服务非四百异常映射为网关不可用")
+    void previewMapsDishFeignFailureToGatewayUnavailable() {
+        stubHistoricalDish(11L, "白切鸡");
+        when(menuDishClient.getDish(11L)).thenThrow(feignFailure());
+
+        var unavailable = assertThrows(BusinessException.class,
+                () -> service().previewOrderAgain(42L, 91L));
+
+        assertEquals(ResultCode.GATEWAY_SERVICE_UNAVAILABLE.getCode(), unavailable.getCode());
+        verifyNoInteractions(menuInventoryClient);
+    }
+
+    @Test
+    @DisplayName("库存服务非四百异常映射为网关不可用")
+    void previewMapsInventoryFeignFailureToGatewayUnavailable() {
+        stubHistoricalDish(11L, "白切鸡");
+        var dish = new MenuDishClient.DishInfo();
+        dish.setId(11L);
+        dish.setMerchantId(2L);
+        dish.setPriceCents(1800);
+        dish.setOnShelf(1);
+        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
+        when(menuInventoryClient.getInventory(11L)).thenThrow(feignFailure());
+
+        var unavailable = assertThrows(BusinessException.class,
+                () -> service().previewOrderAgain(42L, 91L));
+
+        assertEquals(ResultCode.GATEWAY_SERVICE_UNAVAILABLE.getCode(), unavailable.getCode());
+    }
+
     @ParameterizedTest
     @NullSource
     @ValueSource(longs = {0L, -1L})
@@ -318,5 +432,12 @@ class OrderAgainServiceTest {
         ordered.setUnitPrice(1800);
         ordered.setQuantity(2);
         when(orderItemMapper.selectList(any())).thenReturn(List.of(ordered));
+    }
+
+    private FeignException feignFailure() {
+        var request = Request.create(Request.HttpMethod.GET, "http://menu-service/test",
+                Collections.emptyMap(), new byte[0], StandardCharsets.UTF_8);
+        var response = Response.builder().status(503).request(request).build();
+        return FeignException.errorStatus("menu-service", response);
     }
 }

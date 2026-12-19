@@ -29,6 +29,7 @@ public class OrderAgainService {
 
     public OrderAgainVO previewOrderAgain(Long userId, Long orderId) {
         requireUser(userId);
+        requireOrderId(orderId);
         Order order = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
                 .eq(Order::getId, orderId)
                 .eq(Order::getUserId, userId));
@@ -89,11 +90,19 @@ public class OrderAgainService {
             return response.getData();
         } catch (FeignException.BadRequest missingDish) {
             return null;
+        } catch (FeignException unavailable) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
         }
     }
 
     private CurrentAvailability currentAvailability(MenuDishClient.DishInfo dish, Long expectedMerchantId) {
         if (dish == null) return new CurrentAvailability(0, false, null, null, "DISCONTINUED", "菜品已下架或已删除");
+        if (dish.getPriceCents() == null || dish.getPriceCents() <= 0) {
+            return new CurrentAvailability(0, false, null, null, "INVALID_PRICE", "当前菜品价格无效，暂不可购买");
+        }
+        if (expectedMerchantId != null && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
+            return new CurrentAvailability(0, false, null, null, "NOT_ON_SALE", "菜品已不属于原窗口");
+        }
 
         MenuInventoryClient.InventoryInfo inventory;
         try {
@@ -108,6 +117,8 @@ public class OrderAgainService {
             inventory = response.getData();
         } catch (FeignException.BadRequest missingInventory) {
             return new CurrentAvailability(0, false, null, null, "OUT_OF_STOCK", "今日没有可售库存");
+        } catch (FeignException unavailable) {
+            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
         }
         if (inventory == null) return new CurrentAvailability(0, false, null, null, "OUT_OF_STOCK", "今日没有可售库存");
 
@@ -118,14 +129,9 @@ public class OrderAgainService {
             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
                     "NOT_ON_SALE", "菜品已停售");
         }
-        if (Boolean.FALSE.equals(inventory.getOnTodayMenu())) {
+        if (!Boolean.TRUE.equals(inventory.getOnTodayMenu())) {
             return new CurrentAvailability(0, false, availabilityFrom, availabilityUntil,
                     "NOT_IN_TODAY_MENU", "当前菜单中没有该菜品");
-        }
-        if (expectedMerchantId != null && dish.getMerchantId() != null
-                && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
-            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
-                    "NOT_ON_SALE", "菜品已不属于原窗口");
         }
         if (Boolean.TRUE.equals(inventory.getSoldOut()) || stockLeft == 0) {
             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil, "SOLD_OUT", "今日已售罄");
@@ -140,6 +146,12 @@ public class OrderAgainService {
     private static void requireUser(Long userId) {
         if (userId == null || userId <= 0) {
             throw new BusinessException(ResultCode.GATEWAY_AUTH_FAILED);
+        }
+    }
+
+    private static void requireOrderId(Long orderId) {
+        if (orderId == null || orderId <= 0) {
+            throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
         }
     }
 

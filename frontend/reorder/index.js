@@ -1,6 +1,6 @@
 const MAX_ITEM_QUANTITY = 100;
 
-export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, isDishAvailable, addCart, onCartAdded }) {
+export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, isDishAvailable, addCart, onCartAdded, onReturnToMenu }) {
   const state = { review: null, added: [], failed: [] };
   const itemKey = item => item.sourceOrderItemId ?? item.dishId;
   const money = cents => `¥${(Number(cents || 0) / 100).toFixed(2)}`;
@@ -82,13 +82,18 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
     const added = state.added.length ? `<div class="order-again-result success" id="order-again-added" role="status"><strong>已成功加入购物车</strong>${state.added.map(item => `<span>${escapeText(item.dishName)} × ${item.quantity}</span>`).join("")}</div>` : "";
     const failed = state.failed.length ? `<div class="order-again-result warning" role="status"><strong>未能加入的菜品</strong>${state.failed.map(item => `<span>${escapeText(item.dishName)}：${escapeText(item.reason)}</span>`).join("")}</div>` : "";
     const reviewNotice = state.review.reviewNotice ? `<p class="order-again-review-notice" role="status">${escapeText(state.review.reviewNotice)}</p>` : "";
+    const hasSelectableItems = state.review.items.some(item => item.available === true && !item.removed && item.selectedQuantity > 0);
+    const noSelectableItems = !hasSelectableItems;
+    const unavailableNotice = noSelectableItems
+      ? `<div class="order-again-result warning" role="status"><strong>本订单中的菜品目前均不可购买</strong><span>请返回菜单选择其他菜品。</span><button class="bt bt-o bt-sm" type="button" data-again-back-menu>返回菜单</button></div>`
+      : "";
     root.innerHTML = `<div class="order-again-heading"><div><h3>再来一单 · 订单 #${Number(state.review.sourceOrderId)}</h3><p>按今天菜单价格核对。确认后只加入购物车，不会创建订单或支付。</p></div>
       <button class="bt bt-o bt-sm" type="button" data-again-close>关闭</button></div>
       ${reviewNotice}
       <div class="order-again-lines" ${adding ? "inert" : ""}>${lines || '<p>这笔订单没有可复购的菜品。</p>'}</div>
       <div class="order-again-total">按当前数量估算：<strong id="order-again-total-value">${money(total)}</strong></div>
-      ${added}${failed}
-      <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || !state.review.items.some(item => !item.removed && item.selectedQuantity > 0) ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
+      ${added}${failed}${unavailableNotice}
+      <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || noSelectableItems ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
     root.classList.remove("hidden");
   }
 
@@ -103,7 +108,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
       const total = state.review.items.reduce((sum, entry) => sum + Number(entry.currentPriceCents || 0) * (entry.removed ? 0 : entry.selectedQuantity), 0);
       root.querySelector("#order-again-total-value").textContent = money(total);
       const confirm = root.querySelector("[data-again-confirm]");
-      confirm.disabled = state.added.length > 0 || !state.review.items.some(entry => !entry.removed && entry.selectedQuantity > 0);
+      confirm.disabled = state.added.length > 0 || !state.review.items.some(entry => entry.available === true && !entry.removed && entry.selectedQuantity > 0);
       const line = root.querySelector(`[data-again-item="${Number(lineId)}"]`);
       line.querySelector("[data-again-qty]").value = String(item.selectedQuantity);
       line.querySelector("[data-again-subtotal]").textContent = `当前小计 ${money(Number(item.currentPriceCents || 0) * (item.removed ? 0 : item.selectedQuantity))}`;
@@ -249,6 +254,11 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
     const again = event.target.closest("[data-order-again]");
     if (again) { openReview(again.dataset.orderAgain); return; }
     if (event.target.closest("[data-again-close]")) { closeReview(); return; }
+    if (event.target.closest("[data-again-back-menu]")) {
+      closeReview();
+      onReturnToMenu?.();
+      return;
+    }
     const step = event.target.closest("[data-again-step]");
     if (step) {
       const item = state.review?.items.find(entry => Number(itemKey(entry)) === Number(step.dataset.againLine));

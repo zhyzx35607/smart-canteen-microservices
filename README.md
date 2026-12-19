@@ -6,7 +6,7 @@
 [![SCA](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2023.0.1.0-brightgreen)](https://sca.aliyun.com/)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
 
-面向校园/园区食堂场景的微服务系统，覆盖「用户在线点餐 → 商家接单备餐 → 用户凭取餐码核销 → 食堂大屏实时显示队列」的完整业务流程。
+面向校园/园区食堂场景的微服务系统，覆盖「用户在线点餐 → 商家接单备餐 → 用户凭取餐码核销 → 食堂大屏实时显示队列」的完整业务流程。系统提供顾客端、商家端和取餐大屏三个中文 Web 入口，支持真实后端联调与浏览器离线演示。
 
 顾客可以按账号收藏常点菜品，在「我的常点」查看今日供应状态与当前菜单价格，并沿用现有规格选择和购物车完成加购。收藏不依赖历史订单，也不保存旧价格。
 
@@ -15,6 +15,7 @@
 ## 目录
 
 - [项目特性](#项目特性)
+- [新手快速入口](#新手快速入口)
 - [一键验收历史订单复购](#一键验收历史订单复购)
 - [一键体验常点菜收藏](#一键体验常点菜收藏)
 - [技术栈](#技术栈)
@@ -41,6 +42,37 @@
 
 ---
 
+## 新手快速入口
+
+### 安装与启动
+
+首次运行需要 JDK 17+、Maven 3.8+、Docker Compose 和 Node.js 22+。完整配置（包括生成本地凭据、发布 Nacos `common.yaml`、初始化数据库和迁移已有数据库）见[快速开始 — 本地开发](#快速开始--本地开发)。真实联调的最短顺序如下：
+
+1. 启动 `canteen-backend/scripts/docker-compose.yaml` 中的 MySQL、Redis、Nacos 和 RocketMQ。
+2. 在 `canteen-backend` 执行 `mvn clean package -DskipTests`，然后依次启动用户、菜单、订单、取餐排队服务，最后启动网关。
+3. 在另一个终端执行 `cd frontend && npm ci && npm run dev -- --host 0.0.0.0`。
+4. 打开 `http://localhost:5173/`，从首页进入 `user.html`（顾客端）、`merchant.html`（商家端）或 `screen.html`（取餐大屏）。
+
+全新数据库会预置演示菜单、库存和取餐时段，但不会预置顾客账号；顾客需要先在用户端注册，再登录后下单。
+
+### 手动体验历史订单复购
+
+1. 顾客注册并登录，在「今日菜单」选择可售菜品和取餐时段，提交一笔来源订单，并在「我的订单」点击「确认支付」。
+2. 在「我的订单」列表点击「再来一单」，或打开订单详情点击「从订单明细再次购买」。
+3. 在复购面板核对当前供应状态、当前价格、历史成交价差额和可购数量；售罄、停售、下架或已移出菜单的菜品不能加入购物车。
+4. 调整数量或移除不可售菜品，点击「确认加入购物车」。这一步只更新购物车，不创建订单，也不会发起支付。
+5. 回到购物车按常规流程选择取餐时段并提交；订单服务会再次校验价格和库存，最终创建状态为 `CREATED`、尚未支付的新订单。
+
+### 一键冒烟
+
+不想手动准备来源订单时，从仓库根目录运行真实服务浏览器冒烟。脚本会在隔离环境中自动创建并支付来源订单，验证复购预览、价格/库存变化、加购不下单以及最终结算：
+
+```bash
+python3 scripts/smoke_order_reorder.py
+```
+
+脚本依赖 Docker Compose、JDK 17、Maven、Node.js 22/npm、Python 3、OpenSSL、curl 和 Playwright Chromium；退出时会清理本次启动的隔离服务、测试账号、订单及数据卷。
+
 ## 一键验收历史订单复购
 
 在「我的订单」列表点击「再来一单」，或在订单详情点击「从订单明细再次购买」，可逐项核对历史菜品的当前供应状态、当前单价、与历史成交价的差额和可购数量，并查看所选菜品的当前总价。复购预览和加入购物车期间订单数保持不变，也不会创建订单；随后按原结账流程提交，订单服务再次校验价格和库存，并创建状态为 `CREATED`、尚未支付的新订单。
@@ -48,7 +80,7 @@
 从仓库根目录运行真实服务浏览器验收：
 
 ```bash
-bash scripts/smoke_reorder.sh --local-demo
+python3 scripts/smoke_order_reorder.py
 ```
 
 需要 Docker Compose、JDK 17、Maven、Node.js 22/npm、Python 3、OpenSSL、curl 和已安装的 Playwright Chromium。若 Chromium 安装在自定义目录，可通过 `PLAYWRIGHT_BROWSERS_PATH` 指向现有的 Playwright 浏览器缓存目录。
@@ -383,7 +415,7 @@ SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh
 
 确认后只将选中的可售菜品加入现有购物车，不会自动下单或支付。按原流程提交新订单时，订单服务会再次校验价格和库存。复购与常点菜收藏相互独立。
 
-预览接口 `GET /api/order/orders/{id}/again` 和验收示例见 [`order-again/`](order-again/README.md)。从仓库根目录运行 `bash scripts/smoke_reorder.sh --local-demo` 可验证完整流程，环境要求和清理行为见[一键验收历史订单复购](#一键验收历史订单复购)。
+预览接口 `GET /api/order/orders/{id}/again` 和验收示例见 [`order-again/`](order-again/README.md)。从仓库根目录运行 `python3 scripts/smoke_order_reorder.py` 可验证完整流程，环境要求和清理行为见[一键验收历史订单复购](#一键验收历史订单复购)。
 
 ### 多人拼单
 
@@ -750,7 +782,7 @@ bash scripts/smoke-favorite-dishes.sh
 历史订单复购仍可单独运行。该脚本创建并支付一笔来源订单，验证列表与详情的复购入口，以及历史菜品在价格变化、售罄或不在当前菜单时的预览、调整和加入购物车。预览与加购期间订单数不变，随后按原有下单流程结账，创建状态为 `CREATED` 且未支付的新订单；退出时清理测试订单、账号和隔离环境。两项隔离环境冒烟测试都需要 Docker Compose、JDK 17、Maven、Node.js 22/npm 和 Playwright Chromium。
 
 ```bash
-bash scripts/smoke_reorder.sh --local-demo
+python3 scripts/smoke_order_reorder.py
 ```
 
 ---
@@ -1005,7 +1037,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
-| 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证价格变化、售罄、下架和不在当日菜单的菜品，确认预览与加购不创建订单，并在原结账流程创建未支付的新订单 | `bash scripts/smoke_reorder.sh --local-demo` |
+| 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证价格变化、售罄、下架和不在当日菜单的菜品，确认预览与加购不创建订单，并在原结账流程创建未支付的新订单 | `python3 scripts/smoke_order_reorder.py` |
 | 顾客订单状态真实服务冒烟 | 运行「顾客查询订单状态、预计取餐时间和状态时间线」Playwright 测试 | `python scripts/smoke_order_status.py` |
 | 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
 | 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |

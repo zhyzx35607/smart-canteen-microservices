@@ -69,7 +69,8 @@ const orderAgain = createOrderAgain({
   onCartAdded: () => {
     switchTab("menu");
     document.getElementById("cart-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+  },
+  onReturnToMenu: () => switchTab("menu")
 });
 const favoriteDishes = createFavoriteDishes({
   api, toast,

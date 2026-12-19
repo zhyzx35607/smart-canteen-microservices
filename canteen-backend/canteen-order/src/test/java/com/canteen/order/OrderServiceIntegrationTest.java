@@ -155,6 +155,7 @@ class OrderServiceIntegrationTest {
         inventory.setStockLeft(30);
         inventory.setSoldOut(false);
         inventory.setAvailable(true);
+        inventory.setOnTodayMenu(true);
         inventory.setAvailabilityFrom(LocalTime.of(8, 0));
         inventory.setAvailabilityUntil(LocalTime.of(22, 0));
         lenient().when(menuInventoryClient.getInventory(anyLong())).thenReturn(Result.success(inventory));
