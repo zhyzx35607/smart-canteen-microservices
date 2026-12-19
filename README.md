@@ -258,7 +258,13 @@ curl "http://localhost:8082/daily/availability?merchantId=1&date=$(date +%F)&fro
 
 营业时间与临时暂停由商家窗口设置维护。临时暂停可填写恢复接单时间和说明；暂停期间服务端会拒绝新订单，前端保留购物车中的菜品并提示暂不能提交。暂停不会取消已成立订单，商家仍可按原订单流程处理。
 
-学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态；商家通过 `PUT` 同一路径保存配置。工作日请求体示例及真实商家端到学生端验收步骤见 [`window-hours/`](window-hours/README.md)。本地服务逐步启动方式见[本地快速开始](#快速开始--本地开发)；也可用下面的一条命令启动隔离的冒烟环境并执行真实浏览器联动验收：
+学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态；商家通过 `PUT` 同一路径保存配置。工作日请求体示例及验收步骤见 [`window-hours/`](window-hours/README.md)。本地服务逐步启动方式见[本地快速开始](#快速开始--本地开发)。如只需快速验证后端 HTTP API，可运行隔离的服务冒烟：
+
+```bash
+bash scripts/smoke-window-hours-api.sh
+```
+
+该脚本构建并启动菜单服务，使用独立 MySQL 和 Redis 验证未配置、保存与读取时段、临时暂停及恢复；需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3.9+，无需 Node.js 或 Playwright。
 
 本地配置请求体使用 ISO 星期数字（周一为 1、周日为 7），每段时段各占一项。同一天可以配置午餐和晚餐等多个时段；完整的周一至周五午晚餐配置见 [`window-hours/工作日午晚餐配置.json`](window-hours/工作日午晚餐配置.json)。例如，下面为周一设置午餐和晚餐时段：
 
