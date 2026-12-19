@@ -447,6 +447,8 @@ bash scripts/smoke-menu-allergens.sh
 - Node.js 22+（前端）
 - 完整本地开发（基础设施 + 5 个 Java 服务）建议 16 GB+ 内存；仅运行下方隔离冒烟可使用更小的 Docker 内存配额
 
+完整本地联调请按以下顺序执行：先启动 Docker 基础设施，再在 Nacos 发布 `common.yaml`，然后编译后端，依次启动 4 个业务服务和网关，最后启动 Vite 前端。Nacos 配置和基础设施就绪后再启动 Java 服务，否则服务可能无法注册或读取共享配置。
+
 内存有限时，优先运行单项真实服务冒烟，而不是同时启动完整本地栈。冒烟启动器逐个启动依赖容器和 Java 服务：Nacos 堆为 `-Xms256m -Xmx512m`，RocketMQ broker 为 `-Xms256m -Xmx512m`、namesrv 为 `-Xms128m -Xmx256m`，且 broker 禁用 `AlwaysPreTouch`；MySQL buffer pool 为 `192M`，Redis `maxmemory` 为 `96mb`。容器分别限制为 Nacos `768m`、MySQL `512m`、Redis `128m`、namesrv `384m` 和 broker `768m`。实际内存用量取决于主机和启动阶段；构建、Maven/npm 下载及 Playwright 浏览器还会占用本机内存。可从仓库根目录运行收藏冒烟：
 
 ```bash
@@ -735,7 +737,7 @@ source "$HOME/.canteen-local.env"
 bash scripts/e2e.sh http://localhost:8080
 ```
 
-脚本还需要 `python3`，并使用本地 `canteen-mysql` 数据库里的 C01 演示菜单；它验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、备餐完成后的取餐码、商家取消和核销，并会留下已取餐的成功订单及两个测试账号。只对本地演示数据库运行；浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
+运行前应保持第 1–5 步启动的基础设施、Nacos 配置、5 个 Java 服务和网关在线，并确认 `MYSQL_PASSWORD` 来自同一个 `$HOME/.canteen-local.env`。脚本还需要 `python3`，并使用本地 `canteen-mysql` 数据库里的 C01 演示菜单；它验证数量与库存限制、窗口预约、顾客支付、商家队列、换菜、备餐完成后的取餐码、商家取消和核销。脚本会清理临时取消订单和测试评价，但会留下已取餐的成功订单及两个测试账号，因此只对本地演示数据库运行。浏览器操作见 [`meal-preorder/README.md`](meal-preorder/README.md)。
 
 ### 7. 运行收藏与订单复购冒烟脚本
 
@@ -993,11 +995,11 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 
 | 类型 | 范围 | 命令 |
 |------|------|------|
-| 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `mvn test` |
-| 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `mvn test -Dtest="*IntegrationTest"` |
+| 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `cd canteen-backend && mvn test` |
+| 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `cd canteen-backend && mvn test -Dtest="*IntegrationTest"` |
 | 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单时段可用性真实服务冒烟 | 隔离启动 MySQL、Redis、Nacos 和菜单服务，验证商户/日期筛选、完整时段覆盖、库存状态、无菜单日期及未知商户；需 Docker、Docker Compose、Maven、Java 和本地镜像/网络可用 | `bash scripts/smoke_menu_availability.sh` |
-| E2E 冒烟 | 完整业务流程，需全部服务运行 | `bash scripts/e2e.sh http://localhost:8080` |
+| E2E 冒烟 | 完整业务流程，需全部服务运行和本地 C01 演示数据 | `cd canteen-backend && source "$HOME/.canteen-local.env" && bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
@@ -1007,6 +1009,29 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 顾客订单状态真实服务冒烟 | 运行「顾客查询订单状态、预计取餐时间和状态时间线」Playwright 测试 | `python scripts/smoke_order_status.py` |
 | 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
 | 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |
+
+### CI 本地复验
+
+官方工作流位于 [`ci.yml`](.github/workflows/ci.yml)，后端和前端分别在独立作业中执行。使用 JDK 17 和 Node.js 22，在仓库根目录运行以下命令可复验相同的检查：
+
+```bash
+# 后端（对应 backend job）
+cd canteen-backend
+mvn -Daether.connector.http.retryHandler.count=5 \
+  -Dmaven.wagon.http.retryHandler.count=5 test
+
+# 前端（对应 frontend job）
+cd ../frontend
+npm ci
+npm test
+npm run build
+```
+
+主分支构建时，工作流还会设置 `VITE_DEMO_DEFAULT=true`；需要复现该构建行为时，将最后一条命令替换为：
+
+```bash
+VITE_DEMO_DEFAULT=true npm run build
+```
 
 ### 测试文件明细
 
