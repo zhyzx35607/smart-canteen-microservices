@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 const apiBase = process.env.E2E_API_BASE_URL || "http://localhost:8080";
@@ -12,6 +14,13 @@ const notOnSaleDishId = 9;
 const merchantId = 1;
 const changedPriceCents = 2468;
 const confirmedPriceCents = 2688;
+const evidenceDirectory = process.env.REORDER_EVIDENCE_DIR;
+
+async function saveScreenshot(page, fileName) {
+  if (!evidenceDirectory) return;
+  mkdirSync(evidenceDirectory, { recursive: true });
+  await page.screenshot({ path: join(evidenceDirectory, fileName), fullPage: true, animations: "disabled" });
+}
 
 function mysql(sql) {
   const password = process.env.MYSQL_PASSWORD;
@@ -188,7 +197,8 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       response.url().endsWith("/api/order/orders") && response.request().method() === "POST"
     );
     await page.locator("#checkout").click();
-    const sourceResult = await (await sourceResponse).json();
+    const sourceHttpResponse = await sourceResponse;
+    const sourceResult = await sourceHttpResponse.json();
     expect(sourceResult.code).toBe(0);
     sourceOrderId = Number(sourceResult.data.id);
     expect(sourceResult.data.items.map(item => ({ dishId: Number(item.dishId), quantity: Number(item.quantity) })))
@@ -255,6 +265,11 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     const originalOrder = orderSnapshot(sourceDetailResult.data);
     expect(originalOrder.status).toBe("PAID");
 
+    await page.locator("[data-tab='orders']").click();
+    const sourceOrderCard = page.locator("#order-list .oc").filter({ hasText: `#${sourceOrderId}` });
+    await expect(sourceOrderCard).toBeVisible();
+    await expect(sourceOrderCard.getByRole("button", { name: "查看详情" })).toBeVisible();
+    await saveScreenshot(page, "01-order-history.png");
     await page.locator(`[aria-label="订单 ${sourceOrderId} 明细再次购买"]`).click();
     await expect(normalLine).toBeVisible();
     await page.locator("[data-again-close]").click();
@@ -263,7 +278,8 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       response.url().endsWith(`/api/order/orders/${sourceOrderId}/again`) && response.request().method() === "GET"
     );
     await page.locator(`[aria-label="订单 ${sourceOrderId} 再来一单"]`).click();
-    const previewResult = await (await previewResponsePromise).json();
+    const previewHttpResponse = await previewResponsePromise;
+    const previewResult = await previewHttpResponse.json();
     expect(previewResult.code).toBe(0);
     expect(previewResult.data.items).toHaveLength(dishIds.length);
     const previewItems = previewResult.data.items.map(item => ({
@@ -295,6 +311,7 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     await expect(notOnSaleLine.locator("[data-again-qty]")).toBeDisabled();
     const reorderPreviewTotal = normalDishPrice * reorderedNormalQuantity + changedPriceCents;
     await expect(page.locator("#order-again-total-value")).toHaveText(`¥${(reorderPreviewTotal / 100).toFixed(2)}`);
+    await saveScreenshot(page, "02-current-menu-preview.png");
     expect(await readInventorySnapshot(request)).toEqual(inventoryBeforePreview);
     expect(await readCustomerOrders(request, diner)).toHaveLength(ordersBeforePreview.length);
     const sourceBeforeConfirmResult = await (await request.get(
@@ -348,7 +365,8 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
       response.url().endsWith("/api/order/orders") && response.request().method() === "POST"
     );
     await page.locator("#checkout").click();
-    const checkoutResult = await (await checkoutResponse).json();
+    const checkoutHttpResponse = await checkoutResponse;
+    const checkoutResult = await checkoutHttpResponse.json();
     expect(checkoutResult.code).toBe(0);
     reorderOrderId = Number(checkoutResult.data.id);
     expect(reorderOrderId).not.toBe(sourceOrderId);
@@ -387,18 +405,60 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
     )).json();
     const unchangedSourceOrder = orderSnapshot(sourceAfterCheckoutResult.data);
     expect(unchangedSourceOrder).toEqual(originalOrder);
+    const newOrderCard = page.locator("#order-list .oc").filter({ hasText: `#${reorderOrderId}` });
+    await expect(newOrderCard).toBeVisible();
+    await expect(newOrderCard).toContainText(`¥${(expectedTotal / 100).toFixed(2)}`);
+    await expect(newOrderCard.getByRole("button", { name: "查看详情" })).toBeVisible();
+    const newOrderDetailResponsePromise = page.waitForResponse(response =>
+      response.url().endsWith(`/api/order/orders/${reorderOrderId}`) && response.request().method() === "GET"
+    );
+    await newOrderCard.getByRole("button", { name: "查看详情" }).click();
+    const newOrderDetailHttpResponse = await newOrderDetailResponsePromise;
+    const newOrderDetailResult = await newOrderDetailHttpResponse.json();
+    expect(newOrderDetailHttpResponse.status()).toBe(200);
+    expect(newOrderDetailResult.code).toBe(0);
+    expect(orderSnapshot(newOrderDetailResult.data)).toMatchObject({
+      status: "CREATED",
+      totalCents: expectedTotal,
+      paidCents: 0,
+      items: [
+        { dishId: normalDishId, quantity: mergedNormalQuantity, unitPrice: normalDishPrice },
+        { dishId: changedPriceDishId, quantity: 1, unitPrice: confirmedPriceCents }
+      ]
+    });
+    await expect(page.locator("#order-detail-title")).toHaveText(`订单 #${reorderOrderId}`);
+    await expect(page.locator("#order-detail-content")).toContainText("麻婆豆腐 × 2");
+    await expect(page.locator("#order-detail-content")).toContainText("回锅肉 × 1");
+    await expect(page.locator("#order-detail-content")).toContainText(`订单合计：¥${(expectedTotal / 100).toFixed(2)}`);
+    await saveScreenshot(page, "03-new-order-detail.png");
     expect(pageErrors, "用户页不应出现控制台错误、未捕获异常或 HTTP 5xx 响应").toEqual([]);
 
     verificationReport = {
+      testedHead: process.env.REORDER_EVIDENCE_HEAD_SHA || null,
+      screenshots: ["01-order-history.png", "02-current-menu-preview.png", "03-new-order-detail.png"],
       unauthorizedPreview: {
         httpStatus: otherCustomerResponse.status(),
         code: otherCustomerResult.code,
         data: otherCustomerResult.data ?? null
       },
-      sourceOrder: originalOrder,
-      preview: previewItems,
+      sourceOrder: { id: sourceOrderId, ...originalOrder },
+      previewRequest: {
+        method: previewHttpResponse.request().method(),
+        path: `/api/order/orders/${sourceOrderId}/again`,
+        httpStatus: previewHttpResponse.status(),
+        code: previewResult.code,
+        items: previewItems,
+        selectedTotalCents: refreshedPreviewTotal
+      },
       inventoryUnchangedThroughCartAddition: inventoryBeforePreview,
-      addedOrder: {
+      createRequest: {
+        method: checkoutHttpResponse.request().method(),
+        path: "/api/order/orders",
+        httpStatus: checkoutHttpResponse.status(),
+        code: checkoutResult.code
+      },
+      newOrder: {
+        id: reorderOrderId,
         status: checkoutResult.data.status,
         totalCents: Number(checkoutResult.data.totalCents),
         paidCents: Number(checkoutResult.data.paidCents),
@@ -408,8 +468,25 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原�
           unitPrice: Number(item.unitPrice)
         }))
       },
-      sourceOrderAfterCheckout: unchangedSourceOrder
+      newOrderDetailRequest: {
+        method: newOrderDetailHttpResponse.request().method(),
+        path: `/api/order/orders/${reorderOrderId}`,
+        httpStatus: newOrderDetailHttpResponse.status(),
+        code: newOrderDetailResult.code
+      },
+      sourceOrderAfterCheckout: { id: sourceOrderId, ...unchangedSourceOrder },
+      comparison: {
+        sourceOrderUnchanged: JSON.stringify(originalOrder) === JSON.stringify(unchangedSourceOrder),
+        newOrderHasIndependentId: sourceOrderId !== reorderOrderId,
+        newOrderTotalCentsMatchesItems: checkoutResult.data.items.reduce(
+          (total, item) => total + Number(item.quantity) * Number(item.unitPrice), 0
+        ) === Number(checkoutResult.data.totalCents)
+      }
     };
+    if (evidenceDirectory) {
+      mkdirSync(evidenceDirectory, { recursive: true });
+      writeFileSync(join(evidenceDirectory, "verification.json"), `${JSON.stringify(verificationReport, null, 2)}\n`);
+    }
     console.log(`真实复购响应（脱敏）：${JSON.stringify(verificationReport)}`);
   } finally {
     for (const orderId of [reorderOrderId, sourceOrderId]) {
