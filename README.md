@@ -43,17 +43,17 @@
 
 ## 一键验收历史订单复购
 
-在「我的订单」列表点击「再来一单」，或在订单详情点击「从订单明细再次购买」，可逐项核对历史菜品的当前供应状态、当前单价、与历史成交价的差额和可购数量，并查看所选菜品的当前总价。复购预览和加入购物车期间订单数保持不变，也不会创建订单；随后按原结账流程提交，订单服务再次校验价格和库存，并创建状态为 `CREATED`、尚未支付的新订单。
+适合希望快速重买常点菜品的顾客：在「我的订单」列表点击「再来一单」，逐项核对菜品当前是否在售、当前单价、与历史成交价的差额、可购数量和所选菜品总价。下架、售罄或不在今日菜单的菜品会明确提示，不能加入复购；确认后沿用现有购物车与结账流程，订单服务再次校验价格和库存，并创建具有独立订单号、状态为 `CREATED` 的新订单，原订单保持不变。新订单可在订单列表打开详情查看。
 
-从仓库根目录运行真实服务浏览器验收：
+从仓库根目录运行真实服务及 Playwright 浏览器验收：
 
 ```bash
-bash scripts/smoke_reorder.sh --local-demo
+bash scripts/verify_reorder_delivery.sh
 ```
 
-需要 Docker Compose、JDK 17、Maven、Node.js 22/npm、Python 3、OpenSSL、curl 和已安装的 Playwright Chromium。若 Chromium 安装在自定义目录，可通过 `PLAYWRIGHT_BROWSERS_PATH` 指向现有的 Playwright 浏览器缓存目录。
+需要 Docker Compose、JDK 17、Maven、Node.js 22/npm、Python 3、OpenSSL、curl 和 Playwright Chromium；脚本复用本机已有浏览器，不会下载 Chromium。首次运行需要能访问 Maven、npm 和 Docker 镜像仓库，或已有相应缓存。
 
-脚本默认创建独立的 Compose 项目，启动 MySQL、Redis、Nacos 和 RocketMQ，并使用随机本地端口、临时 Compose 文件及临时服务配置。可设置 `DIETARY_NACOS_ADDR` 或 `DIETARY_ROCKETMQ_NAMESRV` 复用已有 Nacos 或 RocketMQ。退出时脚本停止本次启动的 Java 服务，并运行 `docker compose down -v --remove-orphans` 清理本次项目的容器和卷；清理成功后删除临时目录。若清理失败，临时配置会保留，脚本会打印可重试的清理命令。完整操作和验收示例见 [`order-again/`](order-again/README.md)。
+脚本在隔离的 Compose 项目中启动 MySQL、Redis、Nacos、RocketMQ、五个 Java 服务和前端，并通过真实页面覆盖正常复购、当前价格变化及不可售菜品提示。它会核对真实请求、数据库新订单、订单明细与金额，打开新订单详情，并确认历史订单不变。容器、卷和演示数据会在退出时清理；截图与脱敏核验报告保存在 `order-again/evidence/`，可通过 `REORDER_EVIDENCE_DIR` 指定其他目录。完整操作和验收示例见 [`order-again/`](order-again/README.md)。
 
 ## 一键体验常点菜收藏
 
