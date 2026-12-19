@@ -1,0 +1,564 @@
+commit f90562dcd078ddd7b70a510b011fcf849f20c21d
+Author: zhyzx35607 <zhyzx35607@users.noreply.github.com>
+Date:   Sat Dec 19 06:57:40 2026 +0000
+
+    feat(continuous_business_upgrades): 从历史订单再次选餐并按当前菜价确认
+
+diff --git a/README.md b/README.md
+index 2dc122e5735835cf2fc1f22a1a7342d0747a1422..45e11c583f4a09a39ed995c3c5e007c3e59eb7b9 100644
+--- a/README.md
++++ b/README.md
+@@ -6,7 +6,7 @@
+ [![SCA](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2023.0.1.0-brightgreen)](https://sca.aliyun.com/)
+ [![License](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
+ 
+-面向校园/园区食堂场景的微服务系统，覆盖「用户在线点餐 → 商家接单备餐 → 用户凭取餐码核销 → 食堂大屏实时显示队列」的完整业务流程。
++面向校园/园区食堂场景的微服务系统，覆盖「用户在线点餐 → 商家接单备餐 → 用户凭取餐码核销 → 食堂大屏实时显示队列」的完整业务流程。系统提供顾客端、商家端和取餐大屏三个中文 Web 入口，支持真实后端联调与浏览器离线演示。
+ 
+ 顾客可以按账号收藏常点菜品，在「我的常点」查看今日供应状态与当前菜单价格，并沿用现有规格选择和购物车完成加购。收藏不依赖历史订单，也不保存旧价格。
+ 
+@@ -15,6 +15,7 @@
+ ## 目录
+ 
+ - [项目特性](#项目特性)
++- [新手快速入口](#新手快速入口)
+ - [一键验收历史订单复购](#一键验收历史订单复购)
+ - [一键体验常点菜收藏](#一键体验常点菜收藏)
+ - [技术栈](#技术栈)
+@@ -41,6 +42,37 @@
+ 
+ ---
+ 
++## 新手快速入口
++
++### 安装与启动
++
++首次运行需要 JDK 17+、Maven 3.8+、Docker Compose 和 Node.js 22+。完整配置（包括生成本地凭据、发布 Nacos `common.yaml`、初始化数据库和迁移已有数据库）见[快速开始 — 本地开发](#快速开始--本地开发)。真实联调的最短顺序如下：
++
++1. 启动 `canteen-backend/scripts/docker-compose.yaml` 中的 MySQL、Redis、Nacos 和 RocketMQ。
++2. 在 `canteen-backend` 执行 `mvn clean package -DskipTests`，然后依次启动用户、菜单、订单、取餐排队服务，最后启动网关。
++3. 在另一个终端执行 `cd frontend && npm ci && npm run dev -- --host 0.0.0.0`。
++4. 打开 `http://localhost:5173/`，从首页进入 `user.html`（顾客端）、`merchant.html`（商家端）或 `screen.html`（取餐大屏）。
++
++全新数据库会预置演示菜单、库存和取餐时段，但不会预置顾客账号；顾客需要先在用户端注册，再登录后下单。
++
++### 手动体验历史订单复购
++
++1. 顾客注册并登录，在「今日菜单」选择可售菜品和取餐时段，提交一笔来源订单，并在「我的订单」点击「确认支付」。
++2. 在「我的订单」列表点击「再来一单」，或打开订单详情点击「从订单明细再次购买」。
++3. 在复购面板核对当前供应状态、当前价格、历史成交价差额和可购数量；售罄、停售、下架或已移出菜单的菜品不能加入购物车。
++4. 调整数量或移除不可售菜品，点击「确认加入购物车」。这一步只更新购物车，不创建订单，也不会发起支付。
++5. 回到购物车按常规流程选择取餐时段并提交；订单服务会再次校验价格和库存，最终创建状态为 `CREATED`、尚未支付的新订单。
++
++### 一键冒烟
++
++不想手动准备来源订单时，从仓库根目录运行真实服务浏览器冒烟。脚本会在隔离环境中自动创建并支付来源订单，验证复购预览、价格/库存变化、加购不下单以及最终结算：
++
++```bash
++python3 scripts/smoke_order_reorder.py
++```
++
++脚本依赖 Docker Compose、JDK 17、Maven、Node.js 22/npm、Python 3、OpenSSL、curl 和 Playwright Chromium；退出时会清理本次启动的隔离服务、测试账号、订单及数据卷。
++
+ ## 一键验收历史订单复购
+ 
+ 在「我的订单」列表点击「再来一单」，或在订单详情点击「从订单明细再次购买」，可逐项核对历史菜品的当前供应状态、当前单价、与历史成交价的差额和可购数量，并查看所选菜品的当前总价。复购预览和加入购物车期间订单数保持不变，也不会创建订单；随后按原结账流程提交，订单服务再次校验价格和库存，并创建状态为 `CREATED`、尚未支付的新订单。
+@@ -48,7 +80,7 @@
+ 从仓库根目录运行真实服务浏览器验收：
+ 
+ ```bash
+-bash scripts/smoke_reorder.sh --local-demo
++python3 scripts/smoke_order_reorder.py
+ ```
+ 
+ 需要 Docker Compose、JDK 17、Maven、Node.js 22/npm、Python 3、OpenSSL、curl 和已安装的 Playwright Chromium。若 Chromium 安装在自定义目录，可通过 `PLAYWRIGHT_BROWSERS_PATH` 指向现有的 Playwright 浏览器缓存目录。
+@@ -383,7 +415,7 @@ SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh
+ 
+ 确认后只将选中的可售菜品加入现有购物车，不会自动下单或支付。按原流程提交新订单时，订单服务会再次校验价格和库存。复购与常点菜收藏相互独立。
+ 
+-预览接口 `GET /api/order/orders/{id}/again` 和验收示例见 [`order-again/`](order-again/README.md)。从仓库根目录运行 `bash scripts/smoke_reorder.sh --local-demo` 可验证完整流程，环境要求和清理行为见[一键验收历史订单复购](#一键验收历史订单复购)。
++预览接口 `GET /api/order/orders/{id}/again` 和验收示例见 [`order-again/`](order-again/README.md)。从仓库根目录运行 `python3 scripts/smoke_order_reorder.py` 可验证完整流程，环境要求和清理行为见[一键验收历史订单复购](#一键验收历史订单复购)。
+ 
+ ### 多人拼单
+ 
+@@ -750,7 +782,7 @@ bash scripts/smoke-favorite-dishes.sh
+ 历史订单复购仍可单独运行。该脚本创建并支付一笔来源订单，验证列表与详情的复购入口，以及历史菜品在价格变化、售罄或不在当前菜单时的预览、调整和加入购物车。预览与加购期间订单数不变，随后按原有下单流程结账，创建状态为 `CREATED` 且未支付的新订单；退出时清理测试订单、账号和隔离环境。两项隔离环境冒烟测试都需要 Docker Compose、JDK 17、Maven、Node.js 22/npm 和 Playwright Chromium。
+ 
+ ```bash
+-bash scripts/smoke_reorder.sh --local-demo
++python3 scripts/smoke_order_reorder.py
+ ```
+ 
+ ---
+@@ -1005,7 +1037,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
+ | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
+ | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
+ | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
+-| 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证价格变化、售罄、下架和不在当日菜单的菜品，确认预览与加购不创建订单，并在原结账流程创建未支付的新订单 | `bash scripts/smoke_reorder.sh --local-demo` |
++| 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证价格变化、售罄、下架和不在当日菜单的菜品，确认预览与加购不创建订单，并在原结账流程创建未支付的新订单 | `python3 scripts/smoke_order_reorder.py` |
+ | 顾客订单状态真实服务冒烟 | 运行「顾客查询订单状态、预计取餐时间和状态时间线」Playwright 测试 | `python scripts/smoke_order_status.py` |
+ | 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
+ | 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |
+diff --git a/canteen-backend/canteen-order/src/main/java/com/canteen/order/reorder/OrderAgainService.java b/canteen-backend/canteen-order/src/main/java/com/canteen/order/reorder/OrderAgainService.java
+index f4e2d109f922d3429896e4108a77402dc4a393c3..5d236e03d209a7c640a1d0d4d9ab77f99c70232c 100644
+--- a/canteen-backend/canteen-order/src/main/java/com/canteen/order/reorder/OrderAgainService.java
++++ b/canteen-backend/canteen-order/src/main/java/com/canteen/order/reorder/OrderAgainService.java
+@@ -29,6 +29,7 @@ public class OrderAgainService {
+ 
+     public OrderAgainVO previewOrderAgain(Long userId, Long orderId) {
+         requireUser(userId);
++        requireOrderId(orderId);
+         Order order = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
+                 .eq(Order::getId, orderId)
+                 .eq(Order::getUserId, userId));
+@@ -89,11 +90,19 @@ public class OrderAgainService {
+             return response.getData();
+         } catch (FeignException.BadRequest missingDish) {
+             return null;
++        } catch (FeignException unavailable) {
++            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+         }
+     }
+ 
+     private CurrentAvailability currentAvailability(MenuDishClient.DishInfo dish, Long expectedMerchantId) {
+         if (dish == null) return new CurrentAvailability(0, false, null, null, "DISCONTINUED", "菜品已下架或已删除");
++        if (dish.getPriceCents() == null || dish.getPriceCents() <= 0) {
++            return new CurrentAvailability(0, false, null, null, "INVALID_PRICE", "当前菜品价格无效，暂不可购买");
++        }
++        if (expectedMerchantId != null && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
++            return new CurrentAvailability(0, false, null, null, "NOT_ON_SALE", "菜品已不属于原窗口");
++        }
+ 
+         MenuInventoryClient.InventoryInfo inventory;
+         try {
+@@ -108,6 +117,8 @@ public class OrderAgainService {
+             inventory = response.getData();
+         } catch (FeignException.BadRequest missingInventory) {
+             return new CurrentAvailability(0, false, null, null, "OUT_OF_STOCK", "今日没有可售库存");
++        } catch (FeignException unavailable) {
++            throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
+         }
+         if (inventory == null) return new CurrentAvailability(0, false, null, null, "OUT_OF_STOCK", "今日没有可售库存");
+ 
+@@ -118,15 +129,10 @@ public class OrderAgainService {
+             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
+                     "NOT_ON_SALE", "菜品已停售");
+         }
+-        if (Boolean.FALSE.equals(inventory.getOnTodayMenu())) {
++        if (!Boolean.TRUE.equals(inventory.getOnTodayMenu())) {
+             return new CurrentAvailability(0, false, availabilityFrom, availabilityUntil,
+                     "NOT_IN_TODAY_MENU", "当前菜单中没有该菜品");
+         }
+-        if (expectedMerchantId != null && dish.getMerchantId() != null
+-                && !Objects.equals(expectedMerchantId, dish.getMerchantId())) {
+-            return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil,
+-                    "NOT_ON_SALE", "菜品已不属于原窗口");
+-        }
+         if (Boolean.TRUE.equals(inventory.getSoldOut()) || stockLeft == 0) {
+             return new CurrentAvailability(stockLeft, false, availabilityFrom, availabilityUntil, "SOLD_OUT", "今日已售罄");
+         }
+@@ -143,6 +149,12 @@ public class OrderAgainService {
+         }
+     }
+ 
++    private static void requireOrderId(Long orderId) {
++        if (orderId == null || orderId <= 0) {
++            throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
++        }
++    }
++
+     private static final class DishPreview {
+         private final MenuDishClient.DishInfo dish;
+         private final CurrentAvailability availability;
+diff --git a/canteen-backend/canteen-order/src/test/java/com/canteen/order/OrderServiceIntegrationTest.java b/canteen-backend/canteen-order/src/test/java/com/canteen/order/OrderServiceIntegrationTest.java
+index 58e11444bc6f347a19c144b0a16ee259c577aacf..9bf47be2e33a8acd56c66cd6bb25548913002b2d 100644
+--- a/canteen-backend/canteen-order/src/test/java/com/canteen/order/OrderServiceIntegrationTest.java
++++ b/canteen-backend/canteen-order/src/test/java/com/canteen/order/OrderServiceIntegrationTest.java
+@@ -155,6 +155,7 @@ class OrderServiceIntegrationTest {
+         inventory.setStockLeft(30);
+         inventory.setSoldOut(false);
+         inventory.setAvailable(true);
++        inventory.setOnTodayMenu(true);
+         inventory.setAvailabilityFrom(LocalTime.of(8, 0));
+         inventory.setAvailabilityUntil(LocalTime.of(22, 0));
+         lenient().when(menuInventoryClient.getInventory(anyLong())).thenReturn(Result.success(inventory));
+diff --git a/canteen-backend/canteen-order/src/test/java/com/canteen/order/reorder/OrderAgainServiceTest.java b/canteen-backend/canteen-order/src/test/java/com/canteen/order/reorder/OrderAgainServiceTest.java
+index 5701164c411fe7ed2101d5368e0e1f3f0ca0b1d3..ab5c118bff8166b92c5328f490adead6c26caaf7 100644
+--- a/canteen-backend/canteen-order/src/test/java/com/canteen/order/reorder/OrderAgainServiceTest.java
++++ b/canteen-backend/canteen-order/src/test/java/com/canteen/order/reorder/OrderAgainServiceTest.java
+@@ -9,6 +9,9 @@ import com.canteen.order.feign.MenuDishClient;
+ import com.canteen.order.feign.MenuInventoryClient;
+ import com.canteen.order.mapper.OrderItemMapper;
+ import com.canteen.order.mapper.OrderMapper;
++import feign.FeignException;
++import feign.Request;
++import feign.Response;
+ import org.junit.jupiter.api.DisplayName;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.extension.ExtendWith;
+@@ -20,7 +23,9 @@ import org.mockito.Mock;
+ import org.mockito.junit.jupiter.MockitoExtension;
+ 
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
++import java.nio.charset.StandardCharsets;
+ 
+ import static org.junit.jupiter.api.Assertions.*;
+ import static org.mockito.ArgumentMatchers.any;
+@@ -264,10 +269,7 @@ class OrderAgainServiceTest {
+     }
+ 
+     @ParameterizedTest(name = "{3}")
+-    @CsvSource({
+-            "3, true, NOT_ON_SALE, 菜品已不属于原窗口",
+-            "2, false, OUT_OF_SUPPLY_WINDOW, 当前不在供应时段"
+-    })
++    @CsvSource("2, false, OUT_OF_SUPPLY_WINDOW, 当前不在供应时段")
+     @DisplayName("有库存的菜品也必须属于原窗口且在供应时段内")
+     void previewBlocksDishAfterWindowChangeOrOutsideSupplyHours(long merchantId, boolean inSupplyWindow,
+                                                                String status, String reason) {
+@@ -294,6 +296,118 @@ class OrderAgainServiceTest {
+         assertEquals(0, item.getSelectedQuantity());
+     }
+ 
++    @Test
++    @DisplayName("菜品更换窗口后不可复购且不查询库存")
++    void previewRejectsDishMovedToAnotherMerchantBeforeInventoryLookup() {
++        stubHistoricalDish(11L, "白切鸡");
++        var dish = new MenuDishClient.DishInfo();
++        dish.setId(11L);
++        dish.setMerchantId(3L);
++        dish.setPriceCents(1800);
++        dish.setOnShelf(1);
++        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
++
++        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
++
++        assertFalse(item.getAvailable());
++        assertEquals("NOT_ON_SALE", item.getAvailabilityStatus());
++        assertEquals("菜品已不属于原窗口", item.getReason());
++        assertEquals(0, item.getStockLeft());
++        assertEquals(0, item.getSelectedQuantity());
++        verifyNoInteractions(menuInventoryClient);
++    }
++
++    @ParameterizedTest
++    @NullSource
++    @ValueSource(ints = {0, -1})
++    @DisplayName("当前菜品价格缺失或非正数时不可复购")
++    void previewRejectsDishWithInvalidCurrentPrice(Integer priceCents) {
++        stubHistoricalDish(11L, "白切鸡");
++        var dish = new MenuDishClient.DishInfo();
++        dish.setId(11L);
++        dish.setMerchantId(2L);
++        dish.setPriceCents(priceCents);
++        dish.setOnShelf(1);
++        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
++
++        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
++
++        assertFalse(item.getAvailable());
++        assertEquals("INVALID_PRICE", item.getAvailabilityStatus());
++        assertEquals("当前菜品价格无效，暂不可购买", item.getReason());
++        assertEquals(0, item.getStockLeft());
++        assertEquals(0, item.getSelectedQuantity());
++        verifyNoInteractions(menuInventoryClient);
++    }
++
++    @Test
++    @DisplayName("今日菜单标记缺失时不可复购")
++    void previewRejectsDishWithoutTodayMenuFlag() {
++        stubHistoricalDish(11L, "白切鸡");
++        var dish = new MenuDishClient.DishInfo();
++        dish.setId(11L);
++        dish.setMerchantId(2L);
++        dish.setPriceCents(1800);
++        dish.setOnShelf(1);
++        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
++        var inventory = new MenuInventoryClient.InventoryInfo();
++        inventory.setOnTodayMenu(null);
++        inventory.setStockLeft(5);
++        inventory.setSoldOut(false);
++        inventory.setAvailable(true);
++        when(menuInventoryClient.getInventory(11L)).thenReturn(Result.success(inventory));
++
++        var item = service().previewOrderAgain(42L, 91L).getItems().get(0);
++
++        assertFalse(item.getAvailable());
++        assertEquals("NOT_IN_TODAY_MENU", item.getAvailabilityStatus());
++        assertEquals("当前菜单中没有该菜品", item.getReason());
++        assertEquals(0, item.getStockLeft());
++        assertEquals(0, item.getSelectedQuantity());
++    }
++
++    @ParameterizedTest
++    @NullSource
++    @ValueSource(longs = {0L, -1L})
++    @DisplayName("复购预览拒绝缺失或无效的订单标识")
++    void previewRejectsInvalidOrderBeforeQueryingOrders(Long orderId) {
++        var forbidden = assertThrows(BusinessException.class, () -> service().previewOrderAgain(42L, orderId));
++
++        assertEquals(ResultCode.ORDER_NOT_FOUND.getCode(), forbidden.getCode());
++        verifyNoInteractions(orderMapper, orderItemMapper, menuDishClient, menuInventoryClient);
++    }
++
++    @Test
++    @DisplayName("菜品服务非四百异常映射为网关不可用")
++    void previewMapsDishFeignFailureToGatewayUnavailable() {
++        stubHistoricalDish(11L, "白切鸡");
++        when(menuDishClient.getDish(11L)).thenThrow(feignFailure());
++
++        var unavailable = assertThrows(BusinessException.class,
++                () -> service().previewOrderAgain(42L, 91L));
++
++        assertEquals(ResultCode.GATEWAY_SERVICE_UNAVAILABLE.getCode(), unavailable.getCode());
++        verifyNoInteractions(menuInventoryClient);
++    }
++
++    @Test
++    @DisplayName("库存服务非四百异常映射为网关不可用")
++    void previewMapsInventoryFeignFailureToGatewayUnavailable() {
++        stubHistoricalDish(11L, "白切鸡");
++        var dish = new MenuDishClient.DishInfo();
++        dish.setId(11L);
++        dish.setMerchantId(2L);
++        dish.setPriceCents(1800);
++        dish.setOnShelf(1);
++        when(menuDishClient.getDish(11L)).thenReturn(Result.success(dish));
++        when(menuInventoryClient.getInventory(11L)).thenThrow(feignFailure());
++
++        var unavailable = assertThrows(BusinessException.class,
++                () -> service().previewOrderAgain(42L, 91L));
++
++        assertEquals(ResultCode.GATEWAY_SERVICE_UNAVAILABLE.getCode(), unavailable.getCode());
++    }
++
+     @ParameterizedTest
+     @NullSource
+     @ValueSource(longs = {0L, -1L})
+@@ -319,4 +433,11 @@ class OrderAgainServiceTest {
+         ordered.setQuantity(2);
+         when(orderItemMapper.selectList(any())).thenReturn(List.of(ordered));
+     }
++
++    private FeignException feignFailure() {
++        var request = Request.create(Request.HttpMethod.GET, "http://menu-service/test",
++                Collections.emptyMap(), new byte[0], StandardCharsets.UTF_8);
++        var response = Response.builder().status(503).request(request).build();
++        return FeignException.errorStatus("menu-service", response);
++    }
+ }
+diff --git a/frontend/reorder/index.js b/frontend/reorder/index.js
+index 2c571e42bcfbcdf483023f94ec201513809cdec6..1a2b38d66f27250d7a31ded608dc944797e36907 100644
+--- a/frontend/reorder/index.js
++++ b/frontend/reorder/index.js
+@@ -1,6 +1,6 @@
+ const MAX_ITEM_QUANTITY = 100;
+ 
+-export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, isDishAvailable, addCart, onCartAdded }) {
++export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, prepareMerchant, canAcceptOrders, isDishAvailable, addCart, onCartAdded, onReturnToMenu }) {
+   const state = { review: null, added: [], failed: [] };
+   const itemKey = item => item.sourceOrderItemId ?? item.dishId;
+   const money = cents => `¥${(Number(cents || 0) / 100).toFixed(2)}`;
+@@ -82,13 +82,18 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
+     const added = state.added.length ? `<div class="order-again-result success" id="order-again-added" role="status"><strong>已成功加入购物车</strong>${state.added.map(item => `<span>${escapeText(item.dishName)} × ${item.quantity}</span>`).join("")}</div>` : "";
+     const failed = state.failed.length ? `<div class="order-again-result warning" role="status"><strong>未能加入的菜品</strong>${state.failed.map(item => `<span>${escapeText(item.dishName)}：${escapeText(item.reason)}</span>`).join("")}</div>` : "";
+     const reviewNotice = state.review.reviewNotice ? `<p class="order-again-review-notice" role="status">${escapeText(state.review.reviewNotice)}</p>` : "";
++    const hasSelectableItems = state.review.items.some(item => item.available === true && !item.removed && item.selectedQuantity > 0);
++    const noSelectableItems = !hasSelectableItems;
++    const unavailableNotice = noSelectableItems
++      ? `<div class="order-again-result warning" role="status"><strong>本订单中的菜品目前均不可购买</strong><span>请返回菜单选择其他菜品。</span><button class="bt bt-o bt-sm" type="button" data-again-back-menu>返回菜单</button></div>`
++      : "";
+     root.innerHTML = `<div class="order-again-heading"><div><h3>再来一单 · 订单 #${Number(state.review.sourceOrderId)}</h3><p>按今天菜单价格核对。确认后只加入购物车，不会创建订单或支付。</p></div>
+       <button class="bt bt-o bt-sm" type="button" data-again-close>关闭</button></div>
+       ${reviewNotice}
+       <div class="order-again-lines" ${adding ? "inert" : ""}>${lines || '<p>这笔订单没有可复购的菜品。</p>'}</div>
+       <div class="order-again-total">按当前数量估算：<strong id="order-again-total-value">${money(total)}</strong></div>
+-      ${added}${failed}
+-      <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || !state.review.items.some(item => !item.removed && item.selectedQuantity > 0) ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
++      ${added}${failed}${unavailableNotice}
++      <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || noSelectableItems ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
+     root.classList.remove("hidden");
+   }
+ 
+@@ -103,7 +108,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
+       const total = state.review.items.reduce((sum, entry) => sum + Number(entry.currentPriceCents || 0) * (entry.removed ? 0 : entry.selectedQuantity), 0);
+       root.querySelector("#order-again-total-value").textContent = money(total);
+       const confirm = root.querySelector("[data-again-confirm]");
+-      confirm.disabled = state.added.length > 0 || !state.review.items.some(entry => !entry.removed && entry.selectedQuantity > 0);
++      confirm.disabled = state.added.length > 0 || !state.review.items.some(entry => entry.available === true && !entry.removed && entry.selectedQuantity > 0);
+       const line = root.querySelector(`[data-again-item="${Number(lineId)}"]`);
+       line.querySelector("[data-again-qty]").value = String(item.selectedQuantity);
+       line.querySelector("[data-again-subtotal]").textContent = `当前小计 ${money(Number(item.currentPriceCents || 0) * (item.removed ? 0 : item.selectedQuantity))}`;
+@@ -249,6 +254,11 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
+     const again = event.target.closest("[data-order-again]");
+     if (again) { openReview(again.dataset.orderAgain); return; }
+     if (event.target.closest("[data-again-close]")) { closeReview(); return; }
++    if (event.target.closest("[data-again-back-menu]")) {
++      closeReview();
++      onReturnToMenu?.();
++      return;
++    }
+     const step = event.target.closest("[data-again-step]");
+     if (step) {
+       const item = state.review?.items.find(entry => Number(itemKey(entry)) === Number(step.dataset.againLine));
+diff --git a/frontend/tests/order-again.test.js b/frontend/tests/order-again.test.js
+index 6842449ef8217ecae25c1e2140724229f961f9cb..e229f754331704932e95b4eed150b1eca62cf468 100644
+--- a/frontend/tests/order-again.test.js
++++ b/frontend/tests/order-again.test.js
+@@ -123,6 +123,47 @@ describe("历史订单复购确认", () => {
+     expect(review.root.innerHTML).toContain("按当前数量估算：<strong id=\"order-again-total-value\">¥0.00");
+   });
+ 
++  it("全部菜品不可购买时提供返回菜单入口且不加购", async () => {
++    const root = { classList: { add: vi.fn(), remove: vi.fn() }, innerHTML: "", scrollIntoView: vi.fn() };
++    const listeners = {};
++    const addCart = vi.fn();
++    const onReturnToMenu = vi.fn();
++    vi.stubGlobal("document", {
++      getElementById: () => root,
++      addEventListener: (name, listener) => { listeners[name] = listener; }
++    });
++    const orderAgain = createOrderAgain({
++      api: vi.fn().mockResolvedValue({
++        code: 0,
++        data: {
++          sourceOrderId: 77,
++          merchantId: 2,
++          items: [{ dishId: 17, dishName: "红烧鱼", originalQuantity: 2, available: false, stockLeft: 0, reason: "今日已售罄" }]
++        }
++      }),
++      toast: vi.fn(),
++      hasUser: () => true,
++      getCart: () => ({}),
++      getMerchant: () => 2,
++      prepareMerchant: vi.fn(),
++      canAcceptOrders: vi.fn(),
++      addCart,
++      onCartAdded: vi.fn(),
++      onReturnToMenu
++    });
++
++    await orderAgain.openReview(77);
++
++    expect(root.innerHTML).toContain("本订单中的菜品目前均不可购买");
++    expect(root.innerHTML).toContain('data-again-back-menu');
++    expect(root.innerHTML).toMatch(/data-again-confirm disabled>/);
++    listeners.click({ target: { closest: selector => selector === "[data-again-back-menu]" ? {} : null } });
++
++    expect(root.innerHTML).toBe("");
++    expect(onReturnToMenu).toHaveBeenCalledTimes(1);
++    expect(addCart).not.toHaveBeenCalled();
++  });
++
+   it("较早的预览请求不会覆盖最新打开的订单", async () => {
+     const root = { classList: { add: vi.fn(), remove: vi.fn() }, scrollIntoView: vi.fn() };
+     vi.stubGlobal("document", { getElementById: () => root, addEventListener: vi.fn() });
+diff --git a/frontend/user.js b/frontend/user.js
+index 2b42c4866ef60d1eec0b94e0f8d88e130c3513a3..96686cf0c832253243c964a5cf3b2da80099fe4b 100644
+--- a/frontend/user.js
++++ b/frontend/user.js
+@@ -69,7 +69,8 @@ const orderAgain = createOrderAgain({
+   onCartAdded: () => {
+     switchTab("menu");
+     document.getElementById("cart-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+-  }
++  },
++  onReturnToMenu: () => switchTab("menu")
+ });
+ const favoriteDishes = createFavoriteDishes({
+   api, toast,
+diff --git a/order-again/README.md b/order-again/README.md
+index 2b89d1c5f513cce743a97b2fe9ea075e2adc0bb8..71ba2eb87e875e1e29fd718dbc794e3890e8cec7 100644
+--- a/order-again/README.md
++++ b/order-again/README.md
+@@ -27,7 +27,7 @@
+ 在仓库根目录执行：
+ 
+ ```bash
+-bash scripts/smoke_reorder.sh --local-demo
++python3 scripts/smoke_order_reorder.py
+ ```
+ 
+ 脚本启动隔离的 MySQL、Redis、Nacos、RocketMQ、五个 Java 服务和浏览器测试，验证列表与详情入口、历史菜品预览、价格变化和售罄提示、加入购物车及提交新订单。需要 Docker Compose、JDK 17、Maven、Node.js 22 和 Playwright Chromium；正常退出或失败时都会停止本次启动的进程，并运行 `docker compose down --remove-orphans -v` 清理测试容器与卷。
+diff --git a/scripts/smoke_order_reorder.py b/scripts/smoke_order_reorder.py
+new file mode 100755
+index 0000000000000000000000000000000000000000..1cc25bb0c9759cbce46c9fbf4809295222b530a9
+--- /dev/null
++++ b/scripts/smoke_order_reorder.py
+@@ -0,0 +1,74 @@
++#!/usr/bin/env python3
++"""Run the isolated real-service order reorder and customer UI smoke test."""
++
++from __future__ import annotations
++
++import os
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++
++ROOT = Path(__file__).resolve().parent.parent
++SPEC = ROOT / "frontend" / "e2e" / "order-again.spec.js"
++LAUNCHER = ROOT / "scripts" / "smoke-dietary-menu.sh"
++TEST_TITLE = "真实服务完成历史订单复购，提示涨价与售罄并进入原购物车结算流程"
++CLEANUP_COMMAND = 'docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans'
++
++
++def usage() -> None:
++    print("用法：python scripts/smoke_order_reorder.py")
++    print("启动隔离的本地服务环境，通过真实顾客界面验收历史订单复购流程。")
++
++
++def validate_prerequisites() -> None:
++    if not SPEC.is_file():
++        raise RuntimeError(f"缺少历史订单复购真实服务冒烟用例：{SPEC}")
++    source = SPEC.read_text(encoding="utf-8")
++    test_titles = re.findall(r"\btest\s*\(\s*(['\"])(.*?)\1", source, flags=re.S)
++    if not any(title == TEST_TITLE for _, title in test_titles):
++        raise RuntimeError(f"历史订单复购冒烟 spec 中没有标题为“{TEST_TITLE}”的 Playwright 测试。")
++
++    if not LAUNCHER.is_file():
++        raise RuntimeError(f"缺少隔离服务启动器：{LAUNCHER}")
++    launcher_source = LAUNCHER.read_text(encoding="utf-8")
++    if CLEANUP_COMMAND not in launcher_source:
++        raise RuntimeError("隔离服务启动器未配置按项目清理 Compose 环境，拒绝启动历史订单复购冒烟。")
++
++
++def run_smoke() -> int:
++    try:
++        validate_prerequisites()
++    except (OSError, RuntimeError) as error:
++        print(str(error), file=sys.stderr)
++        return 1
++
++    environment = os.environ.copy()
++    environment["SMOKE_E2E_GREP"] = "历史订单复购"
++    environment["SMOKE_VERIFY_DIETARY"] = "0"
++    environment["SMOKE_FORCE_BUILD"] = "1"
++    environment["CI"] = "1"
++
++    if not environment.get("SMOKE_MAVEN_SETTINGS"):
++        default_settings = ROOT / ".smoke-settings.xml"
++        if default_settings.is_file():
++            environment["SMOKE_MAVEN_SETTINGS"] = str(default_settings)
++
++    print("正在启动隔离的真实服务环境，运行历史订单复购 Playwright 冒烟并在结束时清理本次 Compose 环境。", flush=True)
++    result = subprocess.run(["bash", str(LAUNCHER)], cwd=ROOT, env=environment, check=False)
++    return result.returncode
++
++
++def main() -> int:
++    if len(sys.argv) == 2 and sys.argv[1] in {"-h", "--help"}:
++        usage()
++        return 0
++    if len(sys.argv) != 1:
++        usage()
++        return 2
++    return run_smoke()
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())

@@ -1,0 +1,202 @@
+commit cace98015f840f52e4edbf1eeff002f43a70b7ba
+Author: zhyzx35607 <zhyzx35607@users.noreply.github.com>
+Date:   Sat Dec 19 09:00:34 2026 +0000
+
+    feat(continuous_business_upgrades): 从历史订单再次选餐并按当前菜价确认
+
+diff --git a/README.md b/README.md
+index 45e11c583f4a09a39ed995c3c5e007c3e59eb7b9..eb90af0aa73a60bba933beb26b95aea2abbaf717 100644
+--- a/README.md
++++ b/README.md
+@@ -46,12 +46,13 @@
+ 
+ ### 安装与启动
+ 
+-首次运行需要 JDK 17+、Maven 3.8+、Docker Compose 和 Node.js 22+。完整配置（包括生成本地凭据、发布 Nacos `common.yaml`、初始化数据库和迁移已有数据库）见[快速开始 — 本地开发](#快速开始--本地开发)。真实联调的最短顺序如下：
++首次运行需要 JDK 17+、Maven 3.8+、Docker Compose 和 Node.js 22+。完整配置（包括生成本地凭据、发布 Nacos `common.yaml`、初始化数据库和迁移已有数据库）见[快速开始 — 本地开发](#快速开始--本地开发)。完成相应配置后，真实联调按以下顺序启动：
+ 
+ 1. 启动 `canteen-backend/scripts/docker-compose.yaml` 中的 MySQL、Redis、Nacos 和 RocketMQ。
+-2. 在 `canteen-backend` 执行 `mvn clean package -DskipTests`，然后依次启动用户、菜单、订单、取餐排队服务，最后启动网关。
+-3. 在另一个终端执行 `cd frontend && npm ci && npm run dev -- --host 0.0.0.0`。
+-4. 打开 `http://localhost:5173/`，从首页进入 `user.html`（顾客端）、`merchant.html`（商家端）或 `screen.html`（取餐大屏）。
++2. 将 `canteen-backend/scripts/common.yaml` 发布到 Nacos 的 `DEFAULT_GROUP`（Data ID 为 `common.yaml`）。
++3. 在 `canteen-backend` 执行 `mvn clean package -DskipTests`，然后依次启动用户、菜单、订单、取餐排队服务，最后启动网关。
++4. 在另一个终端执行 `cd frontend && npm ci && npm run dev -- --host 0.0.0.0`。
++5. 打开 `http://localhost:5173/`，从首页进入 `user.html`（顾客端）、`merchant.html`（商家端）或 `screen.html`（取餐大屏）。
+ 
+ 全新数据库会预置演示菜单、库存和取餐时段，但不会预置顾客账号；顾客需要先在用户端注册，再登录后下单。
+ 
+@@ -85,7 +86,7 @@ python3 scripts/smoke_order_reorder.py
+ 
+ 需要 Docker Compose、JDK 17、Maven、Node.js 22/npm、Python 3、OpenSSL、curl 和已安装的 Playwright Chromium。若 Chromium 安装在自定义目录，可通过 `PLAYWRIGHT_BROWSERS_PATH` 指向现有的 Playwright 浏览器缓存目录。
+ 
+-脚本默认创建独立的 Compose 项目，启动 MySQL、Redis、Nacos 和 RocketMQ，并使用随机本地端口、临时 Compose 文件及临时服务配置。可设置 `DIETARY_NACOS_ADDR` 或 `DIETARY_ROCKETMQ_NAMESRV` 复用已有 Nacos 或 RocketMQ。退出时脚本停止本次启动的 Java 服务，并运行 `docker compose down -v --remove-orphans` 清理本次项目的容器和卷；清理成功后删除临时目录。若清理失败，临时配置会保留，脚本会打印可重试的清理命令。完整操作和验收示例见 [`order-again/`](order-again/README.md)。
++脚本默认创建独立的 Compose 项目，启动 MySQL、Redis、Nacos 和 RocketMQ，并使用随机本地端口、临时 Compose 文件及临时服务配置。可设置 `DIETARY_NACOS_ADDR` 或 `DIETARY_ROCKETMQ_NAMESRV` 复用已有 Nacos 或 RocketMQ。复用 Nacos 时，已有 `DEFAULT_GROUP` 下的 `common.yaml` 必须与仓库中的 `canteen-backend/scripts/common.yaml` 内容完全一致；否则脚本会停止验收，以避免覆盖共享配置。退出时脚本停止本次启动的 Java 服务，并运行 `docker compose down -v --remove-orphans` 清理本次项目的容器和卷；清理成功后删除临时目录。若清理失败，临时配置会保留，脚本会打印可重试的清理命令。完整操作和验收示例见 [`order-again/`](order-again/README.md)。
+ 
+ ## 一键体验常点菜收藏
+ 
+diff --git a/frontend/e2e/order-again.spec.js b/frontend/e2e/order-again.spec.js
+index ede6640dda78ac21205df9ce5d48f70833fee766..2d0209195c862a16cafc5173632a551e247176bd 100644
+--- a/frontend/e2e/order-again.spec.js
++++ b/frontend/e2e/order-again.spec.js
+@@ -86,7 +86,7 @@ async function login(page, account) {
+   await expect(page.locator("#login-modal")).toHaveClass(/hidden/);
+ }
+ 
+-test("真实服务完成历史订单复购，提示涨价与售罄并进入原购物车结算流程", async ({ browser, request }) => {
++test("真实服务完成历史订单复购，提示涨价与售罄并进入原购物车结算流程", async ({ browser, request }, testInfo) => {
+   test.setTimeout(120_000);
+   const originalDishes = {};
+   const originalInventory = {};
+@@ -293,6 +293,9 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原
+     await expect(notOnSaleLine).toContainText("菜品已停售");
+     await expect(notOnSaleLine.locator("[data-again-qty]")).toHaveValue("0");
+     await expect(notOnSaleLine.locator("[data-again-qty]")).toBeDisabled();
++    await page.locator("#order-again-review").screenshot({
++      path: testInfo.outputPath("order-again-price-change.png")
++    });
+     const reorderPreviewTotal = normalDishPrice * reorderedNormalQuantity + changedPriceCents;
+     await expect(page.locator("#order-again-total-value")).toHaveText(`¥${(reorderPreviewTotal / 100).toFixed(2)}`);
+     expect(await readInventorySnapshot(request)).toEqual(inventoryBeforePreview);
+@@ -387,6 +390,40 @@ test("真实服务完成历史订单复购，提示涨价与售罄并进入原
+     )).json();
+     const unchangedSourceOrder = orderSnapshot(sourceAfterCheckoutResult.data);
+     expect(unchangedSourceOrder).toEqual(originalOrder);
++
++    for (const id of [normalDishId, changedPriceDishId]) {
++      const soldOut = await request.put(`${apiBase}/api/menu/inventory/${id}/sold-out`, {
++        headers: auth(merchantToken),
++        data: { soldOut: true, reason: `${reasonTag}-全部不可购` }
++      });
++      expect((await soldOut.json()).code).toBe(0);
++    }
++    await page.locator('[data-tab="orders"]').click();
++    await page.locator("#order-status").selectOption("ALL");
++    await page.locator("#order-filter-apply").click();
++    await expect(page.locator(`[aria-label="订单 ${sourceOrderId} 再来一单"]`)).toBeVisible();
++    const ordersBeforeUnavailablePreview = await readCustomerOrders(request, diner);
++    expect(ordersBeforeUnavailablePreview).toHaveLength(2);
++    const cartCountBeforeUnavailablePreview = await page.locator("#cart-count").innerText();
++    await page.locator(`[aria-label="订单 ${sourceOrderId} 再来一单"]`).click();
++    const unavailableReview = page.locator("#order-again-review");
++    await expect(unavailableReview).toContainText("本订单中的菜品目前均不可购买");
++    await expect(unavailableReview.locator("[data-again-back-menu]")).toBeVisible();
++    await expect(unavailableReview.locator("[data-again-confirm]")).toBeDisabled();
++    for (const id of dishIds) {
++      const unavailableQuantity = unavailableReview.locator(`[data-again-dish="${id}"] [data-again-qty]`);
++      await expect(unavailableQuantity).toHaveValue("0");
++      await expect(unavailableQuantity).toBeDisabled();
++    }
++    await unavailableReview.screenshot({
++      path: testInfo.outputPath("order-again-all-unavailable.png")
++    });
++    expect(await readCustomerOrders(request, diner)).toHaveLength(ordersBeforeUnavailablePreview.length);
++    await unavailableReview.locator("[data-again-back-menu]").click();
++    await expect(unavailableReview).toBeHidden();
++    await expect(page.locator('[data-tab="menu"]')).toHaveClass(/\bac\b/);
++    await expect(page.locator("#cart-count")).toHaveText(cartCountBeforeUnavailablePreview);
++    expect(await readCustomerOrders(request, diner)).toHaveLength(ordersBeforeUnavailablePreview.length);
+     expect(pageErrors, "用户页不应出现控制台错误、未捕获异常或 HTTP 5xx 响应").toEqual([]);
+ 
+     verificationReport = {
+diff --git a/frontend/reorder/index.js b/frontend/reorder/index.js
+index 1a2b38d66f27250d7a31ded608dc944797e36907..cce86092cf93cce6ceb12c6aa1302df12ad5d738 100644
+--- a/frontend/reorder/index.js
++++ b/frontend/reorder/index.js
+@@ -82,9 +82,9 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
+     const added = state.added.length ? `<div class="order-again-result success" id="order-again-added" role="status"><strong>已成功加入购物车</strong>${state.added.map(item => `<span>${escapeText(item.dishName)} × ${item.quantity}</span>`).join("")}</div>` : "";
+     const failed = state.failed.length ? `<div class="order-again-result warning" role="status"><strong>未能加入的菜品</strong>${state.failed.map(item => `<span>${escapeText(item.dishName)}：${escapeText(item.reason)}</span>`).join("")}</div>` : "";
+     const reviewNotice = state.review.reviewNotice ? `<p class="order-again-review-notice" role="status">${escapeText(state.review.reviewNotice)}</p>` : "";
+-    const hasSelectableItems = state.review.items.some(item => item.available === true && !item.removed && item.selectedQuantity > 0);
+-    const noSelectableItems = !hasSelectableItems;
+-    const unavailableNotice = noSelectableItems
++    const hasAvailableItems = state.review.items.some(item => item.available === true && item.stockLeft > 0);
++    const hasSelectedItems = state.review.items.some(item => item.available === true && !item.removed && item.selectedQuantity > 0);
++    const unavailableNotice = !hasAvailableItems
+       ? `<div class="order-again-result warning" role="status"><strong>本订单中的菜品目前均不可购买</strong><span>请返回菜单选择其他菜品。</span><button class="bt bt-o bt-sm" type="button" data-again-back-menu>返回菜单</button></div>`
+       : "";
+     root.innerHTML = `<div class="order-again-heading"><div><h3>再来一单 · 订单 #${Number(state.review.sourceOrderId)}</h3><p>按今天菜单价格核对。确认后只加入购物车，不会创建订单或支付。</p></div>
+@@ -93,7 +93,7 @@ export function createOrderAgain({ api, toast, hasUser, getCart, getMerchant, pr
+       <div class="order-again-lines" ${adding ? "inert" : ""}>${lines || '<p>这笔订单没有可复购的菜品。</p>'}</div>
+       <div class="order-again-total">按当前数量估算：<strong id="order-again-total-value">${money(total)}</strong></div>
+       ${added}${failed}${unavailableNotice}
+-      <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || noSelectableItems ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
++      <div class="order-again-actions"><button class="bt bt-p bt-sm" type="button" data-again-confirm ${adding || state.added.length || !hasSelectedItems ? "disabled" : ""}>${adding ? "正在加入购物车…" : "确认加入购物车"}</button></div>`;
+     root.classList.remove("hidden");
+   }
+ 
+diff --git a/frontend/tests/order-again.test.js b/frontend/tests/order-again.test.js
+index e229f754331704932e95b4eed150b1eca62cf468..6a501525510c6fa9318dd58699a5d6bdd3bb675b 100644
+--- a/frontend/tests/order-again.test.js
++++ b/frontend/tests/order-again.test.js
+@@ -164,6 +164,17 @@ describe("历史订单复购确认", () => {
+     expect(addCart).not.toHaveBeenCalled();
+   });
+ 
++  it("移除可购菜品后仍禁用确认，但不显示全部不可购提示", async () => {
++    const review = await openReview();
++    const removeButton = { dataset: { againRemove: "17" } };
++
++    review.listeners.click({ target: { closest: selector => selector === "[data-again-remove]" ? removeButton : null } });
++
++    expect(review.root.innerHTML).not.toContain("本订单中的菜品目前均不可购买");
++    expect(review.root.innerHTML).not.toContain("data-again-back-menu");
++    expect(review.root.innerHTML).toMatch(/data-again-confirm disabled>/);
++  });
++
+   it("较早的预览请求不会覆盖最新打开的订单", async () => {
+     const root = { classList: { add: vi.fn(), remove: vi.fn() }, scrollIntoView: vi.fn() };
+     vi.stubGlobal("document", { getElementById: () => root, addEventListener: vi.fn() });
+diff --git a/scripts/smoke_order_reorder.py b/scripts/smoke_order_reorder.py
+index 1cc25bb0c9759cbce46c9fbf4809295222b530a9..92238a3f3d338a142ae0e7b636fe6c97c56fce7d 100755
+--- a/scripts/smoke_order_reorder.py
++++ b/scripts/smoke_order_reorder.py
+@@ -7,6 +7,7 @@ import os
+ import re
+ import subprocess
+ import sys
++import tempfile
+ from pathlib import Path
+ 
+ 
+@@ -37,6 +38,23 @@ def validate_prerequisites() -> None:
+         raise RuntimeError("隔离服务启动器未配置按项目清理 Compose 环境，拒绝启动历史订单复购冒烟。")
+ 
+ 
++def prepare_output_dir(environment: dict[str, str]) -> Path:
++    configured_output = environment.get("SMOKE_OUTPUT_DIR")
++    if configured_output:
++        output_dir = Path(configured_output).expanduser()
++        if not output_dir.is_absolute():
++            output_dir = Path.cwd() / output_dir
++        output_dir.mkdir(parents=True, exist_ok=True)
++    else:
++        temp_root = Path(environment.get("TMPDIR") or tempfile.gettempdir()).expanduser()
++        temp_root.mkdir(parents=True, exist_ok=True)
++        output_dir = Path(tempfile.mkdtemp(prefix="order-reorder-smoke-", dir=temp_root))
++
++    output_dir = output_dir.resolve()
++    environment["SMOKE_OUTPUT_DIR"] = str(output_dir)
++    return output_dir
++
++
+ def run_smoke() -> int:
+     try:
+         validate_prerequisites()
+@@ -48,13 +66,16 @@ def run_smoke() -> int:
+     environment["SMOKE_E2E_GREP"] = "历史订单复购"
+     environment["SMOKE_VERIFY_DIETARY"] = "0"
+     environment["SMOKE_FORCE_BUILD"] = "1"
++    environment["SMOKE_SKIP_FRONTEND"] = "0"
+     environment["CI"] = "1"
++    output_dir = prepare_output_dir(environment)
+ 
+     if not environment.get("SMOKE_MAVEN_SETTINGS"):
+         default_settings = ROOT / ".smoke-settings.xml"
+         if default_settings.is_file():
+             environment["SMOKE_MAVEN_SETTINGS"] = str(default_settings)
+ 
++    print(f"Playwright 截图与报告输出目录：{output_dir}", flush=True)
+     print("正在启动隔离的真实服务环境，运行历史订单复购 Playwright 冒烟并在结束时清理本次 Compose 环境。", flush=True)
+     result = subprocess.run(["bash", str(LAUNCHER)], cwd=ROOT, env=environment, check=False)
+     return result.returncode
