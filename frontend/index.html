@@ -47,12 +47,7 @@
 
 <script type="module">
 import { initDemoControls } from "./common/demo.js";
-import { api } from "./common/api.js";
 initDemoControls();
-const mode = document.getElementById("demo-mode");
-api("/api/user/users/me").then(result => {
-  if (result.code !== 0) mode?.setAttribute("title", "未连接服务时，开启离线演示即可体验全流程");
-});
 </script>
 </body>
 </html>
