@@ -44,7 +44,7 @@
 
 ## 冷机快速验收 Java 后端
 
-在未准备过本项目的机器上运行前，安装 JDK 17、Maven 3.8+、Python 3、Bash、curl、OpenSSL、ripgrep（`rg`），以及 Docker Engine 或 Docker Desktop（含 Docker Compose v2），并确保当前用户可以访问已启动的 Docker。首次运行需要网络访问 Maven 仓库和容器镜像仓库，以下载依赖和镜像；无需安装 Node.js 或 Playwright。
+在未准备过本项目的机器上运行前，安装 JDK 17、Maven 3.8+、Python 3.10+、Bash、curl、OpenSSL、ripgrep（`rg`），以及 Docker Engine 或 Docker Desktop（含 Docker Compose v2），并确保当前用户可以访问已启动的 Docker。首次运行需要网络访问 Maven 仓库和容器镜像仓库，以下载依赖和镜像；无需安装 Node.js 或 Playwright。
 
 在仓库根目录复制并运行下面的命令，验收当前工作区的真实 Java 后端：
 
