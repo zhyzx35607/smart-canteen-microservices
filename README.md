@@ -258,13 +258,13 @@ curl "http://localhost:8082/daily/availability?merchantId=1&date=$(date +%F)&fro
 
 营业时间与临时暂停由商家窗口设置维护。临时暂停可填写恢复接单时间和说明；暂停期间服务端会拒绝新订单，前端保留购物车中的菜品并提示暂不能提交。暂停不会取消已成立订单，商家仍可按原订单流程处理。
 
-学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态；商家通过 `PUT` 同一路径保存配置。工作日请求体示例及验收步骤见 [`window-hours/`](window-hours/README.md)。本地服务逐步启动方式见[本地快速开始](#快速开始--本地开发)。如只需快速验证后端 HTTP API，可运行隔离的服务冒烟：
+学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态；商家通过 `PUT` 同一路径保存配置。工作日请求体示例及验收步骤见 [`window-hours/`](window-hours/README.md)。营业状态判断的关键边界是：空周计划必须返回 `UNCONFIGURED` 且不产生下次营业时间，已配置时段则按左闭右开区间判断；后端用注入的 `Asia/Shanghai` 时钟统一计算当前时刻，并由原有单元测试覆盖开门边界、时段间隙和暂停恢复。为避免仅靠模拟测试，本地验证还会启动真实菜单服务并通过 HTTP 检查这些状态。本地服务逐步启动方式见[本地快速开始](#快速开始--本地开发)。如需复现 CI 后端测试并验证真实 HTTP API，可运行：
 
 ```bash
-bash scripts/smoke-window-hours-api.sh
+bash scripts/smoke_canteen_ci_recovery.sh
 ```
 
-该脚本构建并启动菜单服务，使用独立 MySQL 和 Redis 验证未配置、保存与读取时段、临时暂停及恢复；需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3.9+，无需 Node.js 或 Playwright。
+该命令先执行与 CI 相同的 `mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`，再构建并启动当前工作区的菜单服务，使用隔离的 MySQL 和 Redis 通过 HTTP 验证未配置、开门前状态、开门时刻、临时暂停及到达预计恢复时间后的自动接单。冒烟服务使用 `smoke` 配置和 `--canteen.clock.fixed-at=日期时间` 固定 `Asia/Shanghai` 时钟；普通启动仍使用系统时钟。需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3.9+，无需 Node.js 或 Playwright；退出时会清理本次启动的容器、卷和临时文件。仅运行 `bash scripts/smoke-window-hours-api.sh` 可跳过 Maven 测试、单独验收真实 API。
 
 本地配置请求体使用 ISO 星期数字（周一为 1、周日为 7），每段时段各占一项。同一天可以配置午餐和晚餐等多个时段；完整的周一至周五午晚餐配置见 [`window-hours/工作日午晚餐配置.json`](window-hours/工作日午晚餐配置.json)。例如，下面为周一设置午餐和晚餐时段：
 

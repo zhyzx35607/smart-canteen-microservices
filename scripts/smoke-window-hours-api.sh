@@ -2,14 +2,39 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RUN_ID="$(date +%s)-$$"
-PROJECT="window-hours-api-smoke-${RUN_ID}"
-RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/window-hours-api-smoke.XXXXXX")"
-COMPOSE_FILE="$RUN_DIR/compose.yaml"
 SERVICE_PID=""
+SERVICE_LOG=""
 
 MYSQL_IMAGE="${WINDOW_HOURS_MYSQL_IMAGE:-mysql:8.0}"
 REDIS_IMAGE="${WINDOW_HOURS_REDIS_IMAGE:-redis:7-alpine}"
+
+image_exists() {
+  docker image inspect "$1" >/dev/null 2>&1
+}
+
+local_image_id() {
+  docker image ls --no-trunc --format '{{.ID}}' "$1" | head -1
+}
+
+resolve_image() {
+  local override="$1" preferred="$2" fallback_repository="${3:-}" fallback
+  if [[ -n "$override" ]]; then
+    printf '%s' "$override"
+    return
+  fi
+  if image_exists "$preferred"; then
+    printf '%s' "$preferred"
+    return
+  fi
+  if [[ -n "$fallback_repository" ]]; then
+    fallback="$(local_image_id "$fallback_repository")"
+    if [[ -n "$fallback" ]]; then
+      printf '%s' "$fallback"
+      return
+    fi
+  fi
+  printf '%s' "$preferred"
+}
 
 for command in curl docker java mvn openssl python3; do
   if ! command -v "$command" >/dev/null 2>&1; then
@@ -21,6 +46,12 @@ if ! docker compose version >/dev/null 2>&1; then
   echo '需要 Docker Compose v2。' >&2
   exit 1
 fi
+MYSQL_IMAGE="$(resolve_image "${WINDOW_HOURS_MYSQL_IMAGE:-}" mysql:8.0 mariadb)"
+REDIS_IMAGE="$(resolve_image "${WINDOW_HOURS_REDIS_IMAGE:-}" redis:7-alpine public.ecr.aws/docker/library/redis)"
+RUN_ID="$(date +%s)-$$"
+PROJECT="window-hours-api-smoke-${RUN_ID}"
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/window-hours-api-smoke.XXXXXX")"
+COMPOSE_FILE="$RUN_DIR/compose.yaml"
 MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(openssl rand -hex 24)}"
 JWT_SECRET="${JWT_SECRET:-$(openssl rand -base64 48 | tr -d '\n')}"
 INTERNAL_TOKEN="${INTERNAL_TOKEN:-$(openssl rand -hex 32)}"
@@ -76,7 +107,7 @@ cleanup() {
     wait "$SERVICE_PID" 2>/dev/null || true
   fi
   if [[ "$status" != 0 ]]; then
-    [[ -f "$RUN_DIR/canteen-menu.log" ]] && tail -80 "$RUN_DIR/canteen-menu.log" >&2 || true
+    [[ -n "$SERVICE_LOG" && -f "$SERVICE_LOG" ]] && tail -80 "$SERVICE_LOG" >&2 || true
     docker compose -p "$PROJECT" -f "$COMPOSE_FILE" logs --tail 40 mysql redis >&2 || true
   fi
   if docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null; then
@@ -116,11 +147,40 @@ wait_for_url() {
   return 1
 }
 
+stop_menu_service() {
+  if [[ -n "$SERVICE_PID" ]]; then
+    kill "$SERVICE_PID" 2>/dev/null || true
+    wait "$SERVICE_PID" 2>/dev/null || true
+    SERVICE_PID=""
+  fi
+}
+
+start_menu_service() {
+  local fixed_at="$1" logfile="$2"
+  stop_menu_service
+  SERVICE_LOG="$logfile"
+  env \
+    SERVER_ADDRESS=127.0.0.1 \
+    SERVER_PORT="$MENU_PORT" \
+    SPRING_PROFILES_ACTIVE=smoke \
+    MYSQL_HOST=127.0.0.1 MYSQL_PORT="$MYSQL_PORT" MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_PASSWORD" \
+    REDIS_HOST=127.0.0.1 REDIS_PORT="$REDIS_PORT" \
+    JWT_SECRET="$JWT_SECRET" INTERNAL_TOKEN="$INTERNAL_TOKEN" \
+    SPRING_CLOUD_NACOS_CONFIG_ENABLED=false \
+    SPRING_CLOUD_NACOS_DISCOVERY_ENABLED=false \
+    SPRING_CLOUD_NACOS_CONFIG_IMPORT_CHECK_ENABLED=false \
+    java -Xms64m -Xmx256m -Djava.io.tmpdir="$RUN_DIR/java-tmp" \
+      -Dcsp.sentinel.log.dir="$RUN_DIR/sentinel-logs" -jar "$MENU_JAR" \
+      --canteen.clock.fixed-at="$fixed_at" >"$logfile" 2>&1 &
+  SERVICE_PID="$!"
+  wait_for_url "$MENU_URL/actuator/health" '菜单服务' "$logfile" 360
+}
+
 cat > "$RUN_DIR/assert_window_hours.py" <<'PY'
 import json
 import sys
 
-mode, expected_day, expected_open, expected_close, expected_resume = sys.argv[1:]
+mode, expected_day, expected_open, expected_close, expected_resume, expected_next_open = sys.argv[1:]
 body = json.load(sys.stdin)
 assert body.get("code") == 0, body
 data = body.get("data")
@@ -144,9 +204,16 @@ else:
     assert data["weeklyPeriods"] == expected_weekly, data
     assert data["todayPeriods"] == expected_today, data
 
-    if mode in ("open", "resumed"):
+    if mode == "closed":
+        assert data["status"] == "CLOSED", data
+        assert data["acceptingOrders"] is False, data
+        assert data["nextOpenAt"] == expected_next_open, data
+        assert data["resumeAt"] is None, data
+        assert data["pauseReason"] is None, data
+    elif mode in ("open", "resumed"):
         assert data["status"] == "OPEN", data
         assert data["acceptingOrders"] is True, data
+        assert data["nextOpenAt"] is None, data
         assert data["resumeAt"] is None, data
         assert data["pauseReason"] is None, data
     elif mode == "paused":
@@ -154,44 +221,9 @@ else:
         assert data["acceptingOrders"] is False, data
         assert data["resumeAt"] == expected_resume, data
         assert data["pauseReason"] == "window-hours API smoke test", data
+        assert data["nextOpenAt"] == expected_next_open, data
     else:
         raise AssertionError(f"unknown assertion mode: {mode}")
-PY
-
-cat > "$RUN_DIR/make_payloads.py" <<'PY'
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-import json
-import sys
-
-output_dir = sys.argv[1]
-now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(microsecond=0)
-minute = now.hour * 60 + now.minute
-open_minute = max(0, minute - 5)
-close_minute = minute + 15
-if close_minute >= 24 * 60:
-    close_time = "23:59:59"
-else:
-    close_time = f"{close_minute // 60:02d}:{close_minute % 60:02d}:00"
-open_time = f"{open_minute // 60:02d}:{open_minute % 60:02d}:00"
-resume_at = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")
-periods = [{
-    "dayOfWeek": now.isoweekday(),
-    "openTime": open_time,
-    "closeTime": close_time,
-}]
-
-with open(f"{output_dir}/open.json", "w", encoding="utf-8") as payload:
-    json.dump({"weeklyPeriods": periods, "paused": False, "resumeAt": None, "pauseReason": None}, payload)
-with open(f"{output_dir}/paused.json", "w", encoding="utf-8") as payload:
-    json.dump({
-        "weeklyPeriods": periods,
-        "paused": True,
-        "resumeAt": resume_at,
-        "pauseReason": "window-hours API smoke test",
-    }, payload)
-with open(f"{output_dir}/expectations", "w", encoding="utf-8") as output:
-    output.write(f"{now.isoweekday()}\t{open_time}\t{close_time}\t{resume_at}\n")
 PY
 
 echo "正在启动隔离的 MySQL、Redis 和真实菜单服务。"
@@ -215,25 +247,23 @@ echo '正在构建当前工作区的菜单服务。'
   -Dmaven.repo.local="$MAVEN_REPO" -DskipTests package -pl canteen-menu -am)
 
 MENU_JAR="$ROOT/canteen-backend/canteen-menu/target/canteen-menu-1.0.0.jar"
-env \
-  SERVER_PORT="$MENU_PORT" \
-  MYSQL_HOST=127.0.0.1 MYSQL_PORT="$MYSQL_PORT" MYSQL_USER=root MYSQL_PASSWORD="$MYSQL_PASSWORD" \
-  REDIS_HOST=127.0.0.1 REDIS_PORT="$REDIS_PORT" \
-  JWT_SECRET="$JWT_SECRET" INTERNAL_TOKEN="$INTERNAL_TOKEN" \
-  SPRING_CLOUD_NACOS_CONFIG_ENABLED=false \
-  SPRING_CLOUD_NACOS_DISCOVERY_ENABLED=false \
-  SPRING_CLOUD_NACOS_CONFIG_IMPORT_CHECK_ENABLED=false \
-  java -Xms64m -Xmx256m -Djava.io.tmpdir="$RUN_DIR/java-tmp" \
-    -Dcsp.sentinel.log.dir="$RUN_DIR/sentinel-logs" -jar "$MENU_JAR" >"$RUN_DIR/canteen-menu.log" 2>&1 &
-SERVICE_PID="$!"
-wait_for_url "$MENU_URL/actuator/health" '菜单服务' "$RUN_DIR/canteen-menu.log" 360
+EXPECTED_DAY=2
+EXPECTED_OPEN=11:00:00
+EXPECTED_CLOSE=13:00:00
+EXPECTED_RESUME=2026-12-08T11:30:00
 
-read -r EXPECTED_DAY EXPECTED_OPEN EXPECTED_CLOSE EXPECTED_RESUME \
-  < <(python3 "$RUN_DIR/make_payloads.py" "$RUN_DIR" && cat "$RUN_DIR/expectations")
+cat > "$RUN_DIR/open.json" <<'JSON'
+{"weeklyPeriods":[{"dayOfWeek":2,"openTime":"11:00","closeTime":"13:00"}],"paused":false,"resumeAt":null,"pauseReason":null}
+JSON
+cat > "$RUN_DIR/paused.json" <<'JSON'
+{"weeklyPeriods":[{"dayOfWeek":2,"openTime":"11:00","closeTime":"13:00"}],"paused":true,"resumeAt":"2026-12-08T11:30:00","pauseReason":"window-hours API smoke test"}
+JSON
+
+start_menu_service 2026-12-08T10:59:00 "$RUN_DIR/canteen-menu-before-open.log"
 
 request_url="$MENU_URL/merchants/1/window-hours"
 curl -fsS "$request_url" > "$RUN_DIR/unconfigured.json"
-python3 "$RUN_DIR/assert_window_hours.py" unconfigured 0 '' '' '' < "$RUN_DIR/unconfigured.json"
+python3 "$RUN_DIR/assert_window_hours.py" unconfigured 0 '' '' '' '' < "$RUN_DIR/unconfigured.json"
 echo '未配置窗口状态通过。'
 
 put_window_hours() {
@@ -246,23 +276,30 @@ put_window_hours() {
 }
 
 put_window_hours "$RUN_DIR/open.json" "$RUN_DIR/open.json.response"
-python3 "$RUN_DIR/assert_window_hours.py" open "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' \
+python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.json.response"
 curl -fsS "$request_url" > "$RUN_DIR/open.get.json"
-python3 "$RUN_DIR/assert_window_hours.py" open "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' \
+python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.get.json"
-echo '保存与读取营业时段通过。'
+echo '关闭时段、下一营业时间及配置读取通过。'
+
+start_menu_service 2026-12-08T11:00:00 "$RUN_DIR/canteen-menu-open.log"
+curl -fsS "$request_url" > "$RUN_DIR/open-at-start.json"
+python3 "$RUN_DIR/assert_window_hours.py" open "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
+  < "$RUN_DIR/open-at-start.json"
+echo '可控时钟到达开门时刻后接单通过。'
 
 put_window_hours "$RUN_DIR/paused.json" "$RUN_DIR/paused.json.response"
-python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" \
+python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" "$EXPECTED_RESUME" \
   < "$RUN_DIR/paused.json.response"
 curl -fsS "$request_url" > "$RUN_DIR/paused.get.json"
-python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" \
+python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" "$EXPECTED_RESUME" \
   < "$RUN_DIR/paused.get.json"
 echo '临时暂停响应与持久化状态通过。'
 
-put_window_hours "$RUN_DIR/open.json" "$RUN_DIR/resumed.json"
-python3 "$RUN_DIR/assert_window_hours.py" resumed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' \
+start_menu_service "$EXPECTED_RESUME" "$RUN_DIR/canteen-menu-resumed.log"
+curl -fsS "$request_url" > "$RUN_DIR/resumed.json"
+python3 "$RUN_DIR/assert_window_hours.py" resumed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
   < "$RUN_DIR/resumed.json"
-echo '恢复接单通过。'
+echo '可控时钟到达恢复时刻后自动接单通过。'
 echo '窗口营业时间 HTTP 冒烟验收通过。'
