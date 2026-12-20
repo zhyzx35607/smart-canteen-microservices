@@ -102,10 +102,7 @@ EOF
 cleanup() {
   local status=$? teardown_status=0
   trap - EXIT INT TERM
-  if [[ -n "$SERVICE_PID" ]]; then
-    kill "$SERVICE_PID" 2>/dev/null || true
-    wait "$SERVICE_PID" 2>/dev/null || true
-  fi
+  stop_menu_service
   if [[ "$status" != 0 ]]; then
     [[ -n "$SERVICE_LOG" && -f "$SERVICE_LOG" ]] && tail -80 "$SERVICE_LOG" >&2 || true
     docker compose -p "$PROJECT" -f "$COMPOSE_FILE" logs --tail 40 mysql redis >&2 || true
@@ -129,10 +126,10 @@ trap 'exit 143' TERM
 mkdir -p "$RUN_DIR/java-tmp"
 
 wait_for_url() {
-  local url="$1" label="$2" logfile="$3" max_attempts="${4:-120}" attempt
+  local url="$1" label="$2" logfile="$3" max_attempts="${4:-120}" attempt response
   for attempt in $(seq 1 "$max_attempts"); do
-    if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
-      printf '%s 已就绪\n' "$label"
+    if response="$(curl -fsS --max-time 2 "$url" 2>/dev/null)"; then
+      printf '%s 已就绪，健康接口响应：%s\n' "$label" "$response"
       return 0
     fi
     if [[ -n "$SERVICE_PID" ]] && ! kill -0 "$SERVICE_PID" 2>/dev/null; then
@@ -149,10 +146,19 @@ wait_for_url() {
 
 stop_menu_service() {
   if [[ -n "$SERVICE_PID" ]]; then
-    kill "$SERVICE_PID" 2>/dev/null || true
-    wait "$SERVICE_PID" 2>/dev/null || true
+    local stopped_pid="$SERVICE_PID" process_status=0
+    kill "$stopped_pid" 2>/dev/null || true
+    wait "$stopped_pid" 2>/dev/null || process_status=$?
+    printf '菜单服务进程 %s 已停止，wait 退出码为 %s。\n' "$stopped_pid" "$process_status"
     SERVICE_PID=""
   fi
+}
+
+show_response() {
+  local label="$1" response_file="$2"
+  printf '%s 响应：' "$label"
+  cat "$response_file"
+  printf '\n'
 }
 
 start_menu_service() {
@@ -226,6 +232,25 @@ else:
         raise AssertionError(f"unknown assertion mode: {mode}")
 PY
 
+cat > "$RUN_DIR/assert_dishes.py" <<'PY'
+import json
+import sys
+
+body = json.load(sys.stdin)
+assert body.get("code") == 0, body
+page = body.get("data")
+assert page and page.get("total", 0) >= 1, body
+dishes = page.get("records")
+assert isinstance(dishes, list), body
+assert any(
+    dish.get("id") == 1
+    and dish.get("merchantId") == 1
+    and dish.get("name") == "麻婆豆腐"
+    and dish.get("onShelf") == 1
+    for dish in dishes
+), body
+PY
+
 echo "正在启动隔离的 MySQL、Redis 和真实菜单服务。"
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql redis
 MYSQL_CLIENT=mysql
@@ -252,7 +277,7 @@ done
 
 echo '正在构建当前工作区的菜单服务。'
 (cd "$ROOT/canteen-backend" && mvn --batch-mode --no-transfer-progress \
-  -Dmaven.repo.local="$MAVEN_REPO" -DskipTests package -pl canteen-menu -am)
+  -Dmaven.repo.local="$MAVEN_REPO" package -pl canteen-menu -am)
 
 MENU_JAR="$ROOT/canteen-backend/canteen-menu/target/canteen-menu-1.0.0.jar"
 EXPECTED_DAY=2
@@ -272,7 +297,11 @@ start_menu_service 2026-12-08T10:59:00 "$RUN_DIR/canteen-menu-before-open.log"
 request_url="$MENU_URL/merchants/1/window-hours"
 curl -fsS "$request_url" > "$RUN_DIR/unconfigured.json"
 python3 "$RUN_DIR/assert_window_hours.py" unconfigured 0 '' '' '' '' < "$RUN_DIR/unconfigured.json"
-echo '未配置窗口状态通过。'
+show_response '未配置窗口状态' "$RUN_DIR/unconfigured.json"
+
+curl -fsS "$MENU_URL/dishes?merchantId=1&onShelf=1&page=1&size=20" > "$RUN_DIR/dishes.json"
+python3 "$RUN_DIR/assert_dishes.py" < "$RUN_DIR/dishes.json"
+show_response '已上架菜品查询' "$RUN_DIR/dishes.json"
 
 put_window_hours() {
   local payload="$1" output="$2"
@@ -286,28 +315,30 @@ put_window_hours() {
 put_window_hours "$RUN_DIR/open.json" "$RUN_DIR/open.json.response"
 python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.json.response"
+show_response '营业时段写入' "$RUN_DIR/open.json.response"
 curl -fsS "$request_url" > "$RUN_DIR/open.get.json"
 python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.get.json"
-echo '关闭时段、下一营业时间及配置读取通过。'
+show_response '闭店状态及配置读取' "$RUN_DIR/open.get.json"
 
 start_menu_service 2026-12-08T11:00:00 "$RUN_DIR/canteen-menu-open.log"
 curl -fsS "$request_url" > "$RUN_DIR/open-at-start.json"
 python3 "$RUN_DIR/assert_window_hours.py" open "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
   < "$RUN_DIR/open-at-start.json"
-echo '可控时钟到达开门时刻后接单通过。'
+show_response '开门时段接单状态' "$RUN_DIR/open-at-start.json"
 
 put_window_hours "$RUN_DIR/paused.json" "$RUN_DIR/paused.json.response"
 python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" "$EXPECTED_RESUME" \
   < "$RUN_DIR/paused.json.response"
+show_response '临时暂停写入' "$RUN_DIR/paused.json.response"
 curl -fsS "$request_url" > "$RUN_DIR/paused.get.json"
 python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" "$EXPECTED_RESUME" \
   < "$RUN_DIR/paused.get.json"
-echo '临时暂停响应与持久化状态通过。'
+show_response '临时暂停持久化状态' "$RUN_DIR/paused.get.json"
 
 start_menu_service "$EXPECTED_RESUME" "$RUN_DIR/canteen-menu-resumed.log"
 curl -fsS "$request_url" > "$RUN_DIR/resumed.json"
 python3 "$RUN_DIR/assert_window_hours.py" resumed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
   < "$RUN_DIR/resumed.json"
-echo '可控时钟到达恢复时刻后自动接单通过。'
+show_response '自动恢复接单状态' "$RUN_DIR/resumed.json"
 echo '窗口营业时间 HTTP 冒烟验收通过。'

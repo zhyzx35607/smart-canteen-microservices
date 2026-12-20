@@ -1039,6 +1039,28 @@ npm run build
 VITE_DEMO_DEFAULT=true npm run build
 ```
 
+### 窗口营业时间 API 与 CI 故障复验
+
+从仓库根目录运行下列命令，可先执行 CI 后端测试，再启动真实菜单服务，通过 HTTP 验证健康状态、窗口营业时段查询、写入与读取、暂停和自动恢复，以及隔离数据库中的已上架菜品查询：
+
+```bash
+bash scripts/smoke_canteen_ci_recovery.sh
+```
+
+该脚本使用单独的 MySQL、Redis Compose 项目和随机本地端口，服务及测试数据不会写入手动启动的本地开发环境。结束时会停止 Java 进程并删除本次容器、网络和数据卷。只运行 HTTP 验收时可执行 `bash scripts/smoke-window-hours-api.sh`。两条命令均需 JDK 17、Maven、Docker Compose、curl、Python 3 和 OpenSSL。
+
+排查 GitHub Actions 失败时，先记录本地提交 SHA，并确认运行记录的 `headSha` 与目标提交一致，再查看该运行的失败日志和分支保护必需检查：
+
+```bash
+HEAD_SHA="$(git rev-parse HEAD)"
+gh run list --commit "$HEAD_SHA" --json databaseId,headSha,name,status,conclusion,url
+gh run view RUN_ID --json headSha,status,conclusion,url
+gh run view RUN_ID --log-failed
+gh api repos/zhyzx35607/smart-canteen-microservices/branches/main/protection/required_status_checks
+```
+
+记录日志中第一个导致步骤失败的 Maven、测试、构建或服务异常及其上下文，不要用后续汇总错误替代根因。此前 `568579c` 的营业时段修复补充了无周时段配置时的 `UNCONFIGURED` 状态，并在服务测试中显式使用固定 `Clock` 验证边界时刻。菜单服务的固定时钟 Spring 配置仅由 `smoke` profile 启用，CI 默认运行 `mvn test` 时不启用该 profile。因此，仅凭此次任务名称或本地测试结果不能判断当前远端失败是否由该修复造成，需依据失败运行的 `headSha` 与首个有效异常核对。
+
 ### 测试文件明细
 
 | 模块 | 测试类 | 用例数 | 类型 | 覆盖内容 |
