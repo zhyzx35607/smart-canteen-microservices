@@ -165,6 +165,8 @@ start_menu_service() {
   local fixed_at="$1" logfile="$2"
   stop_menu_service
   SERVICE_LOG="$logfile"
+  printf '菜单服务启动命令（密码和令牌已脱敏）：env SERVER_ADDRESS=127.0.0.1 SERVER_PORT=%s SPRING_PROFILES_ACTIVE=smoke MYSQL_HOST=127.0.0.1 MYSQL_PORT=%s MYSQL_USER=root MYSQL_PASSWORD=<redacted> REDIS_HOST=127.0.0.1 REDIS_PORT=%s JWT_SECRET=<redacted> INTERNAL_TOKEN=<redacted> SPRING_CLOUD_NACOS_CONFIG_ENABLED=false SPRING_CLOUD_NACOS_DISCOVERY_ENABLED=false SPRING_CLOUD_NACOS_CONFIG_IMPORT_CHECK_ENABLED=false java -Xms64m -Xmx256m -Djava.io.tmpdir=%s -Dcsp.sentinel.log.dir=%s -jar %s --canteen.clock.fixed-at=%s >%s 2>&1 &\n' \
+    "$MENU_PORT" "$MYSQL_PORT" "$REDIS_PORT" "$RUN_DIR/java-tmp" "$RUN_DIR/sentinel-logs" "$MENU_JAR" "$fixed_at" "$logfile"
   env \
     SERVER_ADDRESS=127.0.0.1 \
     SERVER_PORT="$MENU_PORT" \

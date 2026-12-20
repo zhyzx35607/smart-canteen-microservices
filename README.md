@@ -1047,7 +1047,7 @@ VITE_DEMO_DEFAULT=true npm run build
 bash scripts/smoke_canteen_ci_recovery.sh
 ```
 
-该脚本使用单独的 MySQL、Redis Compose 项目和随机本地端口，服务及测试数据不会写入手动启动的本地开发环境。结束时会停止 Java 进程并删除本次容器、网络和数据卷。只运行 HTTP 验收时可执行 `bash scripts/smoke-window-hours-api.sh`。两条命令均需 JDK 17、Maven、Docker Compose、curl、Python 3 和 OpenSSL。
+两份脚本职责不同且都需要保留：`scripts/smoke_canteen_ci_recovery.sh` 只负责复用 `.github/workflows/ci.yml` 的后端 Maven 原命令，并在同一条命令中串联真实 HTTP 验收；`scripts/smoke-window-hours-api.sh` 负责隔离 MySQL/Redis、构建并启动真实菜单 Java 服务、打印脱敏后的启动命令和健康响应，以及断言窗口状态和已有已上架菜品响应。后者不是另一套业务实现，而是为 CI 单元测试之外提供可复核的真实运行证据。冒烟服务使用单独的 Compose 项目和随机本地端口，服务及测试数据不会写入手动启动的本地开发环境；结束时会停止 Java 进程并删除本次容器、网络和数据卷。只运行 HTTP 验收时可执行 `bash scripts/smoke-window-hours-api.sh`。两条命令均需 JDK 17、Maven、Docker Compose、curl、Python 3 和 OpenSSL。
 
 排查 GitHub Actions 失败时，先记录本地提交 SHA，并确认运行记录的 `headSha` 与目标提交一致，再查看该运行的失败日志和分支保护必需检查：
 
