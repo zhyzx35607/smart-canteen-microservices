@@ -44,21 +44,21 @@
 
 ## 冷机快速验收 Java 后端
 
-从未准备过本项目的机器，需要安装 JDK 17、Maven 3.8+、Python 3，以及 Docker Engine 或 Docker Desktop 和 Docker Compose v2，并确保 Docker 已启动。首次运行需要联网下载 Maven 依赖和缺失的容器镜像，耗时取决于网络与本机缓存。
+在未准备过本项目的机器上运行前，安装 JDK 17、Maven 3.8+、Python 3、Bash、curl、OpenSSL、ripgrep（`rg`），以及 Docker Engine 或 Docker Desktop（含 Docker Compose v2），并确保当前用户可以访问已启动的 Docker。首次运行需要网络访问 Maven 仓库和容器镜像仓库，以下载依赖和镜像；无需安装 Node.js 或 Playwright。
 
-在仓库根目录执行真实 Java 后端验收：
+在仓库根目录复制并运行下面的命令，验收当前工作区的真实 Java 后端：
 
 ```bash
 python3 scripts/smoke_canteen_java_backend.py
 ```
 
-该入口使用当前工作区源码构建并启动菜单、用户、订单和网关四个 Java 服务，以隔离的临时数据、随机本地端口和配置运行，通过真实 HTTP 请求读取菜单、提交订单并查询校验结果。它不使用离线模拟数据，也不要求启动前端或安装 Node.js、Playwright。
+该入口调用 `scripts/smoke-dietary-menu.sh`，从当前工作区源码打包并启动用户、菜单、订单、取餐和网关 5 个 Java 服务，自动准备独立的 Nacos、MySQL、Redis 和 RocketMQ，使用临时 Compose 项目、随机本地端口和隔离数据库，无需预先手工启动开发栈。检查通过真实 HTTP API 注册用户、读取今日菜单及可用取餐时段、创建订单，并核对订单详情中的菜品、数量、价格和总额；不依赖浏览器或离线模拟数据。
 
-结束时脚本会停止本次启动的 Java 进程，并清理本次创建的临时容器、数据卷和配置；隔离验收数据不会写入手动启动的本地开发数据库。
+退出时，启动器停止本次启动的 Java 进程，并按本次 Compose 项目执行 `docker compose down -v --remove-orphans` 清理容器和数据卷；清理成功后删除临时运行目录，失败则保留临时配置并打印重试命令。本次验收不复用手动启动的开发数据库。需要保留服务进行真实前后端联调时，请按[本地快速开始](#快速开始--本地开发)依次启动基础设施、发布 Nacos 配置、编译并启动 Java 服务及前端。
 
-既有 `bash scripts/smoke_canteen_ci_recovery.sh` 仍用于后端 Maven 测试与窗口营业时间 API 冒烟，不包含真实下单链路。前端离线演示及基于模拟数据的离线回归也不能代替本节的 Java 后端验收。
+前端首页和用户端的「开启离线演示」模式只使用浏览器中的模拟数据，不会调用或验证 Java 服务。真实前后端联调时应退出离线演示，并让前端连接 Java 网关；默认网关地址为 `http://localhost:8080`。
 
-完整本地联调步骤见[快速开始](#快速开始--本地开发)。前端默认连接 `http://localhost:8080` 的 Java 网关；使用前端联调真实后端前，请退出离线演示。
+`bash scripts/smoke_canteen_ci_recovery.sh` 是另一项检查：运行后端 Maven 测试并执行窗口营业时间 API 冒烟，不包含本节的真实下单链路。离线演示和该检查均不能代替本节的 Java 后端验收。
 
 ## 一键验收历史订单复购
 

@@ -321,8 +321,13 @@ if [[ -n "${SMOKE_API_CHECK_SCRIPT:-}" ]]; then
     exit 1
   fi
   echo "正在对隔离网关执行真实 API 检查。"
-  SMOKE_ALLERGEN_API_ONLY=1 MENU_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT" \
-    bash "$SMOKE_API_CHECK_SCRIPT"
+  if [[ "$SMOKE_API_CHECK_SCRIPT" == *.py ]]; then
+    SMOKE_ALLERGEN_API_ONLY=1 MENU_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT" \
+      python3 "$SMOKE_API_CHECK_SCRIPT" --check
+  else
+    SMOKE_ALLERGEN_API_ONLY=1 MENU_API_BASE_URL="http://127.0.0.1:$GATEWAY_PORT" \
+      bash "$SMOKE_API_CHECK_SCRIPT"
+  fi
 fi
 
 if [[ "${SMOKE_SKIP_FRONTEND:-0}" != 1 ]]; then
