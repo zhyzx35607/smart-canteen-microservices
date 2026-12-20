@@ -228,8 +228,16 @@ PY
 
 echo "正在启动隔离的 MySQL、Redis 和真实菜单服务。"
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql redis
+MYSQL_CLIENT=mysql
+if ! docker exec "$MYSQL_CONTAINER" sh -c 'command -v mysql >/dev/null 2>&1'; then
+  MYSQL_CLIENT=mariadb
+fi
+if ! docker exec "$MYSQL_CONTAINER" sh -c 'command -v mariadb >/dev/null 2>&1' && [[ "$MYSQL_CLIENT" == mariadb ]]; then
+  echo '数据库镜像中缺少 mysql/mariadb 客户端。' >&2
+  exit 1
+fi
 for attempt in $(seq 1 120); do
-  merchant_count="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" mysql -uroot -N -B -e \
+  merchant_count="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" "$MYSQL_CLIENT" -uroot -N -B -e \
     "SELECT COUNT(*) FROM canteen_menu.merchant WHERE id=1;" 2>/dev/null || true)"
   if [[ "$merchant_count" == 1 ]]; then
     break

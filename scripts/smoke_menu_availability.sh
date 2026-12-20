@@ -146,7 +146,7 @@ cat >> "$COMPOSE_FILE" <<EOF
       - "${ROOT}/canteen-backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro"
     command: --default-time-zone=+08:00 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=192M --performance-schema=OFF
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent"]
+      test: ["CMD-SHELL", "if command -v mysqladmin >/dev/null 2>&1; then mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent; else mariadb-admin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent; fi"]
       interval: 3s
       timeout: 3s
       retries: 60
@@ -262,22 +262,30 @@ if [[ "$NACOS_ENABLED" == true ]]; then
 else
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql redis
 fi
+MYSQL_CLIENT=mysql
+if ! docker exec "$MYSQL_CONTAINER" sh -c 'command -v mysql >/dev/null 2>&1'; then
+  MYSQL_CLIENT=mariadb
+fi
+if ! docker exec "$MYSQL_CONTAINER" sh -c 'command -v mariadb >/dev/null 2>&1' && [[ "$MYSQL_CLIENT" == mariadb ]]; then
+  echo '数据库镜像中缺少 mysql/mariadb 客户端。' >&2
+  exit 1
+fi
 for attempt in $(seq 1 120); do
-  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" mysql -uroot -N -B -e \
+  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" "$MYSQL_CLIENT" -uroot -N -B -e \
     "SELECT COUNT(*) FROM canteen_menu.daily_menu WHERE merchant_id=1;" \
     2>/dev/null | rg -q '^[1-9][0-9]*$'; then
     break
   fi
   sleep 2
 done
-SEED_ROW="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" mysql -uroot -N -B -e \
-  "SELECT CONCAT(DATE_FORMAT(biz_date, '%Y-%m-%d'), CHAR(9), TIME_FORMAT(sell_start, '%H:%i:%s'), CHAR(9), TIME_FORMAT(sell_end, '%H:%i:%s')) FROM canteen_menu.daily_menu WHERE merchant_id=1 ORDER BY biz_date DESC LIMIT 1;")"
+SEED_ROW="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" "$MYSQL_CLIENT" -uroot -N -B -e \
+  "SELECT CONCAT_WS('|', DATE_FORMAT(biz_date, '%Y-%m-%d'), TIME_FORMAT(sell_start, '%H:%i:%s'), TIME_FORMAT(sell_end, '%H:%i:%s')) FROM canteen_menu.daily_menu WHERE merchant_id=1 ORDER BY biz_date DESC LIMIT 1;")"
 if [[ -z "$SEED_ROW" ]]; then
   echo "等待 MySQL 初始化演示菜单失败。" >&2
   docker logs --tail 80 "$MYSQL_CONTAINER" >&2 || true
   exit 1
 fi
-IFS=$'\t' read -r MENU_DATE SELL_START SELL_END <<< "$SEED_ROW"
+IFS='|' read -r MENU_DATE SELL_START SELL_END <<< "$SEED_ROW"
 read -r NO_MENU_DATE INNER_FROM INNER_UNTIL OUTSIDE_UNTIL < <(python3 - "$MENU_DATE" "$SELL_START" "$SELL_END" <<'PY'
 from datetime import date, datetime, time, timedelta
 import sys
