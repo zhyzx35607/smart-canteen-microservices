@@ -314,6 +314,14 @@ npx playwright show-trace "$TRACE"
 
 启动现有 Java 服务和前端的本地步骤见[本地快速开始](#快速开始--本地开发)。顾客下单到窗口核销的浏览器操作，以及本地厨房账号准备方式，见[预约点餐与取餐码演示](meal-preorder/README.md)。
 
+需要只验收顾客注册、登录、读取今日菜单与取餐时段、创建订单并核对订单详情时，可运行 API 冒烟：
+
+```bash
+python3 scripts/smoke_canteen_order_recovery.py
+```
+
+默认模式通过 `scripts/smoke-dietary-menu.sh` 启动隔离的 MySQL、Redis、Nacos、RocketMQ 和五个 Java 服务，不启动前端；需要 Docker Compose、JDK 17、Maven、Python 3、OpenSSL 和 curl。Maven 本地仓库默认位于 `${TMPDIR:-/tmp}/canteen-order-recovery-maven-cache`，跨运行保留并复用；如设置 `SMOKE_MAVEN_REPO`，其路径必须仍在 `TMPDIR` 下。也可用 `--check-only --base-url http://localhost:8080` 检查已运行的服务，此模式只需要 Python 3 和可访问的真实 API，但会在该服务中注册临时顾客并创建一笔真实的 `CREATED` 订单，不会自动删除账号或订单，请只对可丢弃的本地/测试环境运行。默认证据 JSON 写入系统临时目录，记录执行 Git HEAD 和脱敏检查结果；隔离启动失败时会另存脱敏启动日志，临时 Compose 配置不作为日志保留。
+
 ### 取餐叫号与取餐大屏
 
 订单仍由订单服务统一管理。学生在「我的订单」查看订单状态、取餐窗口和取餐码；商家在「订单管理」按当前窗口筛选订单，依次开始制作、标记为可取、叫下一位并核销取餐码。访问首页的「食堂大屏」入口后可选 C01、C02 或 C03 窗口，屏幕自动更新当前叫号和等待中的取餐码，不展示顾客姓名、手机号或菜品详情。已取餐和已取消订单不会留在待取叫号列表中。
@@ -1012,6 +1020,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
 | 历史订单复购真实服务冒烟 | 隔离启动真实服务和浏览器，验证价格变化、售罄、下架和不在当日菜单的菜品，确认预览与加购不创建订单，并在原结账流程创建未支付的新订单 | `bash scripts/smoke_reorder.sh --local-demo` |
+| 顾客下单恢复 API 冒烟 | 隔离模式启动真实服务并验证注册、登录、可售菜、可用取餐时段、真实下单及订单详情；`--check-only` 可对已运行服务检查，但会留下临时顾客和真实订单。证据记录 Git HEAD，不含手机号、密码、令牌或完整取餐码；隔离失败日志脱敏后保存在 `TMPDIR` | `python3 scripts/smoke_canteen_order_recovery.py`；已有服务：`python3 scripts/smoke_canteen_order_recovery.py --check-only --base-url http://localhost:8080` |
 | 顾客订单状态真实服务冒烟 | 运行「顾客查询订单状态、预计取餐时间和状态时间线」Playwright 测试 | `python scripts/smoke_order_status.py` |
 | 多人拼单真实服务 API 冒烟 | 通过 Playwright API 请求验证双用户创建、加入、改菜品、查成员明细、提交和提交后禁止修改；非浏览器 UI 验收 | `bash scripts/smoke-group-cart.sh` |
 | 多人拼单单元测试 | 10 个 `GroupCartServiceTest` 用例，覆盖成员退出与重入、库存校验、过期、提交幂等及库存竞态等 | `cd canteen-backend && mvn -pl canteen-order -am -Dtest=GroupCartServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` |
