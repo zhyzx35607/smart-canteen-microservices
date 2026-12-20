@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "gitHead": "f813e9bbdf98ad0aaaf3c73655f3a83ed548fb00",
+  "mode": "isolated-services",
+  "startedAt": "2026-12-20T23:02:10+00:00",
+  "passed": false,
+  "checks": [
+    {
+      "name": "customer-registration",
+      "passed": true,
+      "userId": 1
+    },
+    {
+      "name": "customer-login",
+      "passed": true,
+      "userId": 1
+    },
+    {
+      "name": "available-dish-selected",
+      "passed": true,
+      "dishId": 1,
+      "dishName": "麻婆豆腐",
+      "stockLeft": 30,
+      "unitPriceCents": 1200
+    },
+    {
+      "name": "pickup-window-selected",
+      "passed": true,
+      "pickupWindow": "07:00-07:30",
+      "remaining": 12
+    }
+  ],
+  "failure": {
+    "stage": "place-order",
+    "reason": "POST /api/order/orders returned HTTP 400"
+  },
+  "completedAt": "2026-12-20T23:02:56+00:00",
+  "launcherExitCode": 1,
+  "launcherLogPath": "/data/factory-tmp/auto-20261220-canteen-live-order-final-head-verification/canteen-order-recovery-launcher-wsoygmam.log"
+}

@@ -459,7 +459,22 @@ bash scripts/smoke-menu-allergens.sh
 - Maven 3.8+
 - Docker Desktop 或 Docker Engine + Compose
 - Node.js 22+（前端）
+- Python 3、OpenSSL 和 curl（真实服务冒烟）
 - 完整本地开发（基础设施 + 5 个 Java 服务）建议 16 GB+ 内存；仅运行下方隔离冒烟可使用更小的 Docker 内存配额
+
+冷机器首次使用时，先按操作系统安装并启动 JDK 17、Maven 3.8+、Docker Engine/Compose v2、Node.js 22/npm；真实服务冒烟另需 Python 3、OpenSSL 和 curl。进入仓库后先检查工具版本及 Docker daemon，再安装项目依赖：
+
+```bash
+java -version
+mvn -version
+docker version
+docker compose version
+node --version
+npm --version
+python3 --version
+openssl version
+curl --version
+```
 
 完整本地联调请按以下顺序执行：先启动 Docker 基础设施，再在 Nacos 发布 `common.yaml`，然后编译后端，依次启动 4 个业务服务和网关，最后启动 Vite 前端。Nacos 配置和基础设施就绪后再启动 Java 服务，否则服务可能无法注册或读取共享配置。
 
@@ -474,6 +489,27 @@ bash scripts/smoke-favorite-dishes.sh
 手动启动本地基础设施时，`canteen-backend/scripts/docker-compose.yaml` 也使用相同的 RocketMQ/Nacos JVM 上限、MySQL buffer pool 和 Redis 内存限制；该完整基础设施栈适合联调，但与隔离冒烟不同，不会自动清理，停止前请按需使用 `docker compose down`，仅在确定要删除数据卷时使用 `docker compose down -v`。
 
 ### 1. 启动基础设施
+
+全新 Docker 主机或冷镜像缓存先准备此项目使用的镜像。每个镜像最多尝试两次，中间等待 5 秒；全部拉取成功后再启动 Compose：
+
+```bash
+for image in nacos/nacos-server:v2.3.2-slim mysql:8.0 redis:7-alpine apache/rocketmq:5.1.4; do
+  pulled=0
+  for attempt in 1 2; do
+    if docker pull "$image"; then
+      pulled=1
+      break
+    fi
+    if [ "$attempt" -eq 1 ]; then sleep 5; fi
+  done
+  if [ "$pulled" -ne 1 ]; then
+    echo "镜像不可用，停止启动并阻止验收放行：$image" >&2
+    exit 1
+  fi
+done
+```
+
+若两次都因网络超时失败，先检查 Docker daemon、DNS、代理和镜像仓库连通性，修复后重新执行预拉取；不要把未拉起的依赖当作测试跳过或成功，也不要在数据库/Java 服务未就绪时宣称真实下单验收通过。本轮逐镜像两次拉取均超时、真实下单脚本停在 Nacos 拉取阶段，原始失败事实见 [`docs/验收证据/镜像准备重试-脱敏.log`](docs/验收证据/镜像准备重试-脱敏.log) 和 [`docs/验收证据/真实下单冒烟.json`](docs/验收证据/真实下单冒烟.json)；因此当前状态是**阻塞、禁止放行**。
 
 ```bash
 cd canteen-backend
@@ -844,6 +880,7 @@ Authorization: Bearer {{token}}
 | 网关返回 503 | 下游服务还未注册到 Nacos，等待 30 秒后重试 |
 | WebSocket 连不上 | 应通过网关 `ws://localhost:8080/ws/screen`，不要直连 8084 |
 | `mvn test` 容器集成测试失败 | 确认 Docker daemon 可用，并检查 Amazon ECR Public 与 GHCR 镜像拉取是否可达；容器集成测试失败时不能当作跳过或通过 |
+| Docker 镜像拉取报 `i/o timeout` | 用 `docker info` 检查 daemon，再检查 DNS/代理/仓库连通性；按上方有限重试重新预拉取。两次仍失败时标记阻塞、禁止放行，不要伪报真实服务测试通过 |
 | MySQL 连接被拒绝 | 确认 Docker Compose 已启动，端口为 `13306` 而非默认 3306 |
 | RocketMQ 相关功能不可用 | `sendDefaultImpl call timeout` 表示 Broker 端口映射问题；不影响下单流程（已做异常容错） |
 
