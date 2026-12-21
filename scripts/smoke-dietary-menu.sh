@@ -57,37 +57,6 @@ NACOS_IMAGE="${DIETARY_NACOS_IMAGE:-nacos/nacos-server:v2.3.2-slim}"
 MYSQL_IMAGE="${DIETARY_MYSQL_IMAGE:-mysql:8.0}"
 REDIS_IMAGE="${DIETARY_REDIS_IMAGE:-redis:7-alpine}"
 ROCKETMQ_IMAGE="${DIETARY_ROCKETMQ_IMAGE:-apache/rocketmq:5.1.4}"
-
-image_exists() {
-  docker image inspect "$1" >/dev/null 2>&1
-}
-
-local_image_id() {
-  docker image ls --no-trunc --format '{{.ID}}' "$1" | head -1
-}
-
-resolve_image() {
-  local override="$1" preferred="$2" fallback_repository="${3:-}" fallback
-  if [[ -n "$override" ]]; then
-    printf '%s' "$override"
-    return
-  fi
-  if image_exists "$preferred"; then
-    printf '%s' "$preferred"
-    return
-  fi
-  if [[ -n "$fallback_repository" ]]; then
-    fallback="$(local_image_id "$fallback_repository")"
-    if [[ -n "$fallback" ]]; then
-      printf '%s' "$fallback"
-      return
-    fi
-  fi
-  printf '%s' "$preferred"
-}
-
-MYSQL_IMAGE="$(resolve_image "${DIETARY_MYSQL_IMAGE:-}" mysql:8.0 mariadb)"
-REDIS_IMAGE="$(resolve_image "${DIETARY_REDIS_IMAGE:-}" redis:7-alpine public.ecr.aws/docker/library/redis)"
 SERVICE_PIDS=()
 MENU_PID=""
 
@@ -175,7 +144,7 @@ services:
       - "${ROOT}/canteen-backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro"
     command: --default-time-zone=+08:00 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=192M --performance-schema=OFF
     healthcheck:
-      test: ["CMD-SHELL", "if command -v mysqladmin >/dev/null 2>&1; then mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent; else mariadb-admin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent; fi"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent"]
       interval: 3s
       timeout: 3s
       retries: 60
@@ -299,34 +268,22 @@ if [[ "$USE_EXTERNAL_ROCKETMQ" == 0 ]]; then
 else
   echo "正在复用现有 RocketMQ：$ROCKETMQ_NAMESRV。"
 fi
-MYSQL_CLIENT=""
-for client in mysql mariadb; do
-  if docker exec "${PROJECT}-mysql" "$client" --version >/dev/null 2>&1; then
-    MYSQL_CLIENT="$client"
-    break
-  fi
-done
-if [[ -z "$MYSQL_CLIENT" ]]; then
-  docker logs --tail 80 "${PROJECT}-mysql" >&2 || true
-  echo '数据库容器中未找到 mysql 或 mariadb 客户端。' >&2
-  exit 1
-fi
 for attempt in $(seq 1 120); do
-  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" "$MYSQL_CLIENT" -uroot -N -B -e \
+  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
     "SELECT COUNT(*) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();" \
     2>/dev/null | rg -q '^[1-9][0-9]*$'; then
     break
   fi
   sleep 2
 done
-MENU_COUNT="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" "$MYSQL_CLIENT" -uroot -N -B -e \
+MENU_COUNT="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
   "SELECT COUNT(*) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();")"
 if [[ ! "$MENU_COUNT" =~ ^[1-9][0-9]*$ ]]; then
   echo "等待 MySQL 认证初始化当日菜单失败（查询结果：$MENU_COUNT）。" >&2
   docker logs --tail 80 "${PROJECT}-mysql" >&2 || true
   exit 1
 fi
-docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" "$MYSQL_CLIENT" -uroot -N -B -e \
+docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
   "SELECT CONCAT('MySQL 日期/时区：', CURDATE(), ' / ', @@session.time_zone, '；今日演示菜单数：', COUNT(*)) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();"
 
 if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
