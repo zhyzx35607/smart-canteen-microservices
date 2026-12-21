@@ -50,19 +50,34 @@ class DailyMenuControllerTest {
         item.setAllergens("peanuts");
         item.setAllergenInfoProvided(true);
         menu.setItems(List.of(item));
-        when(dailyMenuService.getTodayMenu(12L, "vegetarian", "peanuts", true)).thenReturn(menu);
+        when(dailyMenuService.getTodayMenu(12L, "vegetarian", "peanuts", true, 1250)).thenReturn(menu);
 
         mockMvc.perform(get("/daily")
                         .param("merchantId", "12")
                         .param("dietaryTags", "vegetarian")
                         .param("excludedAllergens", "peanuts")
-                        .param("includeUnknownAllergens", "true"))
+                        .param("includeUnknownAllergens", "true")
+                        .param("maxPriceCents", "1250"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.items[0].dishId").value(91))
                 .andExpect(jsonPath("$.data.items[0].allergens").value("peanuts"))
                 .andExpect(jsonPath("$.data.items[0].allergenInfoProvided").value(true));
 
-        verify(dailyMenuService).getTodayMenu(12L, "vegetarian", "peanuts", true);
+        verify(dailyMenuService).getTodayMenu(12L, "vegetarian", "peanuts", true, 1250);
+    }
+
+    @Test
+    void todayMenuEndpointDefaultsOptionalPriceCeilingToNull() throws Exception {
+        DailyMenuVO menu = new DailyMenuVO();
+        menu.setItems(List.of());
+        when(dailyMenuService.getTodayMenu(12L, null, null, false, null)).thenReturn(menu);
+
+        mockMvc.perform(get("/daily").param("merchantId", "12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.items").isEmpty());
+
+        verify(dailyMenuService).getTodayMenu(12L, null, null, false, null);
     }
 }

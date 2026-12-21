@@ -282,6 +282,13 @@ function matchesDietaryPreference(tags, preference) {
   return tags.some(tag => aliases.has(tag.trim().toLocaleLowerCase()));
 }
 
+function selectedMaxPriceCents() {
+  const input = document.getElementById("dish-price-limit");
+  if (!input) return null;
+  const maxPrice = input.valueAsNumber;
+  return Number.isFinite(maxPrice) ? Math.round(maxPrice * 100) : null;
+}
+
 function filteredDishes() {
   const query = document.getElementById("dish-search").value.trim().toLocaleLowerCase();
   const inStock = document.getElementById("dish-available").checked;
@@ -290,6 +297,7 @@ function filteredDishes() {
     .map(input => input.dataset.dietaryFilter);
   const calorieLimit = document.getElementById("calorie-limit").valueAsNumber;
   const proteinMinimum = document.getElementById("protein-min").valueAsNumber;
+  const maxPriceCents = selectedMaxPriceCents();
   return DISHES.filter(dish => {
     const allergens = splitAllergens(dish.allergens);
     const tags = splitValues(dish.dietaryTags);
@@ -301,6 +309,7 @@ function filteredDishes() {
       && !excludedAllergens.some(allergen => includesAny(allergens, ALLERGEN_ALIASES[allergen] || [allergen]))
       && (!unknownAllergens || !excludedAllergens.length || document.getElementById("include-unknown-allergens").checked)
       && dietaryPreferences.every(preference => matchesDietaryPreference(tags, preference))
+      && (maxPriceCents === null || (dish.priceCents != null && Number(dish.priceCents) <= maxPriceCents))
       && (!Number.isFinite(calorieLimit) || (dish.caloriesKcal != null && Number(dish.caloriesKcal) <= calorieLimit))
       && (!Number.isFinite(proteinMinimum) || (dish.proteinGrams != null && Number(dish.proteinGrams) >= proteinMinimum));
   });
@@ -1153,9 +1162,11 @@ async function loadDishes(options = {}) {
   });
   const dietaryTags = options.allDishes ? [] : [...document.querySelectorAll("[data-dietary-filter]:checked")].map(input => input.dataset.dietaryFilter);
   const excludedAllergens = options.allDishes ? [] : selectedAllergens("[data-allergen-filter]", "custom-allergen-filter");
+  const maxPriceCents = options.allDishes ? null : selectedMaxPriceCents();
   if (dietaryTags.length) filterParams.set("dietaryTags", dietaryTags.join(","));
   if (excludedAllergens.length) filterParams.set("excludedAllergens", excludedAllergens.join(","));
-  const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0;
+  if (maxPriceCents !== null) filterParams.set("maxPriceCents", String(maxPriceCents));
+  const hasMenuFilters = dietaryTags.length > 0 || excludedAllergens.length > 0 || maxPriceCents !== null;
   var d = await api("/api/menu/daily?" + filterParams.toString());
   if (request !== menuVersion) return null;
   if (d.code !== 0) {
@@ -1805,6 +1816,8 @@ document.getElementById("order-detail").addEventListener("click", event => {
 document.querySelectorAll("[data-allergen-filter], [data-dietary-filter]").forEach(input => input.addEventListener("change", saveDinerPreferences));
 document.getElementById("custom-allergen-filter").addEventListener("change", saveDinerPreferences);
 document.getElementById("include-unknown-allergens").addEventListener("change", saveDinerPreferences);
+document.getElementById("dish-price-limit").addEventListener("input", renderDishes);
+document.getElementById("dish-price-limit").addEventListener("change", () => loadDishes());
 document.getElementById("calorie-limit").addEventListener("input", renderDishes);
 document.getElementById("protein-min").addEventListener("input", renderDishes);
 document.getElementById("pickup-window").addEventListener("change", onPickupWindowChange);

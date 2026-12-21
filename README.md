@@ -23,6 +23,7 @@
 - [菜品营养信息与一餐搭配对比](#菜品营养信息与一餐搭配对比)
 - [菜品配料、过敏原与忌口筛选](#菜品配料过敏原与忌口筛选)
 - [菜单时段可用性查询](#菜单时段可用性查询)
+- [预算内单品价格筛选](#预算内单品价格筛选)
 - [窗口营业时间与临时暂停](#窗口营业时间与临时暂停)
 - [收藏常吃的菜](#收藏常吃的菜)
 - [创建和复用快捷套餐](#创建和复用快捷套餐)
@@ -87,6 +88,7 @@ bash scripts/smoke-favorite-dishes.sh
   - 多人拼单已接通用户端「多人拼单」页，支持创建/加入、维护本人菜品、查看成员明细、退出及由创建者提交；真实服务 API 冒烟和 10 个后端单元测试见 [`group-cart/`](group-cart/README.md)
   - 顾客可在购物车中为每道菜填写或编辑口味备注（如少辣、不加葱）；备注随对应订单菜品保存，并在顾客订单详情和商家订单处理页显示
   - 顾客可从已完成订单评价实际购买的菜品，每个订单菜品保留一条本人可编辑、可删除的评分和短评；菜单与详情展示实时评分汇总和近期反馈
+  - 顾客可按单品每份价格上限筛选今日菜单和菜单时段可用性结果，快速找到预算内且可购买的菜品
   - 网关层：JWT 校验与黑名单、IP/用户级 Redis 计数限流、Sentinel 路由级限流、WebSocket 代理
 - **工程实践**：幂等键、TraceId 全链路追踪、统一响应体与异常处理、服务间内部 Token 认证、MyBatis-Plus 软删除
 - **K3S 生产部署**：Kustomize 资源清单，Secret/ConfigMap 分离敏感配置，健康检查与 WebSocket 会话亲和性
@@ -241,7 +243,7 @@ bash scripts/smoke-nutrition-view.sh
 
 ### 菜单时段可用性查询
 
-通过菜单服务查询某商户在指定日期和时间区间内可供应的菜品及库存状态。菜品的供应时段必须完整覆盖查询区间才会出现在结果中；库存状态按 `SOLD_OUT`、`UNAVAILABLE`、`LOW_STOCK`、`AVAILABLE` 判定，低库存和可售状态的 `available` 均为 `true`。未设置低库存阈值时默认使用 5 份。该查询只反映菜单、菜品上下架和库存，不代表窗口当前是否营业或是否临时暂停接单。
+通过菜单服务查询某商户在指定日期和时间区间内可供应的菜品及库存状态。菜品的供应时段必须完整覆盖查询区间才会出现在结果中；可选参数 `maxPriceCents` 可按单份价格上限筛选（单位为分，等于上限的菜品会保留，未设置价格的菜品会排除）。库存状态按 `SOLD_OUT`、`UNAVAILABLE`、`LOW_STOCK`、`AVAILABLE` 判定，低库存和可售状态的 `available` 均为 `true`。未设置低库存阈值时默认使用 5 份。该查询只反映菜单、菜品上下架和库存，不代表窗口当前是否营业或是否临时暂停接单。
 
 请求的开始时间必须早于结束时间；日期使用 ISO 日期（`YYYY-MM-DD`），时间使用 ISO 时间（例如 `11:00`）。网关地址为 `GET /api/menu/daily/availability`，本地直连菜单服务（端口 `8082`）的地址为 `GET http://localhost:8082/daily/availability`。菜单服务依赖本地 Nacos、MySQL 和 Redis，启动方式见[本地快速开始](#快速开始--本地开发)。网关中的 `/api/menu/**` 路径无需 Bearer Token。
 
@@ -250,6 +252,64 @@ curl "http://localhost:8082/daily/availability?merchantId=1&date=$(date +%F)&fro
 ```
 
 响应的 `data` 包含 `merchantId`、`merchantName`、`date`、`from`、`until` 和 `items`。每个菜品项包含 `dishId`、`name`、`priceCents`（分）、`stockLeft`、`status`、`available` 和 `updatedAt`。没有该日期菜单时返回菜单信息及空 `items`；商户不存在时返回错误码 `20005`（“商户不存在”）。
+
+### 预算内单品价格筛选
+
+该能力适合预算有限的学生、教职工和园区就餐者：输入一次价格上限即可快速找到预算内的单品，避免逐项心算，也避免把整餐总价误当成菜单筛选条件。前端输入框「单品价格不超过」的单位是**元/份**；例如输入 `12`，调用接口时会转换为 `maxPriceCents=1200`。
+
+`maxPriceCents` 是可选的整数参数，单位为分。启用时仅保留 `priceCents <= maxPriceCents` 的菜品，价格等于上限的边界项会保留，价格为空的菜品会排除；未传该参数时不启用预算筛选。该规则始终按**单品每份价格**判断，不按购物车数量或整餐总价筛选；整餐总价仍按购物车中的菜品份数计算。
+
+今日菜单接口启用价格筛选后会排除不可购买项；菜单时段可用性接口在价格筛选后还只保留 `AVAILABLE` 和 `LOW_STOCK`，会排除售罄、下架等不可购买状态。两个接口都无需 Bearer Token。真实调用前，请先按[本地快速开始](#快速开始--本地开发)启动网关和菜单服务；前端离线演示不会访问或验证真实 API。
+
+网关调用今日菜单（`1200` 表示 `¥12.00/份`）：
+
+```bash
+curl -G 'http://localhost:8080/api/menu/daily' \
+  --data-urlencode 'merchantId=1' \
+  --data-urlencode 'maxPriceCents=1200'
+```
+
+网关调用菜单时段可用性：
+
+```bash
+curl -G 'http://localhost:8080/api/menu/daily/availability' \
+  --data-urlencode 'merchantId=1' \
+  --data-urlencode "date=$(date +%F)" \
+  --data-urlencode 'from=11:00' \
+  --data-urlencode 'until=13:00' \
+  --data-urlencode 'maxPriceCents=1200'
+```
+
+也可以直连菜单服务（默认端口 `8082`，路径不带 `/api/menu`）：
+
+```bash
+curl -G 'http://localhost:8082/daily' \
+  --data-urlencode 'merchantId=1' \
+  --data-urlencode 'maxPriceCents=1200'
+
+curl -G 'http://localhost:8082/daily/availability' \
+  --data-urlencode 'merchantId=1' \
+  --data-urlencode "date=$(date +%F)" \
+  --data-urlencode 'from=11:00' \
+  --data-urlencode 'until=13:00' \
+  --data-urlencode 'maxPriceCents=1200'
+```
+
+运行菜单可用性基础链路冒烟：
+
+```bash
+bash scripts/smoke_menu_availability.sh
+```
+
+该脚本主要验证菜单 availability 的基础链路，不专门断言 `maxPriceCents` 筛选。它依赖 Docker、Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3；本地存在 Nacos 镜像时也会启动 Nacos，没有本地镜像时使用脚本的无 Nacos 回退路径。该流程不需要 Node.js 或 Playwright。
+
+如需专门验收预算筛选，可运行：
+
+```bash
+bash scripts/smoke_canteen_budget_menu.sh
+```
+
+该脚本会构建并启动真实菜单服务，使用隔离的 MySQL/Redis 和同日合成的 `8`、`12`、`18` 元单品，通过真实 HTTP 验证预算边界、未传预算参数时的原有行为、空结果、日期隔离和营业时段隔离。
 
 ### 窗口营业时间与临时暂停
 
@@ -976,9 +1036,9 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | PUT | `/api/menu/dishes/{id}` | 修改菜品 |
 | PUT | `/api/menu/dishes/{id}/on-shelf` | 上下架切换 |
 | POST | `/api/menu/daily` | 发布今日菜单（设置库存） |
-| GET | `/api/menu/daily` | 查询今日菜单 |
+| GET | `/api/menu/daily` | 查询今日菜单（可选 `maxPriceCents` 按单份价格上限筛选，单位为分） |
 | GET | `/api/menu/daily?date=YYYY-MM-DD` | 查询指定日期菜单 |
-| GET | `/api/menu/daily/availability?merchantId=1&date=YYYY-MM-DD&from=11:00&until=13:00` | 查询指定日期、完整覆盖时段的菜品及库存状态（无需 Token） |
+| GET | `/api/menu/daily/availability?merchantId=1&date=YYYY-MM-DD&from=11:00&until=13:00&maxPriceCents=1200` | 查询指定日期、完整覆盖时段且不超过单份价格上限的菜品及库存状态（无需 Token；价格参数可选，单位为分） |
 
 `POST /api/menu/dishes` 和 `PUT /api/menu/dishes/{id}` 可选接收每份营养字段：`caloriesKcal`（千卡）、`proteinGrams`、`carbsGrams`、`fatGrams`、`fiberGrams`、`sugarGrams`（克）及 `sodiumMg`（毫克）。菜品详情和每日菜单响应会返回这些字段，未录入的值为 `null`。
 
@@ -1057,8 +1117,9 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 |------|------|------|
 | 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `cd canteen-backend && mvn test` |
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `cd canteen-backend && mvn test -Dtest="*IntegrationTest"` |
-| 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
+| 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、价格上限、边界值、空价排除、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单时段可用性真实服务冒烟 | 隔离启动 MySQL、Redis、Nacos 和菜单服务，验证商户/日期筛选、完整时段覆盖、库存状态、无菜单日期及未知商户；需 Docker、Docker Compose、Maven、Java 和本地镜像/网络可用 | `bash scripts/smoke_menu_availability.sh` |
+| 预算内单品价格筛选真实服务冒烟 | 构建并启动真实菜单服务，使用隔离 MySQL/Redis 与同日 8/12/18 元合成菜品，通过真实 HTTP 验证预算边界、无预算原行为、空结果、日期隔离和营业时段隔离 | `bash scripts/smoke_canteen_budget_menu.sh` |
 | E2E 冒烟 | 完整业务流程，需全部服务运行和本地 C01 演示数据 | `cd canteen-backend && source "$HOME/.canteen-local.env" && bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |

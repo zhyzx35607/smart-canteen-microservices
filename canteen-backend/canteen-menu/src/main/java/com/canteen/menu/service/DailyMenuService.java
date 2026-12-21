@@ -99,11 +99,16 @@ public class DailyMenuService {
     }
 
     public DailyMenuVO getTodayMenu(Long merchantId) {
-        return getTodayMenu(merchantId, null, null, false);
+        return getTodayMenu(merchantId, null, null, false, null);
     }
 
     public DailyMenuVO getTodayMenu(Long merchantId, String dietaryTags, String excludedAllergens,
                                     boolean includeUnknownAllergens) {
+        return getTodayMenu(merchantId, dietaryTags, excludedAllergens, includeUnknownAllergens, null);
+    }
+
+    public DailyMenuVO getTodayMenu(Long merchantId, String dietaryTags, String excludedAllergens,
+                                    boolean includeUnknownAllergens, Integer maxPriceCents) {
         LocalDate today = LocalDate.now(clock);
         DailyMenu menu = dailyMenuMapper.selectOne(
                 new LambdaQueryWrapper<DailyMenu>()
@@ -115,8 +120,14 @@ public class DailyMenuService {
         DailyMenuVO result = getMenuDetail(menu.getId());
         Set<String> requiredTags = parseLabels(dietaryTags);
         Set<String> excluded = parseLabels(excludedAllergens);
-        if (!requiredTags.isEmpty() || !excluded.isEmpty()) {
+        if (!requiredTags.isEmpty() || !excluded.isEmpty() || maxPriceCents != null) {
             result.setItems(result.getItems().stream().filter(item -> {
+                if (maxPriceCents != null) {
+                    if (item.getPriceCents() == null || item.getPriceCents() > maxPriceCents
+                            || !Boolean.TRUE.equals(item.getAvailable())) {
+                        return false;
+                    }
+                }
                 // An allergen-filtered result is a list the diner can act on now. Keep
                 // sold-out, delisted, and out-of-window dishes out of that result.
                 if (!excluded.isEmpty() && !Boolean.TRUE.equals(item.getAvailable())) return false;
@@ -132,6 +143,11 @@ public class DailyMenuService {
 
     public DailyAvailabilityVO getAvailability(Long merchantId, LocalDate date,
                                                 LocalTime from, LocalTime until) {
+        return getAvailability(merchantId, date, from, until, null);
+    }
+
+    public DailyAvailabilityVO getAvailability(Long merchantId, LocalDate date,
+                                                LocalTime from, LocalTime until, Integer maxPriceCents) {
         Merchant merchant = merchantMapper.selectById(merchantId);
         if (merchant == null) {
             throw new BusinessException(ResultCode.MENU_MERCHANT_NOT_FOUND);
@@ -176,6 +192,10 @@ public class DailyMenuService {
                 status = "AVAILABLE";
             }
             boolean available = "AVAILABLE".equals(status) || "LOW_STOCK".equals(status);
+            if (maxPriceCents != null && (!available || dish == null || dish.getPriceCents() == null
+                    || dish.getPriceCents() > maxPriceCents)) {
+                continue;
+            }
             items.add(new DailyAvailabilityVO.Item(
                     menuItem.getDishId(), dish == null ? "" : dish.getName(),
                     dish == null || dish.getPriceCents() == null ? 0 : dish.getPriceCents(),
@@ -208,7 +228,11 @@ public class DailyMenuService {
             DailyMenuVO.MenuItemVO itemVO = new DailyMenuVO.MenuItemVO();
             itemVO.setDishId(item.getDishId());
             itemVO.setDishName(dish != null ? dish.getName() : "");
-            itemVO.setPriceCents(dish != null ? dish.getPriceCents() : 0);
+            if (dish == null) {
+                itemVO.setPriceCents(0);
+            } else {
+                itemVO.setPriceCents(dish.getPriceCents());
+            }
             if (dish != null) {
                 itemVO.setIngredients(dish.getIngredients());
                 itemVO.setAllergens(dish.getAllergens());

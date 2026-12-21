@@ -51,7 +51,7 @@ class DailyMenuAvailabilityControllerTest {
         LocalTime from = LocalTime.of(10, 0);
         LocalTime until = LocalTime.of(11, 0);
         LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 15, 9, 45);
-        when(dailyMenuService.getAvailability(merchantId, date, from, until)).thenReturn(
+        when(dailyMenuService.getAvailability(merchantId, date, from, until, null)).thenReturn(
                 new DailyAvailabilityVO(merchantId, "East counter", date, from, until,
                         List.of(new DailyAvailabilityVO.Item(91L, "Rice bowl", 1200, 8,
                                 "AVAILABLE", true, updatedAt))));
@@ -75,7 +75,29 @@ class DailyMenuAvailabilityControllerTest {
                 .andExpect(jsonPath("$.data.items[0].available").value(true))
                 .andExpect(jsonPath("$.data.items[0].updatedAt").value("2026-12-15T09:45:00"));
 
-        verify(dailyMenuService).getAvailability(merchantId, date, from, until);
+        verify(dailyMenuService).getAvailability(merchantId, date, from, until, null);
+    }
+
+    @Test
+    void availabilityEndpointBindsOptionalPriceCeilingInCents() throws Exception {
+        long merchantId = 12L;
+        LocalDate date = LocalDate.of(2026, 12, 15);
+        LocalTime from = LocalTime.of(10, 0);
+        LocalTime until = LocalTime.of(11, 0);
+        when(dailyMenuService.getAvailability(merchantId, date, from, until, 1200)).thenReturn(
+                new DailyAvailabilityVO(merchantId, "East counter", date, from, until, List.of()));
+
+        mockMvc.perform(get("/daily/availability")
+                        .param("merchantId", "12")
+                        .param("date", "2026-12-15")
+                        .param("from", "10:00")
+                        .param("until", "11:00")
+                        .param("maxPriceCents", "1200"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.items").isEmpty());
+
+        verify(dailyMenuService).getAvailability(merchantId, date, from, until, 1200);
     }
 
     @Test
@@ -90,7 +112,8 @@ class DailyMenuAvailabilityControllerTest {
 
         verify(dailyMenuService, never()).getAvailability(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -106,6 +129,7 @@ class DailyMenuAvailabilityControllerTest {
 
         verify(dailyMenuService, never()).getAvailability(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
     }
 }
