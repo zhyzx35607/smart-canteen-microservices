@@ -92,4 +92,20 @@ class DailyMenuAvailabilityControllerTest {
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
+
+    @Test
+    void availabilityEndpointRejectsInvalidDateWithHelpfulMessageBeforeCallingService() throws Exception {
+        mockMvc.perform(get("/daily/availability")
+                        .param("merchantId", "12")
+                        .param("date", "not-a-date")
+                        .param("from", "10:00")
+                        .param("until", "11:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(-1))
+                .andExpect(jsonPath("$.message").value("菜单日期格式无效，请使用 YYYY-MM-DD"));
+
+        verify(dailyMenuService, never()).getAvailability(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
 }
