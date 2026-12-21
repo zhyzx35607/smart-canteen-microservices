@@ -84,7 +84,7 @@ services:
       - "${ROOT}/canteen-backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro"
     command: --default-time-zone=+08:00 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=192M --performance-schema=OFF
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent"]
+      test: ["CMD-SHELL", "if command -v mysqladmin >/dev/null 2>&1; then mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent; else mariadb-admin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent; fi"]
       interval: 3s
       timeout: 3s
       retries: 60
@@ -228,8 +228,20 @@ PY
 
 echo "正在启动隔离的 MySQL、Redis 和真实菜单服务。"
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql redis
+MYSQL_CLIENT=""
+for client in mysql mariadb; do
+  if docker exec "$MYSQL_CONTAINER" "$client" --version >/dev/null 2>&1; then
+    MYSQL_CLIENT="$client"
+    break
+  fi
+done
+if [[ -z "$MYSQL_CLIENT" ]]; then
+  docker logs --tail 80 "$MYSQL_CONTAINER" >&2 || true
+  echo '数据库容器中未找到 mysql 或 mariadb 客户端。' >&2
+  exit 1
+fi
 for attempt in $(seq 1 120); do
-  merchant_count="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" mysql -uroot -N -B -e \
+  merchant_count="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" "$MYSQL_CLIENT" -uroot -N -B -e \
     "SELECT COUNT(*) FROM canteen_menu.merchant WHERE id=1;" 2>/dev/null || true)"
   if [[ "$merchant_count" == 1 ]]; then
     break
