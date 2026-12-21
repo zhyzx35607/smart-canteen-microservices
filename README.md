@@ -293,10 +293,12 @@ bash scripts/smoke_canteen_ci_recovery.sh
     { "dayOfWeek": 1, "openTime": "17:00", "closeTime": "20:00" }
   ],
   "paused": true,
-  "resumeAt": "2026-12-10T13:30:00",
+  "resumeAt": "2030-12-10T13:30:00",
   "pauseReason": "设备临时检修，预计 13:30 恢复"
 }
 ```
+
+示例日期仅用于说明格式；实际操作时请替换为尚未到达的中国标准时间日期和时间。
 
 首版仅支持当天内的时段，不支持跨午夜排班。运行商家端到学生端的隔离环境浏览器冒烟后，操作轨迹保存在 `frontend/test-results/window-hours-smoke/`；列出 trace 文件并在 Playwright 查看器中打开：
 
@@ -309,6 +311,12 @@ npx playwright show-trace "$TRACE"
 ```
 
 需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。该脚本启动隔离的本地数据库、五个 Java 服务及前端，验收后清理本次启动的 Compose 容器和卷。持续集成执行的后端与前端检查命令见 [`ci.yml`](.github/workflows/ci.yml)：`cd canteen-backend && mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`、`cd frontend && npm ci && npm test && npm run build`。
+
+### 手工启动并验证下单
+
+手工联调时按[本地快速开始](#快速开始--本地开发)启动基础设施、后端服务和前端。全新数据库没有预置顾客或商家账号：顾客可在用户端注册；本地商家账号的准备方式见[预约点餐与取餐码演示](meal-preorder/README.md#浏览器演示)。
+
+商家登录后在窗口设置中为 C01 配置营业时段；顾客登录后在用户端菜单查看窗口状态和营业时间，选择有库存的菜品及有余量的取餐时段并提交订单。完整顾客下单步骤见[用户端下单流程](#用户端下单流程)。要手工检查临时暂停，可在商家端暂停窗口，确认顾客端保留购物车且拒绝新订单；恢复接单后再确认可以下单。无需手工启动完整服务时，也可运行 `bash scripts/smoke-window-hours.sh`，由隔离环境自动验收商家设置、学生端状态、暂停拒单和恢复后下单。
 
 ### 预约午餐
 
