@@ -233,6 +233,49 @@ class DailyMenuServiceTest {
     }
 
     @Test
+    void budgetFilterIncludesDishesAtTheLimitAndExcludesMoreExpensiveOrUnknownPrices() {
+        DailyMenu menu = new DailyMenu();
+        menu.setId(4L);
+        menu.setMerchantId(1L);
+        menu.setBizDate(LocalDate.now(clock));
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+        when(menuMapper.selectById(4L)).thenReturn(menu);
+        when(merchantMapper.selectById(1L)).thenReturn(new Merchant());
+
+        DailyMenuItem atLimit = new DailyMenuItem();
+        atLimit.setDishId(1L);
+        atLimit.setStockLeft(5);
+        DailyMenuItem aboveLimit = new DailyMenuItem();
+        aboveLimit.setDishId(2L);
+        aboveLimit.setStockLeft(5);
+        DailyMenuItem unknownPrice = new DailyMenuItem();
+        unknownPrice.setDishId(3L);
+        unknownPrice.setStockLeft(5);
+        when(itemMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(List.of(atLimit, aboveLimit, unknownPrice));
+
+        Dish affordableDish = new Dish();
+        affordableDish.setName("Affordable bowl");
+        affordableDish.setPriceCents(1000);
+        affordableDish.setOnShelf(1);
+        Dish expensiveDish = new Dish();
+        expensiveDish.setName("Expensive bowl");
+        expensiveDish.setPriceCents(1001);
+        expensiveDish.setOnShelf(1);
+        Dish unpricedDish = new Dish();
+        unpricedDish.setName("Unpriced bowl");
+        unpricedDish.setOnShelf(1);
+        when(dishMapper.selectById(1L)).thenReturn(affordableDish);
+        when(dishMapper.selectById(2L)).thenReturn(expensiveDish);
+        when(dishMapper.selectById(3L)).thenReturn(unpricedDish);
+
+        var filtered = service.getTodayMenu(1L, null, null, false, 1000);
+
+        assertEquals(List.of("Affordable bowl"), filtered.getItems().stream()
+                .map(item -> item.getDishName()).toList());
+    }
+
+    @Test
     void availabilityFiltersByMerchantDateAndRequestedTimeRangeAndReportsStockStatuses() {
         long merchantId = 7L;
         LocalDate date = LocalDate.of(2026, 12, 15);
@@ -275,7 +318,9 @@ class DailyMenuServiceTest {
         assertEquals(date, result.date());
         assertEquals(from, result.from());
         assertEquals(until, result.until());
-        assertEquals(4, result.items().size(), "items outside the requested time range must be excluded");
+        assertEquals(List.of(1L, 2L, 3L, 4L), result.items().stream()
+                .map(item -> item.dishId()).toList(),
+                "items outside the requested date/time scope must be excluded");
         Map<Long, ?> itemsByDishId = result.items().stream()
                 .collect(Collectors.toMap(item -> item.dishId(), item -> item));
         assertEquals("SOLD_OUT", result.items().get(0).status());
@@ -287,6 +332,7 @@ class DailyMenuServiceTest {
         assertEquals("LOW_STOCK", result.items().get(1).status());
         assertEquals(true, result.items().get(1).available());
         assertEquals("AVAILABLE", result.items().get(2).status());
+        assertEquals(true, result.items().get(2).available());
         assertEquals("UNAVAILABLE", result.items().get(3).status());
         assertEquals(false, result.items().get(3).available());
         assertFalse(itemsByDishId.containsKey(5L));
@@ -314,6 +360,104 @@ class DailyMenuServiceTest {
         assertEquals(List.of(), result.items());
         assertEquals(date, result.date());
         verifyNoInteractions(itemMapper, dishMapper);
+    }
+
+    @Test
+    void availabilityBudgetFilterKeepsExactLimitAndPreservesDateTimeAndSupplyRules() {
+        long merchantId = 12L;
+        LocalDate date = LocalDate.of(2026, 12, 15);
+        LocalTime from = LocalTime.of(10, 0);
+        LocalTime until = LocalTime.of(11, 0);
+        Merchant merchant = new Merchant();
+        merchant.setName("North counter");
+        when(merchantMapper.selectById(merchantId)).thenReturn(merchant);
+
+        DailyMenu menu = new DailyMenu();
+        menu.setId(71L);
+        menu.setMerchantId(merchantId);
+        menu.setBizDate(date);
+        menu.setSellStart(LocalTime.of(8, 0));
+        menu.setSellEnd(LocalTime.of(16, 0));
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+
+        LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 15, 9, 45);
+        DailyMenuItem atLimit = availabilityItem(1L, 6, LocalTime.of(8, 0), LocalTime.of(16, 0), updatedAt);
+        DailyMenuItem belowLimit = availabilityItem(2L, 4, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        DailyMenuItem aboveLimit = availabilityItem(3L, 12, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        DailyMenuItem unknownPrice = availabilityItem(4L, 12, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        DailyMenuItem outsideTime = availabilityItem(5L, 12, LocalTime.of(11, 0), LocalTime.of(15, 0), updatedAt);
+        DailyMenuItem soldOut = availabilityItem(6L, 0, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        DailyMenuItem unavailable = availabilityItem(7L, 12, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        when(itemMapper.findMerchantStocks(merchantId, date))
+                .thenReturn(List.of(atLimit, belowLimit, aboveLimit, unknownPrice, outsideTime, soldOut, unavailable));
+
+        Dish limitDish = availabilityDish(1L, "Limit bowl", 1200, 5, 1);
+        Dish belowDish = availabilityDish(2L, "Budget soup", 800, 5, 1);
+        Dish aboveDish = availabilityDish(3L, "Premium noodles", 1201, 5, 1);
+        Dish unknownDish = availabilityDish(4L, "Unpriced snack", 0, 5, 1);
+        unknownDish.setPriceCents(null);
+        Dish outsideTimeDish = availabilityDish(5L, "Later snack", 500, 5, 1);
+        Dish soldOutDish = availabilityDish(6L, "Sold out snack", 500, 5, 1);
+        Dish unavailableDish = availabilityDish(7L, "Delisted snack", 500, 5, 0);
+        when(dishMapper.selectBatchIds(anyCollection()))
+                .thenReturn(List.of(limitDish, belowDish, aboveDish, unknownDish, outsideTimeDish,
+                        soldOutDish, unavailableDish));
+
+        var result = service.getAvailability(merchantId, date, from, until, 1200);
+
+        assertEquals(date, result.date());
+        assertEquals(from, result.from());
+        assertEquals(until, result.until());
+        assertEquals(List.of(1L, 2L), result.items().stream().map(item -> item.dishId()).toList());
+        assertEquals("Limit bowl", result.items().get(0).name());
+        assertEquals(1200, result.items().get(0).priceCents());
+        assertEquals(6, result.items().get(0).stockLeft());
+        assertEquals("AVAILABLE", result.items().get(0).status());
+        assertEquals(true, result.items().get(0).available());
+        assertEquals(updatedAt, result.items().get(0).updatedAt());
+        assertEquals("Budget soup", result.items().get(1).name());
+        assertEquals(800, result.items().get(1).priceCents());
+        assertEquals(4, result.items().get(1).stockLeft());
+        assertEquals("LOW_STOCK", result.items().get(1).status());
+        assertEquals(true, result.items().get(1).available());
+        assertEquals(updatedAt, result.items().get(1).updatedAt());
+        verify(itemMapper).findMerchantStocks(merchantId, date);
+    }
+
+    @Test
+    void availabilityBudgetFilterReturnsEmptyWhenEveryAvailableDishExceedsBudget() {
+        long merchantId = 12L;
+        LocalDate date = LocalDate.of(2026, 12, 15);
+        LocalTime from = LocalTime.of(10, 0);
+        LocalTime until = LocalTime.of(11, 0);
+        Merchant merchant = new Merchant();
+        merchant.setName("North counter");
+        when(merchantMapper.selectById(merchantId)).thenReturn(merchant);
+
+        DailyMenu menu = new DailyMenu();
+        menu.setId(71L);
+        menu.setMerchantId(merchantId);
+        menu.setBizDate(date);
+        menu.setSellStart(LocalTime.of(8, 0));
+        menu.setSellEnd(LocalTime.of(16, 0));
+        when(menuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(menu);
+
+        LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 15, 9, 45);
+        DailyMenuItem premium = availabilityItem(1L, 12, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        DailyMenuItem deluxe = availabilityItem(2L, 8, LocalTime.of(9, 0), LocalTime.of(12, 0), updatedAt);
+        when(itemMapper.findMerchantStocks(merchantId, date)).thenReturn(List.of(premium, deluxe));
+
+        when(dishMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                availabilityDish(1L, "Premium noodles", 1201, 5, 1),
+                availabilityDish(2L, "Deluxe bowl", 1500, 5, 1)));
+
+        var result = service.getAvailability(merchantId, date, from, until, 1200);
+
+        assertEquals(date, result.date());
+        assertEquals(from, result.from());
+        assertEquals(until, result.until());
+        assertTrue(result.items().isEmpty());
+        verify(itemMapper).findMerchantStocks(merchantId, date);
     }
 
     @Test

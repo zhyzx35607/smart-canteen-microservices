@@ -30,9 +30,10 @@ public class DailyMenuController {
             @RequestParam(required = false) Long merchantId,
             @RequestParam(required = false) String dietaryTags,
             @RequestParam(required = false) String excludedAllergens,
-            @RequestParam(defaultValue = "false") boolean includeUnknownAllergens) {
+            @RequestParam(defaultValue = "false") boolean includeUnknownAllergens,
+            @RequestParam(required = false) Integer maxPriceCents) {
         return Result.success(dailyMenuService.getTodayMenu(merchantId, dietaryTags, excludedAllergens,
-                includeUnknownAllergens));
+                includeUnknownAllergens, maxPriceCents));
     }
 
     @GetMapping("/availability")
@@ -40,11 +41,12 @@ public class DailyMenuController {
             @RequestParam Long merchantId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime until) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime until,
+            @RequestParam(required = false) Integer maxPriceCents) {
         if (!from.isBefore(until)) {
             throw new com.canteen.common.exception.BusinessException(-1, "查询开始时间必须早于结束时间");
         }
-        return Result.success(dailyMenuService.getAvailability(merchantId, date, from, until));
+        return Result.success(dailyMenuService.getAvailability(merchantId, date, from, until, maxPriceCents));
     }
 
     @GetMapping("/{id}")
