@@ -32,6 +32,7 @@
 - [菜品口味备注](#菜品口味备注)
 - [菜品评价](#菜品评价)
 - [快速开始 — 本地开发](#快速开始--本地开发)
+- [本地回放](#本地回放)
 - [使用 IntelliJ IDEA 运行和测试](#使用-intellij-idea-运行和测试)
 - [K3S 集群部署](#k3s-集群部署)
 - [API 速查](#api-速查)
@@ -758,6 +759,59 @@ bash scripts/smoke-favorite-dishes.sh
 ```bash
 bash scripts/smoke_reorder.sh --local-demo
 ```
+
+## 本地回放
+
+本项目有三种本地体验方式，请先按目标选择：
+
+- **离线演示**：只启动 Vite 前端，使用浏览器本地模拟数据；适合快速查看页面和交互，不会访问或验证 Java 服务、数据库或消息队列。
+- **真实服务回放**：按[快速开始 — 本地开发](#快速开始--本地开发)启动基础设施、Nacos、5 个 Java 服务和前端，退出「离线演示」后再操作页面或调用网关 API；结果来自当前本地数据库。
+- **隔离冒烟回放**：运行下表中的脚本，由脚本临时启动所需依赖和服务，结束时清理容器、卷和临时文件；适合复现 CI 或单项功能，不会改动手动启动的本地开发环境。
+
+### 离线演示
+
+不需要启动后端时，从仓库根目录运行：
+
+```bash
+cd frontend
+npm ci
+npm run dev -- --host 0.0.0.0
+```
+
+打开 Vite 输出的地址（默认 `http://localhost:5173/`），点击「开启离线演示」。离线演示中的账号、菜单、购物车和订单都保存在浏览器模拟器中；要进行真实联调，请点击「退出离线演示」，并确认按钮文字恢复为「开启离线演示」。
+
+### 真实服务与隔离冒烟
+
+常用回放命令如下。表格前六个冒烟命令会自行创建隔离环境并在结束时清理：
+
+本次 CI 恢复验收使用精简 Python 脚本直接访问已经启动的网关，不伪造服务或替换测试：
+
+```bash
+python3 scripts/smoke_canteen_ci_recovery.py \
+  --base-url http://localhost:8080 \
+  --output-dir "$TMPDIR/smoke-canteen-ci-recovery"
+```
+
+脚本依次回放 `GET /api/menu/merchants/1/window-hours`（查询营业时间）、
+`GET /api/menu/daily?merchantId=1`（获取今日菜单）和
+`GET /api/menu/daily/availability?merchantId=1&date=not-a-date&from=11:00&until=13:00`
+（验证异常日期提示）。每个请求都会保存请求、响应头、原始响应和解析后的 JSON；输出目录包含
+`window-hours.json`、`daily-menu.json`、`invalid-menu-date.json` 与汇总文件 `summary.json`。
+汇总文件中的 `passed` 必须为 `true`，脚本才会返回成功。若网关使用其他地址，可替换
+`--base-url`，也可设置 `SMOKE_API_BASE_URL`。
+
+| 回放目标 | 命令 |
+|------|------|
+| 直接回放营业时间、今日菜单和非法日期提示 | `python3 scripts/smoke_canteen_ci_recovery.py --base-url http://localhost:8080 --output-dir "$TMPDIR/smoke-canteen-ci-recovery"` |
+| 复现 CI 后端检查，并验收窗口营业时间真实 HTTP API | `bash scripts/smoke_canteen_ci_recovery.sh` |
+| 只验收窗口营业时间 HTTP API | `bash scripts/smoke-window-hours-api.sh` |
+| 验收窗口营业时间的商家端到学生端浏览器流程 | `bash scripts/smoke-window-hours.sh` |
+| 验收商家维护过敏原、菜单筛选和详情 | `bash scripts/smoke-menu-allergens.sh` |
+| 验收常点菜收藏、重新登录和加入购物车 | `bash scripts/smoke-favorite-dishes.sh` |
+| 验收历史订单复购 | `bash scripts/smoke_reorder.sh --local-demo` |
+| 在已按快速开始启动的完整本地栈上运行端到端 API 流程 | `cd canteen-backend && source "$HOME/.canteen-local.env" && bash scripts/e2e.sh http://localhost:8080` |
+
+表格前六个冒烟命令会自行创建隔离环境并在结束时清理；最后一个 E2E 命令复用前文手动启动的本地栈，不会替用户启动或停止服务。隔离脚本通常需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3；浏览器冒烟还需要 Node.js 22/npm 及 Playwright Chromium。每个脚本的输出会说明缺少的依赖和清理结果。完整 Maven、Vitest、构建及 CI 对照命令见[测试](#测试)；若要查看浏览器操作轨迹，可按对应功能文档中的说明打开 Playwright trace。
 
 ---
 
