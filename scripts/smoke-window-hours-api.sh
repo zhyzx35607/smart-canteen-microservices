@@ -259,6 +259,33 @@ EXPECTED_DAY=2
 EXPECTED_OPEN=11:00:00
 EXPECTED_CLOSE=13:00:00
 EXPECTED_RESUME=2026-12-08T11:30:00
+MENU_TEST_DATE=2026-12-08
+
+docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" "$MYSQL_CLIENT" -uroot -e \
+  "INSERT IGNORE INTO canteen_menu.daily_menu (merchant_id, biz_date, sell_start, sell_end) VALUES (1, '$MENU_TEST_DATE', '$EXPECTED_OPEN', '$EXPECTED_CLOSE');
+   INSERT IGNORE INTO canteen_menu.daily_menu_item (daily_menu_id, dish_id, stock_init, stock_left, availability_from, availability_until)
+   SELECT id, 1, 30, 30, '$EXPECTED_OPEN', '$EXPECTED_CLOSE'
+   FROM canteen_menu.daily_menu WHERE merchant_id = 1 AND biz_date = '$MENU_TEST_DATE';"
+
+cat > "$RUN_DIR/assert_daily_menu.py" <<'PY'
+import json
+import sys
+
+expected_date = sys.argv[1]
+body = json.load(sys.stdin)
+assert body.get("code") == 0, body
+menu = body.get("data")
+assert menu, body
+assert menu["merchantId"] == 1, menu
+assert menu["bizDate"] == expected_date, menu
+items = menu.get("items")
+assert isinstance(items, list) and len(items) == 1, menu
+item = items[0]
+assert item["dishId"] == 1, item
+assert item["dishName"] == "麻婆豆腐", item
+assert item["stockLeft"] == 30, item
+assert item["available"] is True, item
+PY
 
 cat > "$RUN_DIR/open.json" <<'JSON'
 {"weeklyPeriods":[{"dayOfWeek":2,"openTime":"11:00","closeTime":"13:00"}],"paused":false,"resumeAt":null,"pauseReason":null}
@@ -295,7 +322,10 @@ start_menu_service 2026-12-08T11:00:00 "$RUN_DIR/canteen-menu-open.log"
 curl -fsS "$request_url" > "$RUN_DIR/open-at-start.json"
 python3 "$RUN_DIR/assert_window_hours.py" open "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
   < "$RUN_DIR/open-at-start.json"
+curl -fsS "$MENU_URL/daily?merchantId=1" > "$RUN_DIR/daily-menu.json"
+python3 "$RUN_DIR/assert_daily_menu.py" "$MENU_TEST_DATE" < "$RUN_DIR/daily-menu.json"
 echo '可控时钟到达开门时刻后接单通过。'
+echo '真实今日菜单 HTTP 查询及菜品数据通过。'
 
 put_window_hours "$RUN_DIR/paused.json" "$RUN_DIR/paused.json.response"
 python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" "$EXPECTED_RESUME" \
