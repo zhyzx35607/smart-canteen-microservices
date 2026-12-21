@@ -164,6 +164,8 @@ start_menu_service() {
       --canteen.clock.fixed-at="$fixed_at" >"$logfile" 2>&1 &
   SERVICE_PID="$!"
   wait_for_url "$MENU_URL/actuator/health" '菜单服务' "$logfile" 360
+  printf '菜单服务启动日志摘要：\n' >&2
+  grep -E 'Tomcat (initialized|started)|Started ' "$logfile" | tail -n 8 >&2 || true
 }
 
 cat > "$RUN_DIR/assert_availability.py" <<'PY'
@@ -259,6 +261,7 @@ JSON
 
 request_availability() {
   local merchant_id="$1" date="$2" from="$3" until="$4" max_price="${5:-}"
+  local query_text="merchantId=$merchant_id&date=$date&from=$from&until=$until"
   local -a query=(
     --data-urlencode "merchantId=$merchant_id"
     --data-urlencode "date=$date"
@@ -268,16 +271,29 @@ request_availability() {
   if [[ -n "$max_price" ]]; then
     query+=(--data-urlencode "maxPriceCents=$max_price")
   fi
-  curl -fsS -G "$MENU_URL/daily/availability" "${query[@]}"
+  if [[ -n "$max_price" ]]; then
+    query_text+="&maxPriceCents=$max_price"
+  fi
+  local response
+  response="$(curl -fsS -G "$MENU_URL/daily/availability" "${query[@]}")"
+  printf '[真实请求] GET /daily/availability?%s\n' "$query_text" >&2
+  printf '[真实响应] %s\n' "$response" >&2
+  printf '%s\n' "$response"
 }
 
 request_daily() {
   local max_price="${1:-}"
+  local query_text='merchantId=1'
   local -a query=(--data-urlencode 'merchantId=1')
   if [[ -n "$max_price" ]]; then
     query+=(--data-urlencode "maxPriceCents=$max_price")
+    query_text+="&maxPriceCents=$max_price"
   fi
-  curl -fsS -G "$MENU_URL/daily" "${query[@]}"
+  local response
+  response="$(curl -fsS -G "$MENU_URL/daily" "${query[@]}")"
+  printf '[真实请求] GET /daily?%s\n' "$query_text" >&2
+  printf '[真实响应] %s\n' "$response" >&2
+  printf '%s\n' "$response"
 }
 
 assert_daily() {
