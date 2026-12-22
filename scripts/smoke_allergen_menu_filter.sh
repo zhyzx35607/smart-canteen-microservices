@@ -6,7 +6,7 @@ LAUNCHER="$ROOT/scripts/smoke-dietary-menu.sh"
 
 if [[ "${SMOKE_ALLERGEN_API_ONLY:-0}" != 1 ]]; then
   echo "启动隔离的本地样例服务并检查真实菜单 API。"
-  SMOKE_API_CHECK_SCRIPT="$ROOT/scripts/smoke_allergen_menu_filter.sh" \
+  SMOKE_MENU_API_ONLY=1 SMOKE_API_CHECK_SCRIPT="$ROOT/scripts/smoke_allergen_menu_filter.sh" \
     SMOKE_SKIP_FRONTEND=1 SMOKE_VERIFY_DIETARY=0 bash "$LAUNCHER"
   exit $?
 fi

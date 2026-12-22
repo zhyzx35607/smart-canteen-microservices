@@ -490,7 +490,7 @@ MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://loca
 bash scripts/smoke-menu-allergens.sh
 ```
 
-如需只验证菜单接口，可运行 `python scripts/smoke_canteen_allergen_filter.py`。该入口复用 `scripts/smoke_allergen_menu_filter.sh`，启动同一套隔离的本地合成菜单服务，并通过 `GET /api/menu/daily` 的真实 HTTP 请求检查花生命中菜品被排除、未命中菜品仍保留，以及大豆筛选无匹配时返回空菜单；结束时清理本次启动的 Compose 容器和卷。也可在本地服务启动后手动请求，例如：
+如需只验证菜单接口，可运行 `python scripts/smoke_canteen_allergen_filter.py`。该入口启动隔离的 Nacos、MySQL、Redis、菜单服务和网关，通过 `GET /api/menu/daily` 的真实 HTTP 请求检查花生命中菜品被排除、未命中菜品仍保留，以及大豆筛选无匹配时返回空菜单，不启动订单、取餐或 RocketMQ 服务；结束时会清理本次启动的 Compose 容器和卷。也可在本地服务启动后手动请求，例如：
 
 ```bash
 curl --get 'http://localhost:8080/api/menu/daily' \

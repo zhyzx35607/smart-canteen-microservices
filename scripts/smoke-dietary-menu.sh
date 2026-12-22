@@ -44,6 +44,7 @@ mkdir -p "$TMPDIR"
 export TMPDIR
 SMOKE_E2E_GREP="${SMOKE_E2E_GREP:-商家标注经忌口筛选进入购物车并完成下单取餐}"
 SMOKE_VERIFY_DIETARY="${SMOKE_VERIFY_DIETARY:-1}"
+SMOKE_MENU_API_ONLY="${SMOKE_MENU_API_ONLY:-0}"
 SMOKE_MAVEN_REPO="${SMOKE_MAVEN_REPO:-$RUN_DIR/maven-repo}"
 MAVEN_SETTINGS_ARGS=()
 if [[ -n "${SMOKE_MAVEN_SETTINGS:-}" ]]; then
@@ -245,7 +246,11 @@ stop_menu_service() {
 }
 
 echo "隔离 Compose 项目：$PROJECT"
-echo "正在启动隔离的本地服务环境，执行真实浏览器冒烟验收。"
+if [[ "$SMOKE_MENU_API_ONLY" == 1 ]]; then
+  echo "正在启动隔离的本地菜单 API 验收环境。"
+else
+  echo "正在启动隔离的本地服务环境，执行真实浏览器冒烟验收。"
+fi
 if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d nacos
   wait_for_url "$NACOS_HTTP_BASE/nacos/v1/console/health/readiness" "Nacos 注册中心" "" 360 "$PROJECT-nacos"
@@ -262,11 +267,13 @@ else
 fi
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d redis
-if [[ "$USE_EXTERNAL_ROCKETMQ" == 0 ]]; then
-  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-namesrv
-  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-broker
-else
-  echo "正在复用现有 RocketMQ：$ROCKETMQ_NAMESRV。"
+if [[ "$SMOKE_MENU_API_ONLY" != 1 ]]; then
+  if [[ "$USE_EXTERNAL_ROCKETMQ" == 0 ]]; then
+    docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-namesrv
+    docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-broker
+  else
+    echo "正在复用现有 RocketMQ：$ROCKETMQ_NAMESRV。"
+  fi
 fi
 for attempt in $(seq 1 120); do
   if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
@@ -308,11 +315,16 @@ else
   echo "使用已打包的 Java 服务。"
 fi
 
-start_service canteen-user "$USER_PORT"
-start_service canteen-menu "$MENU_PORT"
-start_service canteen-order "$ORDER_PORT"
-start_service canteen-pickup "$PICKUP_PORT"
-start_service canteen-gateway "$GATEWAY_PORT"
+if [[ "$SMOKE_MENU_API_ONLY" == 1 ]]; then
+  start_service canteen-menu "$MENU_PORT"
+  start_service canteen-gateway "$GATEWAY_PORT"
+else
+  start_service canteen-user "$USER_PORT"
+  start_service canteen-menu "$MENU_PORT"
+  start_service canteen-order "$ORDER_PORT"
+  start_service canteen-pickup "$PICKUP_PORT"
+  start_service canteen-gateway "$GATEWAY_PORT"
+fi
 wait_for_url "http://127.0.0.1:$GATEWAY_PORT/api/menu/daily?merchantId=1" "网关菜单接口"
 
 if [[ -n "${SMOKE_API_CHECK_SCRIPT:-}" ]]; then
