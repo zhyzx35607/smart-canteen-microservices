@@ -323,6 +323,10 @@ def write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def parse_positive_float(value: str, option_name: str) -> float:
     try:
         parsed = float(value)
@@ -803,7 +807,7 @@ def verify_isolated_evidence(output_dir: Path) -> list[dict[str, Any]]:
     )
     isolated_assertion(
         "当天营业时段",
-        [{"startTime": "11:00", "endTime": "13:00"}],
+        [{"startTime": "11:00:00", "endTime": "13:00:00"}],
         window_data.get("todayPeriods") if isinstance(window_data, dict) else None,
         assertions,
     )
