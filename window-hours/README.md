@@ -54,7 +54,7 @@
 bash scripts/smoke-window-hours-api.sh
 ```
 
-脚本会构建并启动当前工作区的菜单服务，以及独立的 MySQL 和 Redis；通过真实 HTTP 请求检查未配置状态、营业时段保存与读取、临时暂停持久化和恢复接单。需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3.9+；脚本退出时会清理本次启动的容器和卷。此 API 冒烟不替代下面覆盖商家端、学生端及下单流程的浏览器验收。
+脚本会构建并启动当前工作区的菜单服务，以及独立的 MySQL 和 Redis；通过真实 HTTP 请求检查未配置状态、营业时段保存与读取、临时暂停持久化和恢复接单。需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3.9+；脚本退出时会清理本次启动的容器和卷。若需保留服务日志及带合成时钟、HTTP 状态码和完整响应体的菜单请求证据，可设置 `WINDOW_HOURS_EVIDENCE_DIR`，例如 `WINDOW_HOURS_EVIDENCE_DIR=artifacts/window-hours-evidence bash scripts/smoke-window-hours-api.sh`。此 API 冒烟不替代下面覆盖商家端、学生端及下单流程的浏览器验收。
 
 **隔离真实服务浏览器冒烟：** 从仓库根目录运行以下命令。脚本会强制构建当前工作区代码，创建独立的本地服务环境并使用真实 Chromium 页面执行商家端设置与学生端下单流程；不需要预先启动手工本地服务，退出时会清理本次启动的容器和卷：
 

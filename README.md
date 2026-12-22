@@ -327,7 +327,7 @@ bash scripts/smoke_canteen_budget_menu.sh
 bash scripts/smoke_canteen_ci_recovery.sh
 ```
 
-该命令先执行与 CI 相同的 `mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`，再构建并启动当前工作区的菜单服务，使用隔离的 MySQL 和 Redis 通过 HTTP 验证未配置、开门前状态、开门时刻、临时暂停及到达预计恢复时间后的自动接单。它还会用合成时钟分别在开门前和开门时查询今日菜单：关窗时菜单仍可查询、菜品标记为暂不可售；开门后菜单仍可查询且菜品可售。冒烟服务使用 `smoke` 配置和 `--canteen.clock.fixed-at=日期时间` 固定 `Asia/Shanghai` 时钟；普通启动仍使用系统时钟。需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3.9+，无需 Node.js 或 Playwright；退出时会清理本次启动的容器、卷和临时文件。仅运行 `bash scripts/smoke-window-hours-api.sh` 可跳过 Maven 测试、单独验收真实 API。
+该命令先执行与 CI 相同的 `mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`，再构建并启动当前工作区的菜单服务，使用隔离的 MySQL 和 Redis 通过 HTTP 验证未配置、开门前状态、开门时刻、临时暂停及到达预计恢复时间后的自动接单。它还会用合成时钟分别在开门前和开门时查询今日菜单：关窗时菜单仍可查询、菜品标记为暂不可售；开门后菜单仍可查询且菜品可售。冒烟服务使用 `smoke` 配置和 `--canteen.clock.fixed-at=日期时间` 固定 `Asia/Shanghai` 时钟；普通启动仍使用系统时钟。需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3.9+，无需 Node.js 或 Playwright；退出时会清理本次启动的容器、卷和临时文件。设置 `WINDOW_HOURS_EVIDENCE_DIR=artifacts/window-hours-evidence` 可在清理前保留正式菜单服务日志，以及营业时段内外菜单请求的合成时钟、HTTP 状态码和完整 JSON 响应。仅运行 `bash scripts/smoke-window-hours-api.sh` 可跳过 Maven 测试、单独验收真实 API。
 
 本地配置请求体使用 ISO 星期数字（周一为 1、周日为 7），每段时段各占一项。同一天可以配置午餐和晚餐等多个时段；完整的周一至周五午晚餐配置见 [`window-hours/工作日午晚餐配置.json`](window-hours/工作日午晚餐配置.json)。例如，下面为周一设置午餐和晚餐时段：
 

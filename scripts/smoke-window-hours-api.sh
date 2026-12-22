@@ -52,10 +52,18 @@ RUN_ID="$(date +%s)-$$"
 PROJECT="window-hours-api-smoke-${RUN_ID}"
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/window-hours-api-smoke.XXXXXX")"
 COMPOSE_FILE="$RUN_DIR/compose.yaml"
+EVIDENCE_DIR="${WINDOW_HOURS_EVIDENCE_DIR:-}"
 MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(openssl rand -hex 24)}"
 JWT_SECRET="${JWT_SECRET:-$(openssl rand -base64 48 | tr -d '\n')}"
 INTERNAL_TOKEN="${INTERNAL_TOKEN:-$(openssl rand -hex 32)}"
 MAVEN_REPO="${WINDOW_HOURS_MAVEN_REPO:-${HOME:-$(python3 -c 'from pathlib import Path; print(Path.home())')}/.m2/repository}"
+
+if [[ -n "$EVIDENCE_DIR" ]]; then
+  if [[ "$EVIDENCE_DIR" != /* ]]; then
+    EVIDENCE_DIR="$ROOT/$EVIDENCE_DIR"
+  fi
+  mkdir -p "$EVIDENCE_DIR"
+fi
 
 free_port() {
   python3 -c 'import socket; sock=socket.socket(); sock.bind(("127.0.0.1",0)); print(sock.getsockname()[1]); sock.close()'
@@ -99,6 +107,22 @@ volumes:
   mysql-data:
 EOF
 
+persist_evidence_file() {
+  local source="$1" target_name="${2:-${1##*/}}"
+  [[ -n "$EVIDENCE_DIR" && -f "$source" ]] || return 0
+  cp "$source" "$EVIDENCE_DIR/$target_name"
+}
+
+persist_run_evidence() {
+  local pattern source
+  [[ -n "$EVIDENCE_DIR" ]] || return 0
+  for pattern in 'canteen-menu-*.log' '*.http.txt' 'daily-menu*.json'; do
+    for source in "$RUN_DIR"/$pattern; do
+      [[ -f "$source" ]] && persist_evidence_file "$source"
+    done
+  done
+}
+
 cleanup() {
   local status=$? teardown_status=0
   trap - EXIT INT TERM
@@ -106,6 +130,7 @@ cleanup() {
     kill "$SERVICE_PID" 2>/dev/null || true
     wait "$SERVICE_PID" 2>/dev/null || true
   fi
+  persist_run_evidence
   if [[ "$status" != 0 ]]; then
     [[ -n "$SERVICE_LOG" && -f "$SERVICE_LOG" ]] && tail -80 "$SERVICE_LOG" >&2 || true
     docker compose -p "$PROJECT" -f "$COMPOSE_FILE" logs --tail 40 mysql redis >&2 || true
@@ -174,6 +199,27 @@ start_menu_service() {
       --canteen.clock.fixed-at="$fixed_at" >"$logfile" 2>&1 &
   SERVICE_PID="$!"
   wait_for_url "$MENU_URL/actuator/health" '菜单服务' "$logfile" 360
+}
+
+capture_http() {
+  local fixed_at="$1" evidence_name="$2" body_file="$3" url="$4" status
+  if ! status="$(curl -sS --max-time 10 -o "$body_file" -w '%{http_code}' "$url")"; then
+    printf 'HTTP 请求失败：%s\n' "$url" >&2
+    return 1
+  fi
+  {
+    printf 'synthetic_clock=%s\n' "$fixed_at"
+    printf 'url=%s\n' "$url"
+    printf 'http_status=%s\n' "$status"
+    printf 'response_body=\n'
+    cat "$body_file"
+    printf '\n'
+  } > "$RUN_DIR/$evidence_name"
+  persist_evidence_file "$RUN_DIR/$evidence_name"
+  if [[ "$status" != 2?? ]]; then
+    printf 'HTTP 状态码不是 2xx：%s (%s)\n' "$status" "$url" >&2
+    return 1
+  fi
 }
 
 cat > "$RUN_DIR/assert_window_hours.py" <<'PY'
@@ -314,7 +360,8 @@ put_window_hours() {
 put_window_hours "$RUN_DIR/open.json" "$RUN_DIR/open.json.response"
 python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.json.response"
-curl -fsS "$MENU_URL/daily?merchantId=1" > "$RUN_DIR/daily-menu-before-open.json"
+capture_http 2026-12-08T10:59:00 daily-menu-outside-window.http.txt \
+  "$RUN_DIR/daily-menu-before-open.json" "$MENU_URL/daily?merchantId=1"
 python3 "$RUN_DIR/assert_daily_menu.py" "$MENU_TEST_DATE" false < "$RUN_DIR/daily-menu-before-open.json"
 curl -fsS "$request_url" > "$RUN_DIR/open.get.json"
 python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
@@ -326,7 +373,8 @@ start_menu_service 2026-12-08T11:00:00 "$RUN_DIR/canteen-menu-open.log"
 curl -fsS "$request_url" > "$RUN_DIR/open-at-start.json"
 python3 "$RUN_DIR/assert_window_hours.py" open "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
   < "$RUN_DIR/open-at-start.json"
-curl -fsS "$MENU_URL/daily?merchantId=1" > "$RUN_DIR/daily-menu.json"
+capture_http 2026-12-08T11:00:00 daily-menu-inside-window.http.txt \
+  "$RUN_DIR/daily-menu.json" "$MENU_URL/daily?merchantId=1"
 python3 "$RUN_DIR/assert_daily_menu.py" "$MENU_TEST_DATE" true < "$RUN_DIR/daily-menu.json"
 echo '可控时钟到达开门时刻后接单通过。'
 echo '开门时今日菜单及可售状态 HTTP 查询通过。'
