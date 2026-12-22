@@ -16,6 +16,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -39,6 +40,9 @@ DEFAULT_FROM_TIME = "11:00"
 DEFAULT_UNTIL_TIME = "13:00"
 INVALID_DATE_MESSAGE = "菜单日期格式无效，请使用 YYYY-MM-DD"
 REDACTED = "<redacted>"
+ISOLATED_EXPECTED_DATE = "2026-12-08"
+ISOLATED_EXPECTED_DISH = "麻婆豆腐"
+ISOLATED_EXPECTED_PRICE_CENTS = 1200
 
 
 @dataclass(frozen=True)
@@ -720,9 +724,178 @@ def run_smoke(options: Mapping[str, Any]) -> int:
     return status
 
 
+def isolated_output_directory() -> Path:
+    configured = os.environ.get("SMOKE_OUTPUT_DIR")
+    if configured:
+        output_dir = Path(configured).expanduser()
+        if not output_dir.is_absolute():
+            output_dir = Path.cwd() / output_dir
+        return output_dir.resolve()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return (Path(tempfile.gettempdir()) / f"smoke-canteen-current-head-recovery-{stamp}").resolve()
+
+
+def isolated_assertion(
+    name: str,
+    expected: Any,
+    actual: Any,
+    assertions: list[dict[str, Any]],
+) -> None:
+    assertions.append(
+        {
+            "name": name,
+            "expected": expected,
+            "actual": actual,
+            "passed": actual == expected,
+        }
+    )
+
+
+def verify_isolated_evidence(output_dir: Path) -> list[dict[str, Any]]:
+    """Verify the fixed-date menu evidence produced by the shell smoke test."""
+
+    assertions: list[dict[str, Any]] = []
+    menu = read_json(output_dir / "daily-menu.json")
+    isolated_assertion("菜单 HTTP 业务码", 0, menu.get("code") if isinstance(menu, dict) else None, assertions)
+    menu_data = menu.get("data") if isinstance(menu, dict) else None
+    isolated_assertion(
+        "菜单日期",
+        ISOLATED_EXPECTED_DATE,
+        menu_data.get("bizDate") if isinstance(menu_data, dict) else None,
+        assertions,
+    )
+    isolated_assertion(
+        "商户编号",
+        1,
+        menu_data.get("merchantId") if isinstance(menu_data, dict) else None,
+        assertions,
+    )
+    items = menu_data.get("items") if isinstance(menu_data, dict) else None
+    isolated_assertion("菜单菜品数量", 1, len(items) if isinstance(items, list) else None, assertions)
+    item = items[0] if isinstance(items, list) and len(items) == 1 else None
+    isolated_assertion(
+        "菜名", ISOLATED_EXPECTED_DISH, item.get("dishName") if isinstance(item, dict) else None, assertions
+    )
+    isolated_assertion(
+        "价格（分）",
+        ISOLATED_EXPECTED_PRICE_CENTS,
+        item.get("priceCents") if isinstance(item, dict) else None,
+        assertions,
+    )
+    isolated_assertion(
+        "剩余库存", 30, item.get("stockLeft") if isinstance(item, dict) else None, assertions
+    )
+    isolated_assertion(
+        "菜品可售", True, item.get("available") if isinstance(item, dict) else None, assertions
+    )
+
+    window = read_json(output_dir / "open-at-start.json")
+    isolated_assertion("营业状态业务码", 0, window.get("code") if isinstance(window, dict) else None, assertions)
+    window_data = window.get("data") if isinstance(window, dict) else None
+    isolated_assertion(
+        "营业状态", "OPEN", window_data.get("status") if isinstance(window_data, dict) else None, assertions
+    )
+    isolated_assertion(
+        "营业中接单",
+        True,
+        window_data.get("acceptingOrders") if isinstance(window_data, dict) else None,
+        assertions,
+    )
+    isolated_assertion(
+        "当天营业时段",
+        [{"startTime": "11:00", "endTime": "13:00"}],
+        window_data.get("todayPeriods") if isinstance(window_data, dict) else None,
+        assertions,
+    )
+    return assertions
+
+
+def run_isolated_smoke(output_dir: Path) -> int:
+    """Run the dependency-isolated shell smoke test used by the no-argument mode."""
+
+    output_dir = output_dir.resolve()
+    if output_dir.exists() and any(output_dir.iterdir()):
+        print(f"证据目录必须为空：{output_dir}", file=sys.stderr)
+        return 2
+    output_dir.mkdir(parents=True, exist_ok=True)
+    command = ["bash", "scripts/smoke-window-hours-api.sh"]
+    environment = os.environ.copy()
+    environment["WINDOW_HOURS_EVIDENCE_DIR"] = str(output_dir)
+    started_at = utc_now()
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=1200,
+            check=False,
+        )
+        run_output = completed.stdout or ""
+        return_code = completed.returncode
+    except subprocess.TimeoutExpired as error:
+        run_output = error.stdout or ""
+        if isinstance(run_output, bytes):
+            run_output = run_output.decode("utf-8", errors="replace")
+        run_output += f"\n隔离冒烟超时：{error}\n"
+        return_code = 124
+    except OSError as error:
+        run_output = f"无法启动隔离冒烟：{error}\n"
+        return_code = 1
+
+    (output_dir / "run.log").write_text(run_output, encoding="utf-8")
+    if run_output:
+        print(run_output, end="" if run_output.endswith("\n") else "\n", flush=True)
+
+    assertions: list[dict[str, Any]] = []
+    verification_error: str | None = None
+    try:
+        assertions = verify_isolated_evidence(output_dir)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError) as error:
+        verification_error = str(error)
+    failed = [assertion for assertion in assertions if not assertion["passed"]]
+    passed = return_code == 0 and verification_error is None and not failed
+    summary = {
+        "passed": passed,
+        "started_at": started_at,
+        "finished_at": utc_now(),
+        "command": command,
+        "working_directory": ".",
+        "fixed_date": ISOLATED_EXPECTED_DATE,
+        "expected_menu": {
+            "merchant_id": 1,
+            "dish_name": ISOLATED_EXPECTED_DISH,
+            "price_cents": ISOLATED_EXPECTED_PRICE_CENTS,
+        },
+        "assertions": assertions,
+        "verification_error": verification_error,
+        "shell_exit_code": return_code,
+        "service_logs": sorted(path.name for path in output_dir.glob("canteen-menu-*.log")),
+        "evidence_directory": str(output_dir),
+    }
+    write_json(output_dir / "summary.json", summary)
+    print(f"证据目录：{output_dir}", flush=True)
+    if not passed:
+        for assertion in failed:
+            print(
+                f"[FAIL] {assertion['name']}: 预期 {assertion['expected']!r}，实际 {assertion['actual']!r}",
+                file=sys.stderr,
+            )
+        if verification_error:
+            print(f"[FAIL] 无法核验隔离 HTTP 响应：{verification_error}", file=sys.stderr)
+        return 1
+    print("固定日期菜单、价格与 OPEN 接单状态均通过真实 HTTP 接口核验。", flush=True)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    actual_argv = list(sys.argv[1:] if argv is None else argv)
+    if not actual_argv:
+        return run_isolated_smoke(isolated_output_directory())
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(actual_argv)
     try:
         options = resolve_options(args)
         return run_smoke(options)

@@ -66,6 +66,11 @@ REDIS_PORT="$(free_port)"
 MENU_PORT="$(free_port)"
 MYSQL_CONTAINER="${PROJECT}-mysql"
 MENU_URL="http://127.0.0.1:$MENU_PORT"
+EVIDENCE_DIR="${WINDOW_HOURS_EVIDENCE_DIR:-${TMPDIR:-/tmp}/window-hours-api-smoke-evidence}"
+mkdir -p "$EVIDENCE_DIR"
+BUILD_LOG="$EVIDENCE_DIR/build.log"
+HTTP_EVIDENCE="$RUN_DIR/http-requests.tsv"
+printf 'method\turl\tpayload\tstatus\tresponse\n' > "$HTTP_EVIDENCE"
 
 cat > "$COMPOSE_FILE" <<EOF
 services:
@@ -109,6 +114,17 @@ cleanup() {
   if [[ "$status" != 0 ]]; then
     [[ -n "$SERVICE_LOG" && -f "$SERVICE_LOG" ]] && tail -80 "$SERVICE_LOG" >&2 || true
     docker compose -p "$PROJECT" -f "$COMPOSE_FILE" logs --tail 40 mysql redis >&2 || true
+  fi
+  if [[ -f "$BUILD_LOG" ]]; then
+    cp "$BUILD_LOG" "$RUN_DIR/build.log"
+  fi
+  # Service logs are created under RUN_DIR already. Copying them to the same
+  # path makes `cp` fail and, with `set -e`, can skip evidence archival and
+  # Compose teardown.
+  if [[ -d "$EVIDENCE_DIR" ]]; then
+    find "$RUN_DIR" -maxdepth 1 -type f \
+      ! -name 'compose.yaml' ! -name 'assert_*.py' \
+      -exec cp -f {} "$EVIDENCE_DIR/" \;
   fi
   if docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null; then
     rm -rf "$RUN_DIR"
@@ -174,6 +190,30 @@ start_menu_service() {
       --canteen.clock.fixed-at="$fixed_at" >"$logfile" 2>&1 &
   SERVICE_PID="$!"
   wait_for_url "$MENU_URL/actuator/health" '菜单服务' "$logfile" 360
+}
+
+request_get() {
+  local url="$1" output="$2" status
+  status="$(curl -sS -o "$output" -w '%{http_code}' "$url")"
+  printf 'GET\t%s\t-\t%s\t%s\n' "$url" "$status" "$(basename "$output")" >> "$HTTP_EVIDENCE"
+  if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
+    cat "$output" >&2
+    return 1
+  fi
+}
+
+request_put() {
+  local url="$1" payload="$2" output="$3" status
+  status="$(curl -sS -o "$output" -w '%{http_code}' -X PUT "$url" \
+    -H 'Content-Type: application/json' \
+    -H 'X-User-Role: merchant' \
+    -H 'X-Merchant-Id: 1' \
+    --data-binary "@$payload")"
+  printf 'PUT\t%s\t%s\t%s\t%s\n' "$url" "$(basename "$payload")" "$status" "$(basename "$output")" >> "$HTTP_EVIDENCE"
+  if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
+    cat "$output" >&2
+    return 1
+  fi
 }
 
 cat > "$RUN_DIR/assert_window_hours.py" <<'PY'
@@ -251,8 +291,12 @@ for attempt in $(seq 1 120); do
 done
 
 echo '正在构建当前工作区的菜单服务。'
-(cd "$ROOT/canteen-backend" && mvn --batch-mode --no-transfer-progress \
-  -Dmaven.repo.local="$MAVEN_REPO" -DskipTests package -pl canteen-menu -am)
+if ! (cd "$ROOT/canteen-backend" && mvn --batch-mode --no-transfer-progress \
+  -Dmaven.repo.local="$MAVEN_REPO" -DskipTests package -pl canteen-menu -am) >"$BUILD_LOG" 2>&1; then
+  cat "$BUILD_LOG" >&2
+  exit 1
+fi
+cat "$BUILD_LOG"
 
 MENU_JAR="$ROOT/canteen-backend/canteen-menu/target/canteen-menu-1.0.0.jar"
 EXPECTED_DAY=2
@@ -260,6 +304,27 @@ EXPECTED_OPEN=11:00:00
 EXPECTED_CLOSE=13:00:00
 EXPECTED_RESUME=2026-12-08T11:30:00
 MENU_TEST_DATE=2026-12-08
+
+cat > "$RUN_DIR/commands.txt" <<EOF
+构建命令（工作目录：canteen-backend）：
+mvn --batch-mode --no-transfer-progress -Dmaven.repo.local=<MAVEN_REPO> -DskipTests package -pl canteen-menu -am
+
+真实菜单服务启动命令（每次以隔离端口启动；自动生成的密钥值已省略）：
+env SERVER_ADDRESS=127.0.0.1 SERVER_PORT=$MENU_PORT SPRING_PROFILES_ACTIVE=smoke MYSQL_HOST=127.0.0.1 MYSQL_PORT=$MYSQL_PORT MYSQL_USER=root MYSQL_PASSWORD=<已省略> REDIS_HOST=127.0.0.1 REDIS_PORT=$REDIS_PORT JWT_SECRET=<已省略> INTERNAL_TOKEN=<已省略> SPRING_CLOUD_NACOS_CONFIG_ENABLED=false SPRING_CLOUD_NACOS_DISCOVERY_ENABLED=false SPRING_CLOUD_NACOS_CONFIG_IMPORT_CHECK_ENABLED=false java -Xms64m -Xmx256m -Djava.io.tmpdir=<isolated-temp> -Dcsp.sentinel.log.dir=<isolated-temp>/sentinel-logs -jar canteen-backend/canteen-menu/target/canteen-menu-1.0.0.jar --canteen.clock.fixed-at=${MENU_TEST_DATE}T10:59:00
+脚本会重启服务，固定时钟依次为 ${MENU_TEST_DATE}T10:59:00、${MENU_TEST_DATE}T11:00:00 与 $EXPECTED_RESUME；请求方法、URL、HTTP 状态及响应文件见 http-requests.tsv。
+
+服务就绪探测：
+GET $MENU_URL/actuator/health
+
+菜单与营业状态请求：
+实际请求和 HTTP 状态详见 http-requests.tsv；对应响应文件保留完整 JSON。
+固定日期菜单请求：GET $MENU_URL/daily?merchantId=1（服务端固定时钟 ${MENU_TEST_DATE}T11:00:00）
+
+冒烟入口：
+python3 scripts/smoke_canteen_current_head_recovery.py --output-dir <evidence-dir>
+
+断言：日期=$MENU_TEST_DATE，菜名=麻婆豆腐，价格=1200 分，库存=30，available=true；营业状态=OPEN，acceptingOrders=true。
+EOF
 
 docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" "$MYSQL_CLIENT" -uroot -e \
   "INSERT IGNORE INTO canteen_menu.daily_menu (merchant_id, biz_date, sell_start, sell_end) VALUES (1, '$MENU_TEST_DATE', '$EXPECTED_OPEN', '$EXPECTED_CLOSE');
@@ -283,6 +348,7 @@ assert isinstance(items, list) and len(items) == 1, menu
 item = items[0]
 assert item["dishId"] == 1, item
 assert item["dishName"] == "麻婆豆腐", item
+assert item["priceCents"] == 1200, item
 assert item["stockLeft"] == 30, item
 assert item["available"] is True, item
 PY
@@ -297,32 +363,28 @@ JSON
 start_menu_service 2026-12-08T10:59:00 "$RUN_DIR/canteen-menu-before-open.log"
 
 request_url="$MENU_URL/merchants/1/window-hours"
-curl -fsS "$request_url" > "$RUN_DIR/unconfigured.json"
+request_get "$request_url" "$RUN_DIR/unconfigured.json"
 python3 "$RUN_DIR/assert_window_hours.py" unconfigured 0 '' '' '' '' < "$RUN_DIR/unconfigured.json"
 echo '未配置窗口状态通过。'
 
 put_window_hours() {
   local payload="$1" output="$2"
-  curl -fsS -X PUT "$request_url" \
-    -H 'Content-Type: application/json' \
-    -H 'X-User-Role: merchant' \
-    -H 'X-Merchant-Id: 1' \
-    --data-binary "@$payload" > "$output"
+  request_put "$request_url" "$payload" "$output"
 }
 
 put_window_hours "$RUN_DIR/open.json" "$RUN_DIR/open.json.response"
 python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.json.response"
-curl -fsS "$request_url" > "$RUN_DIR/open.get.json"
+request_get "$request_url" "$RUN_DIR/open.get.json"
 python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.get.json"
 echo '关闭时段、下一营业时间及配置读取通过。'
 
 start_menu_service 2026-12-08T11:00:00 "$RUN_DIR/canteen-menu-open.log"
-curl -fsS "$request_url" > "$RUN_DIR/open-at-start.json"
+request_get "$request_url" "$RUN_DIR/open-at-start.json"
 python3 "$RUN_DIR/assert_window_hours.py" open "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
   < "$RUN_DIR/open-at-start.json"
-curl -fsS "$MENU_URL/daily?merchantId=1" > "$RUN_DIR/daily-menu.json"
+request_get "$MENU_URL/daily?merchantId=1" "$RUN_DIR/daily-menu.json"
 python3 "$RUN_DIR/assert_daily_menu.py" "$MENU_TEST_DATE" < "$RUN_DIR/daily-menu.json"
 echo '可控时钟到达开门时刻后接单通过。'
 echo '真实今日菜单 HTTP 查询及菜品数据通过。'
@@ -330,13 +392,13 @@ echo '真实今日菜单 HTTP 查询及菜品数据通过。'
 put_window_hours "$RUN_DIR/paused.json" "$RUN_DIR/paused.json.response"
 python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" "$EXPECTED_RESUME" \
   < "$RUN_DIR/paused.json.response"
-curl -fsS "$request_url" > "$RUN_DIR/paused.get.json"
+request_get "$request_url" "$RUN_DIR/paused.get.json"
 python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" "$EXPECTED_RESUME" \
   < "$RUN_DIR/paused.get.json"
 echo '临时暂停响应与持久化状态通过。'
 
 start_menu_service "$EXPECTED_RESUME" "$RUN_DIR/canteen-menu-resumed.log"
-curl -fsS "$request_url" > "$RUN_DIR/resumed.json"
+request_get "$request_url" "$RUN_DIR/resumed.json"
 python3 "$RUN_DIR/assert_window_hours.py" resumed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
   < "$RUN_DIR/resumed.json"
 echo '可控时钟到达恢复时刻后自动接单通过。'

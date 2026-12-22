@@ -846,7 +846,18 @@ npm run dev -- --host 0.0.0.0
 
 #### 当前工作区菜单恢复冒烟
 
-先启动本地基础设施和 Nacos；使用网关回放时还要先启动菜单服务（`8082`），确认它已注册到 Nacos 后再启动网关（`8080`）。启动顺序和环境变量见[快速开始 — 本地开发](#快速开始--本地开发)。从仓库根目录运行下面的 Python 脚本时，它默认复用已经启动的网关，不会启动或停止已有 Java 服务：
+脚本保留原有的 HTTP 回放 CLI，并新增默认的隔离真实服务模式。没有传入基地址、`--jar` 或 `--command` 时，脚本会调用隔离冒烟流程，下面的命令可以显式指定证据目录：
+
+```bash
+python3 scripts/smoke_canteen_current_head_recovery.py \
+  --output-dir "${TMPDIR:-/tmp}/smoke-canteen-current-head-recovery"
+```
+
+隔离模式会临时启动 MySQL 和 Redis，构建当前工作区的菜单服务，并以随机本地端口启动服务。服务使用固定的 `2026-12-08` 时钟，脚本通过真实 HTTP 请求检查窗口未配置、闭店、开门、临时暂停、恢复接单，以及该日期的今日菜单、菜名、价格、库存和可售状态。它不需要预先启动 Nacos、网关或其他 Java 服务，也不会操作手动启动的本地栈。
+
+隔离模式需要 Docker、Docker Compose v2、JDK 17、Maven、curl、OpenSSL 和 Python 3。该流程不需要 Node.js 或 Playwright。脚本退出时会停止自己启动的菜单服务，并清理本次 Compose 项目、卷和临时配置。证据目录会保留 `build.log`、`canteen-menu-*.log`、`http-requests.tsv`、请求响应 JSON、`commands.txt` 和 `summary.json`。`summary.json` 的 `passed` 为 `true` 且命令退出码为 `0` 才表示成功。
+
+需要复用已经启动的网关时，可继续使用旧版基地址和路径参数。该兼容模式要求先按[快速开始 — 本地开发](#快速开始--本地开发)启动基础设施、Nacos、菜单服务和网关，脚本不会替换或停止这些服务：
 
 ```bash
 python3 scripts/smoke_canteen_current_head_recovery.py \
@@ -855,7 +866,16 @@ python3 scripts/smoke_canteen_current_head_recovery.py \
   --output-dir "$TMPDIR/smoke-canteen-current-head-recovery"
 ```
 
-如果只需验证当前工作区菜单服务，也可让脚本自动构建并启动菜单服务。执行前仍需保持 MySQL、Redis 和 Nacos 在线，并让当前 shell 载入与本地服务相同的环境变量：
+也可以使用位置参数传入同一个基地址：
+
+```bash
+python3 scripts/smoke_canteen_current_head_recovery.py \
+  http://localhost:8080 \
+  --path-prefix /api/menu \
+  --output-dir "$TMPDIR/smoke-canteen-current-head-recovery"
+```
+
+若只需直连当前工作区菜单服务，可让脚本构建并启动 `--jar` 指定的进程。执行前保持 MySQL、Redis 和 Nacos 在线，并在当前 shell 载入本地服务使用的环境变量：
 
 ```bash
 source "$HOME/.canteen-local.env"
@@ -867,15 +887,17 @@ python3 scripts/smoke_canteen_current_head_recovery.py \
   --output-dir "$TMPDIR/smoke-canteen-current-head-recovery"
 ```
 
-`--build` 会在 `canteen-backend` 下执行 `mvn --batch-mode --no-transfer-progress -DskipTests package -pl canteen-menu -am`，然后用 `--jar` 指定的文件启动一个独立进程。脚本会轮询该服务的 `/actuator/health`，将构建和服务日志写入输出目录，完成检查后终止这个进程。脚本只清理自己启动的进程，不会停止已有服务或清理基础设施。
+`--build` 会在 `canteen-backend` 下执行 `mvn --batch-mode --no-transfer-progress -DskipTests package -pl canteen-menu -am`，再启动 `--jar` 指定的菜单服务进程。脚本轮询该服务的 `/actuator/health`，将构建和服务日志写入输出目录，并在检查结束后终止自己启动的进程。此兼容模式不启动基础设施、Nacos 或网关。`--command` 可替代 `--jar` 启动自定义服务命令。
 
-菜单网关的 `/api/menu/**` 路径是公开查询接口，无需附加 Bearer Token。脚本会检查以下三条真实 HTTP 路由：
+兼容模式继续接受位置基地址、`--base-url`、`--path-prefix`、`--merchant-id`、`--header`、`--timeout`、`--startup-timeout`、`--poll-interval`、`--output-dir`、`--command`、`--jar`、`--java`、`--service-port`、`--health-url`、`--jar-arg`、`--env`、`--build` 和 `--maven`。`--jar-arg`、`--env`、`--header` 可以重复传入。`SMOKE_API_BASE_URL`、`SMOKE_API_HEADERS`、`SMOKE_API_TOKEN`、`SMOKE_ACCESS_TOKEN` 及原有超时环境变量仍可用于非隔离回放。
+
+网关的 `/api/menu/**` 菜单查询路径无需 Bearer Token。脚本会检查以下三条 HTTP 路由：
 
 - `GET /api/menu/merchants/1/window-hours` 返回 HTTP 成功、业务 `code == 0`，并包含 `status`、`acceptingOrders`、`todayPeriods` 和 `weeklyPeriods`。
-- `GET /api/menu/daily?merchantId=1` 返回 HTTP 成功且业务 `code == 0`；有菜单数据时，`data.items` 必须是数组。
+- `GET /api/menu/daily?merchantId=1` 返回 HTTP 成功且业务 `code == 0`；有菜单数据时，`data.items` 必须为数组。
 - `GET /api/menu/daily/availability?merchantId=1&date=not-a-date&from=11:00&until=13:00` 返回 HTTP 错误或非零业务码，消息包含 `菜单日期格式无效，请使用 YYYY-MM-DD`。
 
-输出目录会生成 `window-hours.json`、`daily-menu.json`、`invalid-menu-date.json` 和 `summary.json`。逐项 JSON 保留请求、响应头、原始响应和解析后的 JSON；`summary.json` 中的 `passed` 为 `true` 且命令退出码为 `0` 才表示冒烟成功。若要直连菜单服务，请去掉网关的 `/api/menu` 前缀：
+兼容模式的输出目录会生成 `window-hours.json`、`daily-menu.json`、`invalid-menu-date.json` 和 `summary.json`。逐项 JSON 保存请求、响应头、原始响应和解析后的 JSON；`summary.json` 的 `passed` 为 `true` 且命令退出码为 `0` 才表示成功。直连菜单服务时地址为 `8082`，路径不带网关的 `/api/menu` 前缀：
 
 ```bash
 curl -sS 'http://localhost:8082/merchants/1/window-hours'
@@ -883,28 +905,10 @@ curl -sS 'http://localhost:8082/daily?merchantId=1'
 curl -sS 'http://localhost:8082/daily/availability?merchantId=1&date=not-a-date&from=11:00&until=13:00'
 ```
 
-遇到失败时，先查看 `summary.json` 的 `failures`，再打开对应的单项 JSON 核对 HTTP 状态、业务码和原始响应。网关返回 `404` 时，检查请求是否保留 `/api/menu` 前缀；直连 `8082` 时不要添加该前缀。连接被拒绝或网关找不到菜单服务时，检查基础设施是否就绪、菜单服务是否先于网关启动、Nacos 服务列表是否在线，以及 `8080`、`8082` 是否被其他进程占用。
-
-当前工作区恢复验收使用同一个 Python 脚本直接访问真实 HTTP API，不伪造服务或替换测试：
-
-```bash
-python3 scripts/smoke_canteen_current_head_recovery.py \
-  --base-url http://localhost:8080 \
-  --path-prefix /api/menu \
-  --output-dir "$TMPDIR/smoke-canteen-current-head-recovery"
-```
-
-脚本依次回放 `GET /api/menu/merchants/1/window-hours`（查询营业时间）、
-`GET /api/menu/daily?merchantId=1`（获取今日菜单）和
-`GET /api/menu/daily/availability?merchantId=1&date=not-a-date&from=11:00&until=13:00`
-（验证异常日期提示）。每个请求都会保存请求、响应头、原始响应和解析后的 JSON；输出目录包含
-`window-hours.json`、`daily-menu.json`、`invalid-menu-date.json` 与汇总文件 `summary.json`。
-汇总文件中的 `passed` 必须为 `true`，脚本才会返回成功。若网关使用其他地址，可替换
-`--base-url`，也可设置 `SMOKE_API_BASE_URL`。
+遇到兼容模式失败时，先看 `summary.json` 的 `failures`，再打开对应单项 JSON 核对 HTTP 状态、业务码和原始响应。网关请求返回 `404` 时检查是否保留 `/api/menu` 前缀；直连 `8082` 时不要添加该前缀。连接被拒绝或网关找不到菜单服务时，检查基础设施、菜单服务与网关的启动顺序、Nacos 服务列表，以及 `8080` 和 `8082` 是否被占用。网关地址不同时可改用 `--base-url`，或设置 `SMOKE_API_BASE_URL`。
 
 | 回放目标 | 命令 |
 |------|------|
-| 检查当前工作区菜单恢复链路 | `python3 scripts/smoke_canteen_current_head_recovery.py --base-url http://localhost:8080 --path-prefix /api/menu --output-dir "$TMPDIR/smoke-canteen-current-head-recovery"` |
 | 复现 CI 后端检查，并验收窗口营业时间真实 HTTP API | `bash scripts/smoke_canteen_ci_recovery.sh` |
 | 只验收窗口营业时间 HTTP API | `bash scripts/smoke-window-hours-api.sh` |
 | 验收窗口营业时间的商家端到学生端浏览器流程 | `bash scripts/smoke-window-hours.sh` |
@@ -913,7 +917,7 @@ python3 scripts/smoke_canteen_current_head_recovery.py \
 | 验收历史订单复购 | `bash scripts/smoke_reorder.sh --local-demo` |
 | 在已按快速开始启动的完整本地栈上运行端到端 API 流程 | `cd canteen-backend && source "$HOME/.canteen-local.env" && bash scripts/e2e.sh http://localhost:8080` |
 
-Python 网关回放和最后一个 E2E 命令复用前文手动启动的本地栈，不会启动或停止服务。当前工作区脚本只有在传入 `--jar` 或 `--command` 时才启动服务，并在退出时终止自己启动的进程；`--build` 只构建菜单模块，不负责启动基础设施、Nacos 或网关。标记为隔离环境的脚本会清理自己启动的容器、卷和临时文件。隔离脚本通常需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3；浏览器冒烟还需要 Node.js 22/npm 及 Playwright Chromium。每个脚本的输出会说明缺少的依赖和清理结果。完整 Maven、Vitest、构建及 CI 对照命令见[测试](#测试)；若要查看浏览器操作轨迹，可按对应功能文档中的说明打开 Playwright trace。
+Python 兼容回放和最后一个 E2E 命令复用前文手动启动的本地栈，不会启动或停止服务。隔离模式会清理自己启动的容器、卷和临时文件。隔离脚本通常需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3；浏览器冒烟还需要 Node.js 22/npm 及 Playwright Chromium。每个脚本的输出会说明缺少的依赖和清理结果。完整 Maven、Vitest、构建及 CI 对照命令见[测试](#测试)；若要查看浏览器操作轨迹，可按对应功能文档中的说明打开 Playwright trace。
 
 ---
 
