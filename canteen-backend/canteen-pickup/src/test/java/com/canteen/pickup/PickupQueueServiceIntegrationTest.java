@@ -31,7 +31,10 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = "spring.cloud.bootstrap.enabled=false"
+)
 @ActiveProfiles("test")
 @Testcontainers
 class PickupQueueServiceIntegrationTest {
