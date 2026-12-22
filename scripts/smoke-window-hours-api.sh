@@ -271,7 +271,8 @@ cat > "$RUN_DIR/assert_daily_menu.py" <<'PY'
 import json
 import sys
 
-expected_date = sys.argv[1]
+expected_date, expected_available = sys.argv[1:]
+expected_available = expected_available == "true"
 body = json.load(sys.stdin)
 assert body.get("code") == 0, body
 menu = body.get("data")
@@ -284,7 +285,7 @@ item = items[0]
 assert item["dishId"] == 1, item
 assert item["dishName"] == "麻婆豆腐", item
 assert item["stockLeft"] == 30, item
-assert item["available"] is True, item
+assert item["available"] is expected_available, item
 PY
 
 cat > "$RUN_DIR/open.json" <<'JSON'
@@ -313,19 +314,22 @@ put_window_hours() {
 put_window_hours "$RUN_DIR/open.json" "$RUN_DIR/open.json.response"
 python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.json.response"
+curl -fsS "$MENU_URL/daily?merchantId=1" > "$RUN_DIR/daily-menu-before-open.json"
+python3 "$RUN_DIR/assert_daily_menu.py" "$MENU_TEST_DATE" false < "$RUN_DIR/daily-menu-before-open.json"
 curl -fsS "$request_url" > "$RUN_DIR/open.get.json"
 python3 "$RUN_DIR/assert_window_hours.py" closed "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' 2026-12-08T11:00:00 \
   < "$RUN_DIR/open.get.json"
 echo '关闭时段、下一营业时间及配置读取通过。'
+echo '关窗时今日菜单仍可查询，菜品标记为暂不可售。'
 
 start_menu_service 2026-12-08T11:00:00 "$RUN_DIR/canteen-menu-open.log"
 curl -fsS "$request_url" > "$RUN_DIR/open-at-start.json"
 python3 "$RUN_DIR/assert_window_hours.py" open "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" '' '' \
   < "$RUN_DIR/open-at-start.json"
 curl -fsS "$MENU_URL/daily?merchantId=1" > "$RUN_DIR/daily-menu.json"
-python3 "$RUN_DIR/assert_daily_menu.py" "$MENU_TEST_DATE" < "$RUN_DIR/daily-menu.json"
+python3 "$RUN_DIR/assert_daily_menu.py" "$MENU_TEST_DATE" true < "$RUN_DIR/daily-menu.json"
 echo '可控时钟到达开门时刻后接单通过。'
-echo '真实今日菜单 HTTP 查询及菜品数据通过。'
+echo '开门时今日菜单及可售状态 HTTP 查询通过。'
 
 put_window_hours "$RUN_DIR/paused.json" "$RUN_DIR/paused.json.response"
 python3 "$RUN_DIR/assert_window_hours.py" paused "$EXPECTED_DAY" "$EXPECTED_OPEN" "$EXPECTED_CLOSE" "$EXPECTED_RESUME" "$EXPECTED_RESUME" \
