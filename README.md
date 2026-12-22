@@ -490,7 +490,21 @@ MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://loca
 bash scripts/smoke-menu-allergens.sh
 ```
 
-如需只验证菜单接口，可运行 `python scripts/smoke_canteen_allergen_filter.py`。该入口启动隔离的 Nacos、MySQL、Redis、菜单服务和网关，通过 `GET /api/menu/daily` 的真实 HTTP 请求检查花生命中菜品被排除、未命中菜品仍保留，以及大豆筛选无匹配时返回空菜单，不启动订单、取餐或 RocketMQ 服务；结束时会清理本次启动的 Compose 容器和卷。也可在本地服务启动后手动请求，例如：
+如需在没有外部服务、镜像或网络的环境中复现菜单接口筛选，可运行：
+
+```bash
+python3 scripts/smoke_canteen_allergen_filter.py
+```
+
+默认入口只使用 Python 标准库，在随机本机端口启动合成菜单 HTTP 服务，然后通过真实 `urllib` 请求 `/health` 和 `/api/menu/daily`。它会核对基线菜单的商户、C01 档口、菜单日期、营业时间、菜名、配料、库存和过敏原声明，并分别验证 `花生` 排除「花生香辣鸡」、`鱼类` 排除「水煮鱼」且其余菜名保留；服务退出时自动关闭，不需要 Docker、镜像、JDK、Maven、Node.js、npm、curl 或外网。
+
+需要隔离的 Java 菜单服务和网关时，显式运行完整真实服务入口：
+
+```bash
+python3 scripts/smoke_canteen_allergen_filter.py --real-service
+```
+
+该模式才会启动隔离的 Nacos、MySQL、Redis、菜单服务和网关，通过 `GET /api/menu/daily` 验证真实后端；它需要 Docker Compose、JDK 17、Maven、curl 等依赖，结束时会清理本次启动的 Compose 容器和卷。两种入口都不启动订单、取餐或 RocketMQ 服务。也可在已启动的真实本地服务上手动请求，例如：
 
 ```bash
 curl --get 'http://localhost:8080/api/menu/daily' \
@@ -1130,7 +1144,8 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | E2E 冒烟 | 完整业务流程，需全部服务运行和本地 C01 演示数据 | `cd canteen-backend && source "$HOME/.canteen-local.env" && bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |
-| 过敏原菜单 API 真实服务冒烟 | 通过隔离服务请求真实 `/api/menu/daily`，验证花生菜品排除、未命中菜品保留及大豆筛选空结果 | `python scripts/smoke_canteen_allergen_filter.py` |
+| 过敏原菜单 API 零依赖本地烟测 | 仅用 Python 标准库启动本地合成 HTTP 菜单，核对 C01 档口、菜单信息、菜名及花生/鱼类两种筛选结果 | `python3 scripts/smoke_canteen_allergen_filter.py` |
+| 过敏原菜单 API 真实服务冒烟 | 通过隔离 Java 服务请求真实 `/api/menu/daily`，验证真实后端的过敏原筛选 | `python3 scripts/smoke_canteen_allergen_filter.py --real-service` |
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |

@@ -43,6 +43,24 @@ curl --get 'http://localhost:8080/api/menu/daily' \
 
 商家声明不代表没有未列出的过敏原，也不能保证避免厨房交叉接触。筛选用于帮助点餐前查看已提供的信息，不构成医疗保证。
 
+## 零依赖本地菜单接口烟测
+
+不启动 Docker、Java 服务、镜像或前端时，可从仓库根目录运行：
+
+```bash
+python3 scripts/smoke_canteen_allergen_filter.py
+```
+
+默认入口只依赖 Python 标准库，会在 `127.0.0.1` 随机端口启动合成菜单 HTTP 服务，并使用真实 HTTP 请求访问 `/health` 和 `/api/menu/daily`。烟测先核对基线菜单的菜品名称、`星云川味档口` 的 C01 档口、菜单 ID、当天日期、营业时间，以及每道菜的配料、库存和过敏原声明；随后分别请求 `excludedAllergens=花生` 和 `excludedAllergens=鱼类`，确认「花生香辣鸡」与「水煮鱼」被排除且其余返回菜名正确。脚本会打印实际返回的菜单和两组筛选结果，成功后自动关闭本地服务。
+
+若要验收隔离的真实 Java 菜单服务，使用需要外部依赖的入口：
+
+```bash
+python3 scripts/smoke_canteen_allergen_filter.py --real-service
+```
+
+该入口实际调用 `scripts/smoke_allergen_menu_filter.sh`，需要 Docker Compose、JDK 17、Maven、curl 等工具；它与上面的零依赖本地合成烟测相互独立。完整浏览器流程仍使用下节的 `bash scripts/smoke-menu-allergens.sh`。
+
 ## 真实服务冒烟验证
 
 在仓库根目录运行：
