@@ -484,15 +484,22 @@ MYSQL_PASSWORD="$MYSQL_PASSWORD" bash canteen-backend/scripts/e2e.sh http://loca
 
 今日菜单卡片会显示饮食标签与过敏原提示；打开菜品详情，可查看商家填写的食材和声明。加入购物车后，结算前仍可复核菜品配料及过敏原状态，再按原有流程选择取餐时段并下单。筛选只读取商家提交的信息，不会根据菜名推断过敏原；商家标注不保证没有未列出的过敏原或厨房交叉接触，筛选结果也不是医疗保证。
 
-真实前后端链路由 `frontend/merchant.html`、`frontend/merchant.js` 的菜品表单开始，经 `/api/menu/dishes` 保存到 `canteen-menu`；学生页 `frontend/user.html`、`frontend/user.js` 请求 `/api/menu/daily` 并按所选过敏原及饮食偏好筛选今日菜品。订单记录展示服务端保存的下单时声明快照。接口和实现位置见 [`menu-allergens/README.md`](menu-allergens/README.md)；三道烟测示例菜见 [`dietary-menu/示例菜单.json`](dietary-menu/示例菜单.json)。真实服务冒烟脚本会启动隔离的本地基础设施、Java 服务及 Playwright 浏览器，验证不同标签菜品的筛选、详情提示、加入购物车和下单，并在退出时移除它启动的 Compose 容器和卷：
+真实前后端链路由 `frontend/merchant.html`、`frontend/merchant.js` 的菜品表单开始，经 `/api/menu/dishes` 保存到 `canteen-menu`；学生页 `frontend/user.html`、`frontend/user.js` 请求 `/api/menu/daily` 并按所选过敏原及饮食偏好筛选今日菜品。菜单卡片和详情可查看菜名、档口、当前菜单信息及商家填写的配料与过敏原声明；订单记录展示服务端保存的下单时声明快照。全新本地数据库会从 `canteen-backend/scripts/init-db.sql` 加载虚构菜单，例如 C01 的麻婆豆腐（大豆）、水煮鱼（鱼类、大豆）、花生香辣鸡（花生、大豆），以及 C03 的牛肉面（含麸质）；初次启动时也会生成当日菜单和库存。接口和实现位置见 [`menu-allergens/README.md`](menu-allergens/README.md)；三道浏览器烟测示例菜见 [`dietary-menu/示例菜单.json`](dietary-menu/示例菜单.json)。真实服务冒烟脚本会启动隔离的本地基础设施、Java 服务及 Playwright 浏览器，验证不同标签菜品的筛选、详情提示、加入购物车和下单，并在退出时移除它启动的 Compose 容器和卷：
 
 ```bash
 bash scripts/smoke-menu-allergens.sh
 ```
 
-如需快速验证菜单接口，可运行 `bash scripts/smoke_allergen_menu_filter.sh`。脚本会启动同一套隔离的本地样例服务，通过真实 HTTP 请求检查过敏原命中菜品被排除、未命中菜品仍保留，以及无匹配结果时返回空菜单。退出时也会清理本次启动的 Compose 容器和卷。
+如需只验证菜单接口，可运行 `python scripts/smoke_canteen_allergen_filter.py`。该入口复用 `scripts/smoke_allergen_menu_filter.sh`，启动同一套隔离的本地合成菜单服务，并通过 `GET /api/menu/daily` 的真实 HTTP 请求检查花生命中菜品被排除、未命中菜品仍保留，以及大豆筛选无匹配时返回空菜单；结束时清理本次启动的 Compose 容器和卷。也可在本地服务启动后手动请求，例如：
 
-需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium；脚本会在本地构建服务并安装前端依赖。它使用独立的随机端口、数据库和临时配置，不连接共享演示数据库。已有的 `scripts/smoke-dietary-menu.sh` 仍可运行，覆盖忌口偏好、未知声明和完整下单取餐流程。
+```bash
+curl --get 'http://localhost:8080/api/menu/daily' \
+  --data-urlencode 'merchantId=1' \
+  --data-urlencode 'excludedAllergens=花生' \
+  --data-urlencode 'includeUnknownAllergens=false'
+```
+
+完整浏览器烟测 `scripts/smoke-menu-allergens.sh` 需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium；它会在本地构建服务并安装前端依赖。上面的 Python 菜单 API 烟测只需 Docker Compose、JDK 17、Maven、Python 3 和 `curl`，不启动浏览器或安装前端依赖。两种烟测均使用独立的随机端口、数据库和临时配置，不连接共享演示数据库。已有的 `scripts/smoke-dietary-menu.sh` 仍可运行，覆盖忌口偏好、未知声明和完整下单取餐流程。
 
 本机已有 Nacos 和 RocketMQ 时，也可复用它们以减少容器启动开销：设置 `DIETARY_NACOS_ADDR` 与 `DIETARY_ROCKETMQ_NAMESRV`（仅填地址和端口）。脚本只会读取并比对现有 `common.yaml`，内容不一致时会停止，不覆盖共享配置；MySQL、Redis 和验收数据仍在本次隔离的 Compose 环境中。使用本地快速开始中列出的默认端口时：
 
@@ -1101,7 +1108,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 类型 | 数据 |
 |------|------|
 | 用户 | 通过注册创建；初始化不写入演示密码 |
-| 商户与菜品 | C01 川味、C02 粤味、C03 面食；8 道虚构菜品，含价格、过敏原和营养信息 |
+| 商户与菜品 | C01 川味、C02 粤味、C03 面食；9 道虚构菜品，含价格、过敏原和营养信息 |
 | 每日菜单与库存 | 当前日期的菜单按数据库时间生成可售时间，每道菜初始及剩余库存各 30 份 |
 | 取餐时段 | 每日菜单售卖时间拆为半小时窗口，每个窗口初始容量 12 单；取消订单会释放名额 |
 
@@ -1123,6 +1130,7 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | E2E 冒烟 | 完整业务流程，需全部服务运行和本地 C01 演示数据 | `cd canteen-backend && source "$HOME/.canteen-local.env" && bash scripts/e2e.sh http://localhost:8080` |
 | 浏览器菜单与预订冒烟 | 顾客真实 UI 选餐、库存限量、预约窗口和取消订单；另测菜单营养/过敏原，需本地服务和 Docker MySQL | `cd frontend && MYSQL_PASSWORD="$MYSQL_PASSWORD" npm run test:e2e` |
 | 过敏原筛选真实服务冒烟 | 商家维护过敏原，学生对比筛选当前菜单、查看详情、结算前核对成分、下单并检查订单声明快照 | `bash scripts/smoke-menu-allergens.sh` |
+| 过敏原菜单 API 真实服务冒烟 | 通过隔离服务请求真实 `/api/menu/daily`，验证花生菜品排除、未命中菜品保留及大豆筛选空结果 | `python scripts/smoke_canteen_allergen_filter.py` |
 | 忌口筛选真实服务冒烟 | 商家维护标注，顾客验证花生筛选与未知菜品、完成原有下单和取餐流程 | `bash scripts/smoke-dietary-menu.sh` |
 | 常点菜收藏真实服务冒烟 | 验证双账号隔离、重新登录持久化、当前价格和供应状态、可售菜品加入现有购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 快捷套餐真实服务冒烟 | 验证从购物车保存与编辑套餐、检查价格和售罄提示、替换缺货菜品并核对购物车总价 | `SMOKE_E2E_GREP='真实服务保存并编辑套餐、替换缺货菜品后加入当前购物车' SMOKE_VERIFY_DIETARY=0 bash scripts/smoke-dietary-menu.sh` |
