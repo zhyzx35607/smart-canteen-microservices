@@ -1146,6 +1146,9 @@ function windowHoursCartMessage() {
     const reason = String(status.pauseReason || "").trim();
     return `窗口临时暂停接单，购物车已保留。${resumeAt ? `预计 ${resumeAt} 恢复。` : ""}${reason ? `说明：${reason}` : ""}`;
   }
+  if (status.status === "UNCONFIGURED") {
+    return "窗口尚未配置营业时段，暂不能提交订单。";
+  }
   if (status.status === "OPEN") {
     const nextOpen = formatWindowTime(status.nextOpenAt);
     return `窗口营业中但暂不接单，暂不能提交订单。${nextOpen ? `下一次可下单时间：${nextOpen}` : ""}`;

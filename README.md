@@ -48,7 +48,7 @@ cd ..
 
 ### 营业状态说明
 
-窗口状态接口为 `GET /api/menu/merchants/{merchantId}/window-hours`，商家使用同一路径的 `PUT` 保存配置。状态包括 `OPEN`（营业中）、`CLOSED`（当前未营业）、`PAUSED`（临时暂停接单）和 `UNCONFIGURED`（尚未配置营业时段）。只有 `OPEN` 且 `acceptingOrders=true` 时才能提交新订单。
+窗口状态接口为 `GET /api/menu/merchants/{merchantId}/window-hours`，商家使用同一路径的 `PUT` 保存配置。状态包括 `OPEN`（营业中）、`CLOSED`（当前未营业）、`PAUSED`（临时暂停接单）和 `UNCONFIGURED`（尚未配置营业时段）。有效临时暂停优先显示为 `PAUSED`；未配置周时段且未处于暂停时才显示 `UNCONFIGURED`。只有 `OPEN` 且 `acceptingOrders=true` 时才能提交新订单。
 
 营业时段按 `Asia/Shanghai` 计算，并采用左闭右开区间：包含开始时刻，不包含结束时刻。暂停只拦截新订单、保留购物车，不会取消已经成立的订单；到达预计恢复时间后，系统重新按周营业时段判断。完整配置示例和边界说明见[窗口营业时间与临时暂停](#窗口营业时间与临时暂停)。
 
@@ -374,7 +374,7 @@ bash scripts/smoke_canteen_budget_menu.sh
 
 商家可按星期配置窗口的多个当日营业时段，例如工作日午餐 11:00–14:00、晚餐 17:00–20:00。学生在菜单和窗口详情中可查看今日时段、当前状态（营业中、未营业或临时暂停）及下一次营业时间。时段按当天计算，首版不支持跨午夜营业。后端营业日历使用 `Asia/Shanghai` 时区，周时段和恢复时间均按中国标准时间解释。
 
-每段营业时段的结束时间必须晚于开始时间，同一天的时段不能重叠，但可以首尾相接。营业区间包含开始时刻、不包含结束时刻；未配置的星期不营业，若一周都没有配置时段则状态为 `UNCONFIGURED`、不接单且不提供下一次营业时间。
+每段营业时段的结束时间必须晚于开始时间，同一天的时段不能重叠，但可以首尾相接。营业区间包含开始时刻、不包含结束时刻；未配置的星期不营业。若一周都没有配置时段且当前没有有效暂停，状态为 `UNCONFIGURED`、不接单且不提供下一次营业时间；若仍在有效暂停期间，状态优先为 `PAUSED`，并按预计恢复时间计算下一次营业时间（没有周时段时为空）。
 
 营业时间与临时暂停由商家窗口设置维护。临时暂停可填写恢复接单时间和说明；暂停期间服务端会拒绝新订单，前端保留购物车中的菜品并提示暂不能提交。暂停不会取消已成立订单，商家仍可按原订单流程处理。
 
@@ -1175,6 +1175,9 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | 类型 | 范围 | 命令 |
 |------|------|------|
 | 单元测试 | 60+ 个用例，覆盖 Service/Controller/Filter/状态机/消息监听器 | `cd canteen-backend && mvn test` |
+| 窗口营业状态单元与控制器测试 | 覆盖未配置、营业区间边界、时段间隙、下一营业时间、暂停恢复及重叠/跨午夜配置拒绝 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=WindowHoursServiceTest,WindowHoursControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
+| 窗口营业时间真实 HTTP API 冒烟 | 隔离启动 MySQL、Redis 和当前工作区菜单服务，以固定 `Asia/Shanghai` 时钟检查未配置、未开门、开门、暂停持久化及到达恢复时间后的状态 | `bash scripts/smoke-window-hours-api.sh` |
+| 后端 CI 与营业时间 API 联合验收 | 先运行 CI 后端 Maven 测试，再执行隔离的窗口营业时间 HTTP API 冒烟 | `bash scripts/smoke_canteen_ci_recovery.sh` |
 | 集成测试 | 18 个用例（H2 内存库 + Testcontainers Redis） | `cd canteen-backend && mvn test -Dtest="*IntegrationTest"` |
 | 菜单时段可用性单元与控制器测试 | 覆盖按完整供应时段筛选、库存状态、价格上限、边界值、空价排除、无菜单和错误时间范围 | `cd canteen-backend && mvn -pl canteen-menu -am -Dtest=DailyMenuServiceTest,DailyMenuAvailabilityControllerTest -Dsurefire.failIfNoSpecifiedTests=false test` |
 | 菜单时段可用性真实服务冒烟 | 隔离启动 MySQL、Redis、Nacos 和菜单服务，验证商户/日期筛选、完整时段覆盖、库存状态、无菜单日期及未知商户；需 Docker、Docker Compose、Maven、Java 和本地镜像/网络可用 | `bash scripts/smoke_menu_availability.sh` |

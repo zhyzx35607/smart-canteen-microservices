@@ -23,6 +23,9 @@ function statusPresentation(status) {
   if (status?.errorMessage) {
     return { label: "营业状态暂不可用", description: status.errorMessage, className: "is-unavailable" };
   }
+  if (status?.status === "UNCONFIGURED") {
+    return { label: "尚未配置营业时段", description: "窗口暂未设置营业时间，目前无法下单", className: "is-closed" };
+  }
   if (status?.status === "PAUSED") {
     return { label: "临时暂停", description: "商家暂时停止接单", className: "is-paused" };
   }
@@ -40,7 +43,7 @@ function renderStatus(status, detailed) {
   const periods = Array.isArray(status?.todayPeriods) ? status.todayPeriods : [];
   const periodText = periods.length
     ? periods.map(period => `${formatWindowTime(period.startTime)}–${formatWindowTime(period.endTime)}`).join("、")
-    : !status ? "正在查询今日时段" : status.errorMessage ? "今日时段暂不可用" : "今日暂无营业时段";
+    : !status ? "正在查询今日时段" : status.errorMessage ? "今日时段暂不可用" : status.status === "UNCONFIGURED" ? "尚未配置营业时段" : "今日暂无营业时段";
   const nextOpen = formatWindowTime(status?.nextOpenAt);
   const pauseReason = String(status?.pauseReason || "").trim();
   const resumeAt = formatWindowTime(status?.resumeAt);

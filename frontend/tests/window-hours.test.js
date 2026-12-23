@@ -66,6 +66,21 @@ describe("学生端营业状态展示", () => {
     expect(closed).toContain("下一次可下单时间：2026-12-10 17:00");
   });
 
+  it("明确显示未配置营业时段且不虚构下一次营业时间", () => {
+    renderWindowHours({
+      status: "UNCONFIGURED",
+      acceptingOrders: false,
+      todayPeriods: [],
+      nextOpenAt: null
+    });
+
+    const detail = elements.get("window-hours-detail").innerHTML;
+    expect(detail).toContain("尚未配置营业时段");
+    expect(detail).toContain("窗口暂未设置营业时间，目前无法下单");
+    expect(detail).toContain("今日时段：尚未配置营业时段");
+    expect(detail).not.toContain("下一次可下单时间");
+  });
+
   it("展示暂停预计恢复时间、暂停原因和下一次可下单时间", () => {
     renderWindowHours({
       status: "PAUSED",
