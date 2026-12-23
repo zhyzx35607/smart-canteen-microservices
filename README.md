@@ -12,8 +12,67 @@
 
 ---
 
+## 快速上手
+
+### 功能简介
+
+系统面向校园和园区食堂的三类使用者：
+
+- **顾客**：浏览今日菜单、按过敏原和忌口筛选、加入购物车、下单、查看取餐码、复购历史订单和收藏常吃菜品。
+- **商家**：维护菜品、价格、库存、配料和过敏原，配置窗口营业时间，接单备餐、叫号并核销取餐。
+- **取餐大屏**：实时显示各窗口的出餐进度和待取餐队列。
+
+后端由用户、菜单、订单、取餐排队和网关五个微服务组成；前端页面和 API 均可单独验证，详细功能见[项目特性](#项目特性)。
+
+### 安装与运行方式
+
+首次使用请准备 JDK 17、Maven 3.8+、Docker Desktop 或 Docker Engine + Compose、Node.js 22+ 和 npm。只运行 HTTP 冒烟时还需要 `curl`、OpenSSL 和 Python 3；浏览器冒烟另外需要 Playwright Chromium。前端依赖和浏览器可从仓库根目录安装：
+
+```bash
+cd frontend
+npm ci
+npx playwright install chromium  # 仅浏览器冒烟需要
+cd ..
+```
+
+按目标选择运行方式：
+
+| 目标 | 入口 | 说明 |
+|------|------|------|
+| 只查看页面和交互 | `cd frontend && npm run dev -- --host 0.0.0.0` | 使用浏览器中的离线演示数据，不连接后端、数据库或消息队列 |
+| 一键验收营业状态 | `bash scripts/smoke-window-hours-api.sh` | 自动创建隔离环境，通过真实 HTTP API 检查窗口营业时间 |
+| 一键复现 CI 并验收营业状态 | `bash scripts/smoke_canteen_ci_recovery.sh` | 先运行后端测试，再启动菜单服务验证未配置、开门、暂停和恢复 |
+| 完整本地联调 | [快速开始 — 本地开发](#快速开始--本地开发) | 手动启动基础设施、Nacos、5 个 Java 服务和 Vite 前端 |
+
+仓库没有用单个脚本强行启动完整本地栈；隔离冒烟脚本会自行启动所需服务并在结束时清理容器、卷和临时文件，适合快速验收单项功能。
+
+### 营业状态说明
+
+窗口状态接口为 `GET /api/menu/merchants/{merchantId}/window-hours`，商家使用同一路径的 `PUT` 保存配置。状态包括 `OPEN`（营业中）、`CLOSED`（当前未营业）、`PAUSED`（临时暂停接单）和 `UNCONFIGURED`（尚未配置营业时段）。只有 `OPEN` 且 `acceptingOrders=true` 时才能提交新订单。
+
+营业时段按 `Asia/Shanghai` 计算，并采用左闭右开区间：包含开始时刻，不包含结束时刻。暂停只拦截新订单、保留购物车，不会取消已经成立的订单；到达预计恢复时间后，系统重新按周营业时段判断。完整配置示例和边界说明见[窗口营业时间与临时暂停](#窗口营业时间与临时暂停)。
+
+### 常用冒烟命令
+
+以下命令都从仓库根目录执行。隔离脚本不会复用手动启动的本地栈；首次运行可能需要下载 Docker 镜像、Maven/npm 依赖或 Playwright 浏览器。
+
+| 验收目标 | 命令 |
+|------|------|
+| 营业时间 HTTP API | `bash scripts/smoke-window-hours-api.sh` |
+| 营业时间商家端到顾客端浏览器流程 | `bash scripts/smoke-window-hours.sh` |
+| CI 后端测试和营业状态恢复链路 | `bash scripts/smoke_canteen_ci_recovery.sh` |
+| 菜单时段可用性 | `bash scripts/smoke_menu_availability.sh` |
+| 预算内单品价格筛选 | `bash scripts/smoke_canteen_budget_menu.sh` |
+| 配料、过敏原和忌口筛选 | `bash scripts/smoke-menu-allergens.sh` |
+| 常点菜收藏和加入购物车 | `bash scripts/smoke-favorite-dishes.sh` |
+| 历史订单复购 | `bash scripts/smoke_reorder.sh --local-demo` |
+| 多人拼单 API 流程 | `bash scripts/smoke-group-cart.sh` |
+
+每个脚本的依赖、测试范围和清理行为见[本地回放](#本地回放)及对应功能章节；想查看完整 HTTP 输出时，可直接运行 `scripts/smoke_canteen_ci_recovery.py`。
+
 ## 目录
 
+- [快速上手](#快速上手)
 - [项目特性](#项目特性)
 - [一键验收历史订单复购](#一键验收历史订单复购)
 - [一键体验常点菜收藏](#一键体验常点菜收藏)

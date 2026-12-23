@@ -26,7 +26,7 @@ function statusPresentation(status) {
   if (status?.status === "PAUSED") {
     return { label: "临时暂停", description: "商家暂时停止接单", className: "is-paused" };
   }
-  if (status?.status === "OPEN" && status.acceptingOrders) {
+  if (windowCanAcceptOrders(status)) {
     return { label: "营业中 · 正在接单", description: "当前可以下单", className: "is-open" };
   }
   if (status?.status === "OPEN") {
@@ -50,7 +50,7 @@ function renderStatus(status, detailed) {
     <span class="window-hours-description">${escapeHtml(presentation.description)}</span>`;
   if (detailed) {
     html += `<div class="window-hours-meta"><span>今日时段：${escapeHtml(periodText)}</span>`;
-    if (nextOpen) html += `<span>下一次营业：${escapeHtml(nextOpen)}</span>`;
+    if (nextOpen) html += `<span>下一次可下单时间：${escapeHtml(nextOpen)}</span>`;
     if (status?.status === "PAUSED" && resumeAt) html += `<span>预计恢复：${escapeHtml(resumeAt)}</span>`;
     if (status?.status === "PAUSED" && pauseReason) html += `<span>暂停说明：${escapeHtml(pauseReason)}</span>`;
     html += "</div>";

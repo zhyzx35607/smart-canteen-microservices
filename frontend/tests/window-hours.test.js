@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../common/api.js", () => ({
-  escapeHtml: value => String(value)
+  escapeHtml: value => String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[character]))
 }));
 
-import { renderWindowHours } from "../window-hours/student.js";
+import { renderWindowHours, windowCanAcceptOrders } from "../window-hours/student.js";
 
 let elements;
 
@@ -21,27 +27,84 @@ afterEach(() => {
 });
 
 describe("学生端营业状态展示", () => {
-  it("将暂停预计恢复时间与下一次营业时间分别展示", () => {
+  it("展示营业中且可接单状态", () => {
+    renderWindowHours({
+      status: "OPEN",
+      acceptingOrders: true,
+      todayPeriods: [{ startTime: "11:00", endTime: "14:00" }]
+    });
+
+    expect(elements.get("window-hours-banner").innerHTML).toContain("营业中 · 正在接单");
+    expect(elements.get("window-hours-detail").innerHTML).toContain("当前可以下单");
+    expect(elements.get("window-hours-detail").innerHTML).toContain("今日时段：11:00–14:00");
+  });
+
+  it("区分营业中但暂不接单与未营业", () => {
+    renderWindowHours({
+      status: "OPEN",
+      acceptingOrders: false,
+      nextOpenAt: "2026-12-10T17:00:00",
+      todayPeriods: [{ startTime: "11:00", endTime: "14:00" }]
+    });
+
+    const openButNotAccepting = elements.get("window-hours-detail").innerHTML;
+    expect(openButNotAccepting).toContain("营业中 · 暂不接单");
+    expect(openButNotAccepting).toContain("当前暂时无法下单");
+    expect(openButNotAccepting).toContain("下一次可下单时间：2026-12-10 17:00");
+    expect(openButNotAccepting).not.toContain("未营业");
+
+    renderWindowHours({
+      status: "CLOSED",
+      acceptingOrders: false,
+      nextOpenAt: "2026-12-10T17:00:00",
+      todayPeriods: [{ startTime: "11:00", endTime: "14:00" }]
+    });
+
+    const closed = elements.get("window-hours-detail").innerHTML;
+    expect(closed).toContain("未营业");
+    expect(closed).toContain("当前不在营业时段");
+    expect(closed).toContain("下一次可下单时间：2026-12-10 17:00");
+  });
+
+  it("展示暂停预计恢复时间、暂停原因和下一次可下单时间", () => {
     renderWindowHours({
       status: "PAUSED",
       acceptingOrders: false,
       resumeAt: "2026-12-10T13:30:00",
+      nextOpenAt: "2026-12-10T13:30:00",
+      pauseReason: "设备临时维护",
       todayPeriods: []
     });
 
     const detail = elements.get("window-hours-detail").innerHTML;
     expect(detail).toContain("预计恢复：2026-12-10 13:30");
-    expect(detail).not.toContain("下一次营业：");
+    expect(detail).toContain("暂停说明：设备临时维护");
+    expect(detail).toContain("下一次可下单时间：2026-12-10 13:30");
+  });
 
+  it("转义错误和暂停说明中的 HTML 特殊字符", () => {
     renderWindowHours({
       status: "PAUSED",
       acceptingOrders: false,
-      resumeAt: "2026-12-10T13:30:00",
-      nextOpenAt: "2026-12-11T11:00:00",
-      todayPeriods: []
+      errorMessage: "<img src=x onerror='alert(1)'>",
+      pauseReason: "<script>alert(1)</script>",
+      todayPeriods: [{ startTime: "<11:00", endTime: "14:00&" }]
     });
 
-    expect(elements.get("window-hours-detail").innerHTML)
-      .toContain("下一次营业：2026-12-11 11:00");
+    const detail = elements.get("window-hours-detail").innerHTML;
+    expect(detail).toContain("&lt;img src=x onerror=&#39;alert(1)&#39;&gt;");
+    expect(detail).not.toContain("<img");
+    expect(detail).not.toContain("<script>");
+  });
+});
+
+describe("windowCanAcceptOrders", () => {
+  it("只允许 OPEN 且 acceptingOrders 严格为 true", () => {
+    expect(windowCanAcceptOrders({ status: "OPEN", acceptingOrders: true })).toBe(true);
+    expect(windowCanAcceptOrders({ status: "OPEN", acceptingOrders: false })).toBe(false);
+    expect(windowCanAcceptOrders({ status: "OPEN", acceptingOrders: 1 })).toBe(false);
+    expect(windowCanAcceptOrders({ status: "CLOSED", acceptingOrders: true })).toBe(false);
+    expect(windowCanAcceptOrders({ status: "PAUSED", acceptingOrders: true })).toBe(false);
+    expect(windowCanAcceptOrders(null)).toBe(false);
   });
 });

@@ -1146,9 +1146,13 @@ function windowHoursCartMessage() {
     const reason = String(status.pauseReason || "").trim();
     return `窗口临时暂停接单，购物车已保留。${resumeAt ? `预计 ${resumeAt} 恢复。` : ""}${reason ? `说明：${reason}` : ""}`;
   }
+  if (status.status === "OPEN") {
+    const nextOpen = formatWindowTime(status.nextOpenAt);
+    return `窗口营业中但暂不接单，暂不能提交订单。${nextOpen ? `下一次可下单时间：${nextOpen}` : ""}`;
+  }
   if (!windowCanAcceptOrders(status)) {
     const nextOpen = formatWindowTime(status.nextOpenAt);
-    return `窗口当前未营业，暂不能提交订单。${nextOpen ? `下一次营业：${nextOpen}` : ""}`;
+    return `窗口当前未营业，暂不能提交订单。${nextOpen ? `下一次可下单时间：${nextOpen}` : ""}`;
   }
   return "";
 }
