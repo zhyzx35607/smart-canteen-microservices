@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.canteen.common.exception.BusinessException;
 import com.canteen.common.result.ResultCode;
+import com.canteen.menu.dto.DailyMenuPublishRequest;
 import com.canteen.menu.entity.DailyMenu;
 import com.canteen.menu.entity.DailyMenuItem;
 import com.canteen.menu.entity.Dish;
@@ -71,6 +72,28 @@ class DailyMenuServiceTest {
     @BeforeEach
     void setUp() {
         service = new DailyMenuService(menuMapper, itemMapper, dishMapper, merchantMapper, clock);
+    }
+
+    @Test
+    void publishMenuRejectsZeroLengthSellPeriodBeforeWriting() {
+        DailyMenuPublishRequest request = publishRequest(LocalTime.of(11, 0), LocalTime.of(11, 0));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.publishMenu(request));
+
+        assertEquals(40020, exception.getCode());
+        verifyNoInteractions(menuMapper, itemMapper, dishMapper, merchantMapper);
+    }
+
+    @Test
+    void publishMenuRejectsCrossMidnightSellPeriodBeforeWriting() {
+        DailyMenuPublishRequest request = publishRequest(LocalTime.of(23, 0), LocalTime.of(1, 0));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.publishMenu(request));
+
+        assertEquals(40020, exception.getCode());
+        verifyNoInteractions(menuMapper, itemMapper, dishMapper, merchantMapper);
     }
 
     @Test
@@ -492,5 +515,15 @@ class DailyMenuServiceTest {
         dish.setThreshold(threshold);
         dish.setOnShelf(onShelf);
         return dish;
+    }
+
+    private DailyMenuPublishRequest publishRequest(LocalTime sellStart, LocalTime sellEnd) {
+        DailyMenuPublishRequest request = new DailyMenuPublishRequest();
+        request.setMerchantId(1L);
+        request.setBizDate(LocalDate.of(2026, 12, 23));
+        request.setSellStart(sellStart);
+        request.setSellEnd(sellEnd);
+        request.setItems(List.of());
+        return request;
     }
 }

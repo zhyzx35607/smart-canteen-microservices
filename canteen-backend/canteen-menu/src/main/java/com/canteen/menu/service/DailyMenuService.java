@@ -54,6 +54,8 @@ public class DailyMenuService {
 
     @Transactional
     public DailyMenuVO publishMenu(DailyMenuPublishRequest req) {
+        validateSellPeriod(req);
+
         // 检查同日同商户是否已发布
         Long count = dailyMenuMapper.selectCount(
                 new LambdaQueryWrapper<DailyMenu>()
@@ -96,6 +98,13 @@ public class DailyMenuService {
 
         log.info("Daily menu published: menuId={}, merchantId={}, date={}", menu.getId(), req.getMerchantId(), req.getBizDate());
         return getMenuDetail(menu.getId());
+    }
+
+    private void validateSellPeriod(DailyMenuPublishRequest req) {
+        if (req == null || req.getSellStart() == null || req.getSellEnd() == null
+                || !req.getSellEnd().isAfter(req.getSellStart())) {
+            throw new BusinessException(40020, "开售时间必须早于停售时间");
+        }
     }
 
     public DailyMenuVO getTodayMenu(Long merchantId) {
