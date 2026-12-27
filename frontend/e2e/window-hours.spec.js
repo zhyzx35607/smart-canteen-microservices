@@ -8,7 +8,7 @@ function mysql(sql) {
   const password = process.env.MYSQL_PASSWORD;
   if (!password) throw new Error("请通过 MYSQL_PASSWORD 环境变量提供本地数据库密码。");
   return execFileSync("docker", [
-    "exec", "-i", "-e", "MYSQL_PWD", mysqlContainer, "mysql", "-uroot", "-N", "-B"
+    "exec", "-i", "-e", "MYSQL_PWD", mysqlContainer, process.env.MYSQL_CLIENT || "mysql", "-uroot", "-N", "-B"
   ], { encoding: "utf8", input: sql, env: { ...process.env, MYSQL_PWD: password } }).trim();
 }
 
@@ -114,7 +114,9 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     expect((await (await scheduleSaved).json()).code).toBe(0);
 
     await expect(dinerPage.locator("#window-hours-banner")).toContainText("营业中 · 正在接单", { timeout: 40_000 });
-    await expect(dinerPage.locator("#window-hours-detail")).toContainText("00:00–23:59");
+    await expect(dinerPage.getByText("今日营业时段与可下单时间", { exact: true })).toBeVisible();
+    await expect(dinerPage.locator("#window-hours-detail")).toContainText("今日时段：00:00–23:59");
+    await expect(dinerPage.locator("#window-hours-detail")).toContainText("可下单时间：当前可下单");
     console.log("商家保存每周时段后，学生菜单状态与时段详情已同步");
 
     const openStatus = await (await request.get(`${apiBase}/api/menu/merchants/1/window-hours`)).json();
@@ -146,12 +148,20 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
       response.url().endsWith("/api/menu/merchants/1/window-hours") && response.request().method() === "PUT"
     );
     await merchantPage.locator("#window-hours-pause-button").click();
-    expect((await (await pauseSaved).json()).code).toBe(0);
+    const pausedStatus = await (await pauseSaved).json();
+    expect(pausedStatus.code).toBe(0);
+    expect(pausedStatus.data.status).toBe("PAUSED");
+    const nextOrderTime = pausedStatus.data.nextOpenAt.replace("T", " ").slice(0, 16);
+    const expectedResume = pausedStatus.data.resumeAt.replace("T", " ").slice(0, 16);
 
     await expect(dinerPage.locator("#window-hours-banner")).toContainText("临时暂停", { timeout: 40_000 });
+    await expect(dinerPage.locator("#window-hours-detail")).toContainText("今日时段：00:00–23:59");
+    await expect(dinerPage.locator("#window-hours-detail")).toContainText(`下一次可下单：${nextOrderTime}`);
+    await expect(dinerPage.locator("#window-hours-detail")).toContainText(`预计恢复：${expectedResume}`);
     await expect(dinerPage.locator("#window-hours-detail")).toContainText(`暂停说明：${pauseReason}`);
     await expect(dinerPage.locator("#window-hours-cart-notice")).toContainText("购物车已保留");
     await expect(dinerPage.locator("#window-hours-cart-notice")).toContainText(pauseReason);
+    await expect(dinerPage.locator("#window-hours-cart-notice")).toContainText(`下一次可下单：${nextOrderTime}`);
     await expect(dinerPage.locator("#cart-items")).toContainText(dishName);
     await expect(dinerPage.locator("#checkout")).toBeDisabled();
 
@@ -159,7 +169,7 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
       headers: { ...dinerHeaders, "Idempotency-Key": `window-hours-paused-${Date.now()}` },
       data: { merchantId: 1, items: [{ dishId, quantity: 1 }], pickupWindow: slot.value }
     })).json();
-    expect(rejected.code).not.toBe(0);
+    expect(rejected.code).toBe(30001);
     expect(rejected.message).toContain("窗口临时暂停接单，暂不能下单");
 
     console.log("暂停后购物车仍保留且学生端和服务端均无法接收新订单");
@@ -171,6 +181,7 @@ test("窗口营业时间与临时暂停及时同步到学生菜单和购物车",
     expect((await (await resumed).json()).code).toBe(0);
 
     await expect(dinerPage.locator("#window-hours-banner")).toContainText("营业中 · 正在接单", { timeout: 40_000 });
+    await expect(dinerPage.locator("#window-hours-detail")).toContainText("可下单时间：当前可下单");
     await expect(dinerPage.locator("#window-hours-cart-notice")).toBeHidden();
     await expect(dinerPage.locator("#cart-items")).toContainText(dishName);
     await expect(dinerPage.locator("#checkout")).toBeEnabled();

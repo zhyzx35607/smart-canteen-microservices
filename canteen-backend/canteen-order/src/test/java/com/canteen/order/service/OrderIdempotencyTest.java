@@ -12,11 +12,18 @@ import com.canteen.order.mapper.OrderMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,12 +42,14 @@ class OrderIdempotencyTest {
     @Mock PickupServiceClient pickupClient;
     @Mock OrderStateMachine states;
     @Mock StringRedisTemplate redis;
+    @Mock ValueOperations<String, String> values;
     @Mock RocketMQConfig rocketMQ;
     OrderService service;
 
     @BeforeEach void setUp() {
         service = new OrderService(orderMapper, itemMapper, dishClient, inventoryClient, merchantClient, dailyMenuClient, menuClient,
-                pickupClient, states, redis, rocketMQ, Clock.systemDefaultZone());
+                pickupClient, states, redis, rocketMQ,
+                Clock.fixed(Instant.parse("2026-12-23T03:15:00Z"), ZoneId.of("Asia/Shanghai")));
     }
 
     private PlaceOrderRequest request(int quantity) {
@@ -102,6 +111,84 @@ class OrderIdempotencyTest {
         verify(orderMapper, never()).insert(any(Order.class));
         verify(orderMapper, never()).reservePickupWindow(anyLong(), any(), anyString());
         verifyNoInteractions(dishClient, inventoryClient, menuClient, pickupClient);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"CLOSED,true", "UNKNOWN,true", "OPEN,false", "OPEN,null", "UNCONFIGURED,false"}, nullValues = "null")
+    void onlyExplicitlyOpenAndAcceptingWindowCanPlaceNewOrder(String status, Boolean acceptingOrders) {
+        var window = new MenuMerchantClient.WindowHoursStatus();
+        window.setStatus(status);
+        window.setAcceptingOrders(acceptingOrders);
+        when(merchantClient.getWindowHours(1L)).thenReturn(Result.success(window));
+
+        var error = assertThrows(BusinessException.class, () -> service.placeOrder(1L, request(1), "closed-key"));
+
+        assertEquals(30001, error.getCode());
+        assertEquals("订单状态非法: 窗口当前未营业，暂不能下单", error.getMessage());
+        verify(orderMapper, never()).insert(any(Order.class));
+        verify(orderMapper, never()).reservePickupWindow(anyLong(), any(), anyString());
+        verifyNoInteractions(dailyMenuClient, dishClient, inventoryClient, menuClient, pickupClient);
+    }
+
+    @Test void closedWindowRejectsNewOrderBeforeWritingOrReservingAnything() {
+        var window = new MenuMerchantClient.WindowHoursStatus();
+        window.setStatus("CLOSED");
+        window.setAcceptingOrders(false);
+        when(merchantClient.getWindowHours(1L)).thenReturn(Result.success(window));
+
+        var error = assertThrows(BusinessException.class, () -> service.placeOrder(1L, request(1), "closed-key"));
+
+        assertTrue(error.getMessage().contains("窗口当前未营业"));
+        verify(orderMapper, never()).insert(any(Order.class));
+        verify(orderMapper, never()).reservePickupWindow(anyLong(), any(), anyString());
+        verifyNoInteractions(dishClient, inventoryClient, dailyMenuClient, menuClient, pickupClient);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CLOSED, 窗口当前未营业", "PAUSED, 窗口临时暂停接单"})
+    void windowClosingDuringValidationRejectsOrderBeforeWritingOrReservingAnything(String status, String reason) {
+        var open = new MenuMerchantClient.WindowHoursStatus();
+        open.setStatus("OPEN");
+        open.setAcceptingOrders(true);
+        var closed = new MenuMerchantClient.WindowHoursStatus();
+        closed.setStatus(status);
+        closed.setAcceptingOrders(false);
+        closed.setNextOpenAt(LocalDateTime.of(2026, 12, 23, 17, 0));
+        when(merchantClient.getWindowHours(1L)).thenReturn(Result.success(open), Result.success(closed));
+
+        var dailyMenu = new MenuDailyClient.DailyMenuInfo();
+        dailyMenu.setSellStart(LocalTime.of(11, 0));
+        dailyMenu.setSellEnd(LocalTime.of(11, 30));
+        when(dailyMenuClient.getTodayMenu(1L)).thenReturn(Result.success(dailyMenu));
+        var merchant = new MenuMerchantClient.MerchantInfo();
+        merchant.setCounterId("C01");
+        when(merchantClient.getMerchant(1L)).thenReturn(Result.success(merchant));
+        var dish = new MenuDishClient.DishInfo();
+        dish.setId(2L);
+        dish.setMerchantId(1L);
+        dish.setName("宫保鸡丁");
+        dish.setPriceCents(1200);
+        dish.setOnShelf(1);
+        when(dishClient.getDish(2L)).thenReturn(Result.success(dish));
+        var inventory = new MenuInventoryClient.InventoryInfo();
+        inventory.setStockLeft(10);
+        inventory.setAvailable(true);
+        inventory.setSoldOut(false);
+        when(inventoryClient.getInventory(2L)).thenReturn(Result.success(inventory));
+        lenient().when(redis.opsForValue()).thenReturn(values);
+        lenient().when(values.increment(anyString())).thenReturn(1L);
+
+        assertAll(
+                () -> {
+                    var error = assertThrows(BusinessException.class,
+                            () -> service.placeOrder(1L, request(1), "closing-window-key"));
+                    assertEquals("订单状态非法: " + reason + "，暂不能下单，预计 2026-12-23 17:00 恢复接单", error.getMessage());
+                },
+                () -> verify(merchantClient, times(2)).getWindowHours(1L),
+                () -> verify(inventoryClient).getInventory(2L),
+                () -> verify(orderMapper, never()).insert(any(Order.class)),
+                () -> verify(orderMapper, never()).reservePickupWindow(anyLong(), any(), anyString()),
+                () -> verifyNoInteractions(itemMapper, menuClient, pickupClient));
     }
 
     @Test void fingerprintIgnoresOrderLineOrdering() {

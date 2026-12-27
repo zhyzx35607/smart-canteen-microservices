@@ -1141,14 +1141,15 @@ function windowHoursCartMessage() {
   const status = windowHoursStatus;
   if (!status) return "正在确认窗口接单状态，请稍候。";
   if (status.errorMessage) return "暂时无法确认窗口接单状态，请稍后刷新再下单。";
+  const nextOpen = formatWindowTime(status.nextOpenAt);
+  const nextOrderMessage = `下一次可下单：${nextOpen || "暂未安排"}。`;
   if (status.status === "PAUSED") {
-    const resumeAt = formatWindowTime(status.resumeAt || status.nextOpenAt);
+    const resumeAt = formatWindowTime(status.resumeAt);
     const reason = String(status.pauseReason || "").trim();
-    return `窗口临时暂停接单，购物车已保留。${resumeAt ? `预计 ${resumeAt} 恢复。` : ""}${reason ? `说明：${reason}` : ""}`;
+    return `窗口临时暂停接单，购物车已保留。${resumeAt ? `预计 ${resumeAt} 恢复。` : ""}${nextOrderMessage}${reason ? `说明：${reason}` : ""}`;
   }
   if (!windowCanAcceptOrders(status)) {
-    const nextOpen = formatWindowTime(status.nextOpenAt);
-    return `窗口当前未营业，暂不能提交订单。${nextOpen ? `下一次营业：${nextOpen}` : ""}`;
+    return `窗口当前暂不接单，暂不能提交订单。${nextOrderMessage}`;
   }
   return "";
 }

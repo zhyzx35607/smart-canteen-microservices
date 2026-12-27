@@ -6,6 +6,8 @@ import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
+import java.time.LocalDateTime;
+
 @FeignClient(name = "menu-service", contextId = "menuMerchantClient",
         path = "/internal/merchants", configuration = InternalTokenInterceptor.class)
 public interface MenuMerchantClient {
@@ -27,5 +29,6 @@ public interface MenuMerchantClient {
     class WindowHoursStatus {
         private String status;
         private Boolean acceptingOrders;
+        private LocalDateTime nextOpenAt;
     }
 }

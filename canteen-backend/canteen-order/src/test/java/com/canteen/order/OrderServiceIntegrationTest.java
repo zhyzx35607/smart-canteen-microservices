@@ -394,7 +394,7 @@ class OrderServiceIntegrationTest {
         assertThat(ready.getStatus()).isEqualTo(Order.STATUS_WAITING_PICKUP);
         assertThat(ready.getPickupCode()).isEqualTo(placed.getPickupCode());
         assertThat(orderService.getOrderDetail(placed.getId()).getStatus()).isEqualTo(Order.STATUS_READY_FOR_PICKUP);
-        org.mockito.Mockito.verify(menuMerchantClient, org.mockito.Mockito.times(1)).getWindowHours(1L);
+        org.mockito.Mockito.verify(menuMerchantClient, org.mockito.Mockito.times(2)).getWindowHours(1L);
     }
 
     @Test

@@ -144,7 +144,7 @@ services:
       - "${ROOT}/canteen-backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro"
     command: --default-time-zone=+08:00 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=192M --performance-schema=OFF
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent"]
+      test: ["CMD-SHELL", "if command -v mysqladmin >/dev/null 2>&1; then mysqladmin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent; else mariadb-admin ping -h localhost -p\$\$MYSQL_ROOT_PASSWORD --silent; fi"]
       interval: 3s
       timeout: 3s
       retries: 60
@@ -261,6 +261,8 @@ else
   fi
 fi
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d mysql
+MYSQL_CLIENT="$(docker exec "${PROJECT}-mysql" sh -c 'command -v mysql || command -v mariadb')"
+export MYSQL_CLIENT
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d redis
 if [[ "$USE_EXTERNAL_ROCKETMQ" == 0 ]]; then
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d rocketmq-namesrv
@@ -269,21 +271,21 @@ else
   echo "正在复用现有 RocketMQ：$ROCKETMQ_NAMESRV。"
 fi
 for attempt in $(seq 1 120); do
-  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
+  if docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" "$MYSQL_CLIENT" -uroot -N -B -e \
     "SELECT COUNT(*) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();" \
     2>/dev/null | rg -q '^[1-9][0-9]*$'; then
     break
   fi
   sleep 2
 done
-MENU_COUNT="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
+MENU_COUNT="$(docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" "$MYSQL_CLIENT" -uroot -N -B -e \
   "SELECT COUNT(*) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();")"
 if [[ ! "$MENU_COUNT" =~ ^[1-9][0-9]*$ ]]; then
   echo "等待 MySQL 认证初始化当日菜单失败（查询结果：$MENU_COUNT）。" >&2
   docker logs --tail 80 "${PROJECT}-mysql" >&2 || true
   exit 1
 fi
-docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" mysql -uroot -N -B -e \
+docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "${PROJECT}-mysql" "$MYSQL_CLIENT" -uroot -N -B -e \
   "SELECT CONCAT('MySQL 日期/时区：', CURDATE(), ' / ', @@session.time_zone, '；今日演示菜单数：', COUNT(*)) FROM canteen_menu.daily_menu WHERE merchant_id=1 AND biz_date=CURDATE();"
 
 if [[ "$USE_EXTERNAL_NACOS" == 0 ]]; then
