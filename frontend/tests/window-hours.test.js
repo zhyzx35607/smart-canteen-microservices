@@ -21,6 +21,59 @@ afterEach(() => {
 });
 
 describe("学生端营业状态展示", () => {
+  it("展示接口返回的营业中状态与今日营业时段", () => {
+    renderWindowHours({
+      status: "OPEN",
+      acceptingOrders: true,
+      todayPeriods: [
+        { startTime: "11:00:00", endTime: "14:00:00" },
+        { startTime: "17:00:00", endTime: "20:00:00" }
+      ]
+    });
+
+    expect(elements.get("window-hours-banner").innerHTML).toContain("营业中 · 正在接单");
+    expect(elements.get("window-hours-detail").innerHTML).toContain("今日时段：11:00–14:00、17:00–20:00");
+    expect(elements.get("window-hours-detail").innerHTML).not.toContain("下一次可下单：");
+  });
+
+  it("按接口返回的 OPEN 与 CLOSED 边界数据更新状态和下一次开餐", () => {
+    renderWindowHours({
+      status: "OPEN",
+      acceptingOrders: true,
+      todayPeriods: [{ startTime: "11:00:00", endTime: "14:00:00" }]
+    });
+
+    expect(elements.get("window-hours-banner").innerHTML).toContain("营业中 · 正在接单");
+    expect(elements.get("window-hours-detail").innerHTML).toContain("今日时段：11:00–14:00");
+    expect(elements.get("window-hours-detail").innerHTML).not.toContain("下一次可下单：");
+
+    renderWindowHours({
+      status: "CLOSED",
+      acceptingOrders: false,
+      todayPeriods: [
+        { startTime: "11:00:00", endTime: "14:00:00" },
+        { startTime: "17:00:00", endTime: "20:00:00" }
+      ],
+      nextOpenAt: "2026-12-10T17:00:00"
+    });
+
+    expect(elements.get("window-hours-banner").innerHTML).toContain("未营业");
+    expect(elements.get("window-hours-detail").innerHTML).toContain("今日时段：11:00–14:00、17:00–20:00");
+    expect(elements.get("window-hours-detail").innerHTML).toContain("下一次可下单：2026-12-10 17:00");
+  });
+
+  it("未营业时展示接口返回的下一次开餐时间", () => {
+    renderWindowHours({
+      status: "CLOSED",
+      acceptingOrders: false,
+      todayPeriods: [{ startTime: "11:00:00", endTime: "14:00:00" }],
+      nextOpenAt: "2026-12-10T11:00:00"
+    });
+
+    expect(elements.get("window-hours-banner").innerHTML).toContain("未营业");
+    expect(elements.get("window-hours-detail").innerHTML).toContain("下一次可下单：2026-12-10 11:00");
+  });
+
   it("将暂停预计恢复时间与下一次可下单时间分别展示", () => {
     renderWindowHours({
       status: "PAUSED",
@@ -75,5 +128,12 @@ describe("学生端营业状态展示", () => {
       .toContain("今日时段：11:00–13:00、17:00–20:00");
     expect(elements.get("window-hours-detail").innerHTML)
       .toContain("下一次可下单：2026-12-11 11:00");
+  });
+
+  it("明确区分尚未配置营业时段", () => {
+    renderWindowHours({ status: "UNCONFIGURED", acceptingOrders: false, todayPeriods: [] });
+
+    expect(elements.get("window-hours-banner").innerHTML).toContain("未配置营业时段");
+    expect(elements.get("window-hours-detail").innerHTML).toContain("今日时段：尚未设置营业时段");
   });
 });

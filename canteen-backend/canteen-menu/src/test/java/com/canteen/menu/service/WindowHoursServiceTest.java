@@ -45,8 +45,13 @@ class WindowHoursServiceTest {
         assertEquals("OPEN", lunch.getStatus());
         assertTrue(lunch.getAcceptingOrders());
 
+        var justBeforeLunchClose = service("2026-12-08T13:59:59").getStatus(7L);
+        assertEquals("OPEN", justBeforeLunchClose.getStatus());
+        assertTrue(justBeforeLunchClose.getAcceptingOrders());
+
         var gap = service("2026-12-08T14:00:00").getStatus(7L);
         assertEquals("CLOSED", gap.getStatus());
+        assertFalse(gap.getAcceptingOrders());
         assertEquals(LocalDateTime.parse("2026-12-08T17:00:00"), gap.getNextOpenAt());
         assertEquals(2, gap.getTodayPeriods().size());
 

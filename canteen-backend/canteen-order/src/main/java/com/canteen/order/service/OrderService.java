@@ -46,6 +46,7 @@ public class OrderService {
     private static final int PICKUP_WINDOW_MINUTES = 30;
     private static final int PICKUP_WINDOW_CAPACITY = 12;
     private static final DateTimeFormatter PICKUP_TIME = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter NEXT_OPEN_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final Map<String, String> LEGACY_STATUSES = Map.of(
             "PLACED", Order.STATUS_CREATED,
             "ACCEPTED", Order.STATUS_PAID,
@@ -143,6 +144,8 @@ public class OrderService {
             items.add(item);
             total = Math.addExact(total, Math.multiplyExact(item.getUnitPrice(), item.getQuantity()));
         }
+
+        requireWindowAcceptingOrders(req.getMerchantId());
 
         var order = new Order();
         order.setUserId(userId);
@@ -244,10 +247,14 @@ public class OrderService {
         if (response == null || response.getCode() != 0 || response.getData() == null) {
             throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
         }
-        if (!"OPEN".equals(response.getData().getStatus())
-                || !Boolean.TRUE.equals(response.getData().getAcceptingOrders())) {
-            String reason = "PAUSED".equals(response.getData().getStatus()) ? "窗口临时暂停接单" : "窗口当前未营业";
-            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, reason + "，暂不能下单");
+        var window = response.getData();
+        if (!"OPEN".equals(window.getStatus()) || !Boolean.TRUE.equals(window.getAcceptingOrders())) {
+            String reason = "PAUSED".equals(window.getStatus()) ? "窗口临时暂停接单" : "窗口当前未营业";
+            String message = reason + "，暂不能下单";
+            if (window.getNextOpenAt() != null) {
+                message += "，预计 " + window.getNextOpenAt().format(NEXT_OPEN_TIME) + " 恢复接单";
+            }
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, message);
         }
     }
 

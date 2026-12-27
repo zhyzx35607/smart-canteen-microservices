@@ -100,8 +100,10 @@ def check_boundary(fixed_time, status, next_open=None, resume_at=None):
         assert result["code"] == 30001, result
         reason = "窗口临时暂停接单，暂不能下单" if status == "PAUSED" else "窗口当前未营业，暂不能下单"
         assert reason in result["message"], result
+        if next_open:
+            assert f"预计 {next_open.replace('T', ' ')[:16]} 恢复接单" in result["message"], result
         assert snapshot() == before, "拒单后库存、订单、明细、时段占用或库存预留发生变化"
-        outcome = "30001；库存/订单/明细/时段占用/库存预留均无变化"
+        outcome = f'{result["code"]}；message={result["message"]}；库存/订单/明细/时段占用/库存预留均无变化'
     else:
         order = data(result)
         assert order["status"] == "CREATED", order

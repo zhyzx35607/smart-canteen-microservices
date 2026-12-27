@@ -313,19 +313,29 @@ bash scripts/smoke_canteen_budget_menu.sh
 
 ### 窗口营业时间与临时暂停
 
-商家可按星期配置窗口的多个当日营业时段，例如工作日午餐 11:00–14:00、晚餐 17:00–20:00。学生在菜单和窗口详情中可查看今日时段、当前状态（营业中、未营业或临时暂停）及下一次营业时间。时段按当天计算，首版不支持跨午夜营业。后端营业日历使用 `Asia/Shanghai` 时区，周时段和恢复时间均按中国标准时间解释。
+商家可按星期配置窗口的多个当日营业时段，例如工作日午餐 11:00–14:00、晚餐 17:00–20:00。接口状态包括 `OPEN`（营业中）、`CLOSED`（未营业）、`PAUSED`（临时暂停）和 `UNCONFIGURED`（尚未设置营业时段）。只有窗口营业且接单时 `acceptingOrders` 才为 `true`。学生在菜单和窗口详情中可查看今日时段与中文营业状态，闭店时显示“下一次可下单”时间。未配置时明确提示尚未设置营业时段，不推测下一次开餐时间。每段时段须在同一天内开始和结束，首版不支持单段跨午夜营业。后端营业日历使用 `Asia/Shanghai` 时区，周时段和恢复时间均按中国标准时间解释。
 
-每段营业时段的结束时间必须晚于开始时间，同一天的时段不能重叠，但可以首尾相接。营业区间包含开始时刻、不包含结束时刻；未配置的星期不营业，若一周都没有配置时段则状态为 `UNCONFIGURED`、不接单且不提供下一次营业时间。
+每段营业时段的结束时间必须晚于开始时间，同一天的时段不能重叠，但可以首尾相接。营业区间采用左闭右开规则，包含开始时刻、不包含结束时刻。未配置的星期不营业，若一周都没有配置时段则状态为 `UNCONFIGURED`、不接单且不提供下一次营业时间。
 
 营业时间与临时暂停由商家窗口设置维护。临时暂停可填写恢复接单时间和说明；暂停期间服务端会拒绝新订单，前端保留购物车中的菜品并提示暂不能提交。暂停不会取消已成立订单，商家仍可按原订单流程处理。
 
-学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态；商家通过 `PUT` 同一路径保存配置。工作日请求体示例及验收步骤见 [`window-hours/`](window-hours/README.md)。营业状态判断的关键边界是：空周计划必须返回 `UNCONFIGURED` 且不产生下次营业时间，已配置时段则按左闭右开区间判断；后端用注入的 `Asia/Shanghai` 时钟统一计算当前时刻，并由原有单元测试覆盖开门边界、时段间隙和暂停恢复。为避免仅靠模拟测试，本地验证还会启动真实菜单服务并通过 HTTP 检查这些状态。本地服务逐步启动方式见[本地快速开始](#快速开始--本地开发)。如需复现 CI 后端测试并验证真实 HTTP API，可运行：
+学生端和商家端通过 `GET /api/menu/merchants/{merchantId}/window-hours` 查看状态，商家通过 `PUT` 同一路径保存配置。响应的 `nextOpenAt` 表示下一次开餐时间，暂停时还会返回 `resumeAt` 和 `pauseReason`。后端用注入的 `Asia/Shanghai` 时钟统一计算当前时刻，单元测试覆盖空周计划、开门边界、时段间隙和暂停恢复。本地验证还会启动真实菜单服务，通过 HTTP 检查状态、保存读取及恢复接单。工作日请求体示例及验收步骤见 [`window-hours/`](window-hours/README.md)。
+
+按[本地快速开始](#快速开始--本地开发)逐步启动服务，或运行以下命令复现 CI 后端测试并验证真实 HTTP API。
 
 ```bash
 bash scripts/smoke_canteen_ci_recovery.sh
 ```
 
-该命令先执行与 CI 相同的 `mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`，再构建并启动当前工作区的菜单服务，使用隔离的 MySQL 和 Redis 通过 HTTP 验证未配置、开门前状态、开门时刻、临时暂停及到达预计恢复时间后的自动接单。冒烟服务使用 `smoke` 配置和 `--canteen.clock.fixed-at=日期时间` 固定 `Asia/Shanghai` 时钟；普通启动仍使用系统时钟。需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3.9+，无需 Node.js 或 Playwright；退出时会清理本次启动的容器、卷和临时文件。仅运行 `bash scripts/smoke-window-hours-api.sh` 可跳过 Maven 测试、单独验收真实 API。
+该命令先执行与 CI 相同的 `mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`，再调用 `scripts/smoke-window-hours-api.sh`，构建并启动当前工作区的菜单、订单和取餐服务。冒烟使用隔离的 MySQL、Redis 和 RocketMQ，通过 HTTP 验证未配置、时段保存读取、午晚餐开闭边界、暂停持久化、恢复与时段间隙，共 11 个场景。既有 `smoke` 配置通过 `--canteen.clock.fixed-at=日期时间` 固定 `Asia/Shanghai` 时钟，正常服务使用系统时钟。仅运行 `bash scripts/smoke-window-hours-api.sh` 可跳过 Maven 测试、单独验收真实 API。
+
+也可通过以下 Python 入口单独运行同一组真实服务冒烟，复用 `scripts/smoke-window-hours-api.sh` 和 `scripts/smoke_window_hours_api.py`。每个场景核对公开与内部营业状态、今日时段和 `nextOpenAt`，并实际提交订单。拒单时检查库存、订单、明细、时段占用和库存预留均无变化，接单后检查写入结果及取消后的库存和时段恢复。
+
+```bash
+python3 scripts/smoke_canteen_opening_status.py
+```
+
+运行需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3，以及已设置为存在目录的 `TMPDIR`。脚本打包服务时跳过 Maven 测试，并在退出时清理本次服务进程、容器、网络、卷和临时文件。清理未完成时会保留重试配置。可通过 `--browser-check` 或环境变量 `CANTEEN_SMOKE_BROWSER_CHECK` 指定可执行回调，在 11 个 API 场景通过后让它复用已启动的真实服务。
 
 本地配置请求体使用 ISO 星期数字（周一为 1、周日为 7），每段时段各占一项。同一天可以配置午餐和晚餐等多个时段；完整的周一至周五午晚餐配置见 [`window-hours/工作日午晚餐配置.json`](window-hours/工作日午晚餐配置.json)。例如，下面为周一设置午餐和晚餐时段：
 
@@ -345,7 +355,7 @@ bash scripts/smoke_canteen_ci_recovery.sh
 
 临时暂停时，使用同一个完整请求体保留原有 `weeklyPeriods`，并设置以下暂停字段。`resumeAt` 必须是操作时尚未到达的中国标准时间日期时间，说明最多 200 字；恢复接单时设 `paused` 为 `false` 并清空这两个字段。暂停只拦截新订单，已成立订单仍按原流程处理。
 
-到达 `resumeAt` 后，窗口状态恢复按每周营业时段计算；若恢复时间落在两个时段之间，状态仍为未营业，并显示下一次排定的营业时间。服务端在接受新订单前检查窗口是否接单；对已创建订单发起相同请求的幂等重试会返回原订单，不会因后续暂停而被取消或重复创建。窗口服务的固定时钟测试覆盖营业起止边界、时段间隙、下一营业时间、暂停恢复及重叠和跨午夜校验。
+到达 `resumeAt` 后，窗口状态恢复按每周营业时段计算。若恢复时间落在两个时段之间，状态仍为未营业，并显示下一次排定的营业时间。服务端在接受新订单前检查窗口是否接单，暂停或非营业时会拒绝新订单。对已创建订单发起相同请求的幂等重试会返回原订单，后续暂停时已成立订单仍按原流程处理。窗口服务的固定时钟测试覆盖营业起止边界、时段间隙、下一营业时间、暂停恢复及重叠和跨午夜校验。
 
 ```json
 {
@@ -359,7 +369,7 @@ bash scripts/smoke_canteen_ci_recovery.sh
 }
 ```
 
-首版仅支持当天内的时段，不支持跨午夜排班。运行商家端到学生端的隔离环境浏览器冒烟后，操作轨迹保存在 `frontend/test-results/window-hours-smoke/`；列出 trace 文件并在 Playwright 查看器中打开：
+首版仅支持当天内的时段，不支持单段跨午夜排班。运行商家端到学生端的隔离环境浏览器冒烟后，操作轨迹保存在 `frontend/test-results/window-hours-smoke/`，可列出 trace 文件并在 Playwright 查看器中打开。
 
 ```bash
 bash scripts/smoke-window-hours.sh
@@ -369,7 +379,9 @@ TRACE=$(find test-results/window-hours-smoke -name trace.zip -print -quit)
 npx playwright show-trace "$TRACE"
 ```
 
-需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。该脚本启动隔离的本地数据库、五个 Java 服务及前端，验收后清理本次启动的 Compose 容器和卷。持续集成执行的后端与前端检查命令见 [`ci.yml`](.github/workflows/ci.yml)：`cd canteen-backend && mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test`、`cd frontend && npm ci && npm test && npm run build`。
+浏览器冒烟通过真实页面验证商家设置营业时段、学生端查看状态、暂停时购物车保留且新订单提交被拒，以及恢复后可以下单。需要 Docker Compose、JDK 17、Maven、Node.js 22 和已安装的 Playwright Chromium。该脚本启动隔离的本地数据库、五个 Java 服务及前端，验收后清理本次启动的 Compose 容器和卷。窗口营业时间浏览器冒烟需单独运行。
+
+持续集成执行 `cd canteen-backend && mvn -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 test` 和 `cd frontend && npm ci && npm test && npm run build`，覆盖后端测试、前端单元测试及构建。工作流定义见 [`ci.yml`](.github/workflows/ci.yml)。
 
 ### 预约午餐
 
@@ -842,9 +854,9 @@ npm run dev -- --host 0.0.0.0
 
 ### 真实服务与隔离冒烟
 
-常用回放命令如下。表格前六个冒烟命令会自行创建隔离环境并在结束时清理：
+常用回放命令和所用环境见下表。
 
-本次 CI 恢复验收使用精简 Python 脚本直接访问已经启动的网关，不伪造服务或替换测试：
+已有网关 HTTP 回放可使用以下 Python 脚本。
 
 ```bash
 python3 scripts/smoke_canteen_ci_recovery.py \
@@ -864,14 +876,15 @@ python3 scripts/smoke_canteen_ci_recovery.py \
 |------|------|
 | 直接回放营业时间、今日菜单和非法日期提示 | `python3 scripts/smoke_canteen_ci_recovery.py --base-url http://localhost:8080 --output-dir "$TMPDIR/smoke-canteen-ci-recovery"` |
 | 复现 CI 后端检查，并验收窗口营业时间真实 HTTP API | `bash scripts/smoke_canteen_ci_recovery.sh` |
-| 只验收窗口营业时间 HTTP API | `bash scripts/smoke-window-hours-api.sh` |
-| 验收窗口营业时间的商家端到学生端浏览器流程 | `python3 scripts/smoke_window_hours.py`（或 `bash scripts/smoke-window-hours.sh`） |
+| 通过 Python 入口运行 11 个营业状态及正式下单场景 | `python3 scripts/smoke_canteen_opening_status.py` |
+| 验收窗口营业时段保存读取、开闭边界、暂停恢复及正式下单结果 | `bash scripts/smoke-window-hours-api.sh` |
+| 验收商家设置、学生端状态、暂停后保留购物车并拒绝新订单，以及恢复后下单 | `python3 scripts/smoke_window_hours.py`（或 `bash scripts/smoke-window-hours.sh`） |
 | 验收商家维护过敏原、菜单筛选和详情 | `bash scripts/smoke-menu-allergens.sh` |
 | 验收常点菜收藏、重新登录和加入购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 验收历史订单复购 | `bash scripts/smoke_reorder.sh --local-demo` |
 | 在已按快速开始启动的完整本地栈上运行端到端 API 流程 | `cd canteen-backend && source "$HOME/.canteen-local.env" && bash scripts/e2e.sh http://localhost:8080` |
 
-表格前六个冒烟命令会自行创建隔离环境并在结束时清理；最后一个 E2E 命令复用前文手动启动的本地栈，不会替用户启动或停止服务。隔离脚本通常需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3；浏览器冒烟还需要 Node.js 22/npm 及 Playwright Chromium。每个脚本的输出会说明缺少的依赖和清理结果。完整 Maven、Vitest、构建及 CI 对照命令见[测试](#测试)；若要查看浏览器操作轨迹，可按对应功能文档中的说明打开 Playwright trace。
+网关 HTTP 回放脚本和最后一个 E2E 命令复用前文手动启动的本地栈。其余表内冒烟命令会自行创建隔离环境并在结束时清理。隔离脚本通常需要 Docker Compose、JDK 17、Maven、curl、OpenSSL 和 Python 3，浏览器冒烟还需要 Node.js 22/npm 及 Playwright Chromium。每个脚本的输出会说明缺少的依赖和清理结果。完整 Maven、Vitest、构建及 CI 对照命令见[测试](#测试)。若要查看浏览器操作轨迹，可按对应功能文档中的说明打开 Playwright trace。
 
 ---
 
