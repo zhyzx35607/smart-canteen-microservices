@@ -354,7 +354,7 @@ bash scripts/smoke_canteen_ci_recovery.sh
     { "dayOfWeek": 1, "openTime": "17:00", "closeTime": "20:00" }
   ],
   "paused": true,
-  "resumeAt": "2026-12-10T13:30:00",
+  "resumeAt": "2027-01-10T13:30:00",
   "pauseReason": "设备临时检修，预计 13:30 恢复"
 }
 ```
@@ -865,7 +865,7 @@ python3 scripts/smoke_canteen_ci_recovery.py \
 | 直接回放营业时间、今日菜单和非法日期提示 | `python3 scripts/smoke_canteen_ci_recovery.py --base-url http://localhost:8080 --output-dir "$TMPDIR/smoke-canteen-ci-recovery"` |
 | 复现 CI 后端检查，并验收窗口营业时间真实 HTTP API | `bash scripts/smoke_canteen_ci_recovery.sh` |
 | 只验收窗口营业时间 HTTP API | `bash scripts/smoke-window-hours-api.sh` |
-| 验收窗口营业时间的商家端到学生端浏览器流程 | `bash scripts/smoke-window-hours.sh` |
+| 验收窗口营业时间的商家端到学生端浏览器流程 | `python3 scripts/smoke_window_hours.py`（或 `bash scripts/smoke-window-hours.sh`） |
 | 验收商家维护过敏原、菜单筛选和详情 | `bash scripts/smoke-menu-allergens.sh` |
 | 验收常点菜收藏、重新登录和加入购物车 | `bash scripts/smoke-favorite-dishes.sh` |
 | 验收历史订单复购 | `bash scripts/smoke_reorder.sh --local-demo` |
@@ -1039,6 +1039,8 @@ bash scripts/e2e.sh http://<NODE_IP>:30080
 | GET | `/api/menu/daily` | 查询今日菜单（可选 `maxPriceCents` 按单份价格上限筛选，单位为分） |
 | GET | `/api/menu/daily?date=YYYY-MM-DD` | 查询指定日期菜单 |
 | GET | `/api/menu/daily/availability?merchantId=1&date=YYYY-MM-DD&from=11:00&until=13:00&maxPriceCents=1200` | 查询指定日期、完整覆盖时段且不超过单份价格上限的菜品及库存状态（无需 Token；价格参数可选，单位为分） |
+| GET | `/api/menu/merchants/{merchantId}/window-hours` | 公开查询窗口营业状态、每周时段及临时暂停信息 |
+| PUT | `/api/menu/merchants/{merchantId}/window-hours` | 商家保存每周营业时段及临时暂停配置 |
 
 `POST /api/menu/dishes` 和 `PUT /api/menu/dishes/{id}` 可选接收每份营养字段：`caloriesKcal`（千卡）、`proteinGrams`、`carbsGrams`、`fatGrams`、`fiberGrams`、`sugarGrams`（克）及 `sodiumMg`（毫克）。菜品详情和每日菜单响应会返回这些字段，未录入的值为 `null`。
 
