@@ -244,7 +244,8 @@ public class OrderService {
         if (response == null || response.getCode() != 0 || response.getData() == null) {
             throw new BusinessException(ResultCode.GATEWAY_SERVICE_UNAVAILABLE);
         }
-        if (!Boolean.TRUE.equals(response.getData().getAcceptingOrders())) {
+        if (!"OPEN".equals(response.getData().getStatus())
+                || !Boolean.TRUE.equals(response.getData().getAcceptingOrders())) {
             String reason = "PAUSED".equals(response.getData().getStatus()) ? "窗口临时暂停接单" : "窗口当前未营业";
             throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, reason + "，暂不能下单");
         }

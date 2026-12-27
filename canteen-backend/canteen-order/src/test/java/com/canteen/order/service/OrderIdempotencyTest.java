@@ -12,6 +12,8 @@ import com.canteen.order.mapper.OrderMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -102,6 +104,23 @@ class OrderIdempotencyTest {
         verify(orderMapper, never()).insert(any(Order.class));
         verify(orderMapper, never()).reservePickupWindow(anyLong(), any(), anyString());
         verifyNoInteractions(dishClient, inventoryClient, menuClient, pickupClient);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"CLOSED,true", "UNKNOWN,true", "OPEN,false", "OPEN,null", "UNCONFIGURED,false"}, nullValues = "null")
+    void onlyExplicitlyOpenAndAcceptingWindowCanPlaceNewOrder(String status, Boolean acceptingOrders) {
+        var window = new MenuMerchantClient.WindowHoursStatus();
+        window.setStatus(status);
+        window.setAcceptingOrders(acceptingOrders);
+        when(merchantClient.getWindowHours(1L)).thenReturn(Result.success(window));
+
+        var error = assertThrows(BusinessException.class, () -> service.placeOrder(1L, request(1), "closed-key"));
+
+        assertEquals(30001, error.getCode());
+        assertEquals("订单状态非法: 窗口当前未营业，暂不能下单", error.getMessage());
+        verify(orderMapper, never()).insert(any(Order.class));
+        verify(orderMapper, never()).reservePickupWindow(anyLong(), any(), anyString());
+        verifyNoInteractions(dailyMenuClient, dishClient, inventoryClient, menuClient, pickupClient);
     }
 
     @Test void fingerprintIgnoresOrderLineOrdering() {

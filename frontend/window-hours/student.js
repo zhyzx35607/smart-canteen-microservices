@@ -13,7 +13,7 @@ export function formatWindowTime(value) {
 }
 
 export function windowCanAcceptOrders(status) {
-  return status?.status === "OPEN" && status.acceptingOrders === true;
+  return !status?.errorMessage && status?.status === "OPEN" && status.acceptingOrders === true;
 }
 
 function statusPresentation(status) {
@@ -26,13 +26,19 @@ function statusPresentation(status) {
   if (status?.status === "PAUSED") {
     return { label: "临时暂停", description: "商家暂时停止接单", className: "is-paused" };
   }
-  if (status?.status === "OPEN" && status.acceptingOrders) {
+  if (windowCanAcceptOrders(status)) {
     return { label: "营业中 · 正在接单", description: "当前可以下单", className: "is-open" };
   }
   if (status?.status === "OPEN") {
     return { label: "营业中 · 暂不接单", description: "当前暂时无法下单", className: "is-closed" };
   }
-  return { label: "未营业", description: "当前不在营业时段", className: "is-closed" };
+  if (status?.status === "UNCONFIGURED") {
+    return { label: "未配置营业时段", description: "商家尚未设置营业时段，暂不接单", className: "is-closed" };
+  }
+  if (status?.status === "CLOSED") {
+    return { label: "未营业", description: "当前不在营业时段", className: "is-closed" };
+  }
+  return { label: "营业状态暂不可用", description: "请稍后刷新重试", className: "is-unavailable" };
 }
 
 function renderStatus(status, detailed) {
@@ -50,7 +56,13 @@ function renderStatus(status, detailed) {
     <span class="window-hours-description">${escapeHtml(presentation.description)}</span>`;
   if (detailed) {
     html += `<div class="window-hours-meta"><span>今日时段：${escapeHtml(periodText)}</span>`;
-    if (nextOpen) html += `<span>下一次营业：${escapeHtml(nextOpen)}</span>`;
+    if (windowCanAcceptOrders(status)) {
+      html += "<span>可下单时间：当前可下单</span>";
+    } else {
+      const nextOrderTime = !status || presentation.className === "is-unavailable"
+        ? "待确认" : nextOpen || "暂未安排";
+      html += `<span>下一次可下单：${escapeHtml(nextOrderTime)}</span>`;
+    }
     if (status?.status === "PAUSED" && resumeAt) html += `<span>预计恢复：${escapeHtml(resumeAt)}</span>`;
     if (status?.status === "PAUSED" && pauseReason) html += `<span>暂停说明：${escapeHtml(pauseReason)}</span>`;
     html += "</div>";
